@@ -137,6 +137,7 @@ const categoryRoutes = require('./routers/category');
 const netWorthRoutes = require('./routers/netWorth');
 const groupBudgetRoutes = require('./routers/groupBudget');
 const insightRoutes = require('./routers/insight');
+const projectRoutes = require('./routers/project');
 const oauthRoutes = require('./routers/oauth');
 const mcpRoutes = require('./routers/mcp');
 const { getProtectedResourceMetadata, getAuthorizationServerMetadata } = require('./controllers/oauth');
@@ -165,6 +166,7 @@ app.use('/api/category', categoryRoutes);
 app.use('/api/networth', netWorthRoutes);
 app.use('/api/group-budget', groupBudgetRoutes);
 app.use('/api/insights', insightRoutes);
+app.use('/api/projects', projectRoutes);
 
 // RFC 9728 inserts the resource path into the well-known URL, so a client
 // looking for https://host/mcp asks for .../oauth-protected-resource/mcp.

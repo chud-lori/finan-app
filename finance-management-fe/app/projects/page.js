@@ -1,0 +1,442 @@
+'use client';
+import { useState, useEffect, useCallback } from 'react';
+import Navbar from '@/components/Navbar';
+import AuthGuard from '@/components/AuthGuard';
+import Tooltip from '@/components/Tooltip';
+import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
+import { useFormatAmount } from '@/components/CurrencyContext';
+import { getProjects, createProject, updateProject, deleteProject, tagProjectTransactions } from '@/lib/api';
+import {
+  budgetState, categoryRows, formatDateRange, isEmptyProject, splitProjects,
+  validateDateRange, validateNewProject,
+} from '@/lib/projects';
+
+const CARD = 'bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm';
+const INPUT = 'w-full px-3.5 py-2.5 rounded-xl border border-gray-300 dark:border-slate-600 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white dark:bg-slate-800';
+const LABEL = 'block text-xs font-medium text-gray-600 dark:text-slate-300 mb-1.5';
+const PRIMARY_BTN = 'px-5 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors disabled:opacity-60 whitespace-nowrap flex items-center justify-center gap-2';
+const LINK_BTN = 'text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 disabled:opacity-40';
+const SPINNER = 'w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin';
+
+const BUDGET_TONE = {
+  ok:   { bar: 'bg-teal-500',  text: 'text-gray-600 dark:text-slate-300' },
+  near: { bar: 'bg-amber-500', text: 'text-amber-600' },
+  over: { bar: 'bg-rose-500',  text: 'text-rose-600' },
+};
+
+function ErrorNote({ children }) {
+  return <p className="p-3 rounded-xl bg-red-50 text-red-700 text-sm border border-red-200">{children}</p>;
+}
+
+function NewProjectCard({ onCreated }) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ name: '', budget: '', startDate: '', endDate: '' });
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const { valid, reason, body } = validateNewProject(form);
+    if (!valid) { setError(reason); return; }
+    setSaving(true);
+    setError(null);
+    try {
+      await createProject(body);
+      setForm({ name: '', budget: '', startDate: '', endDate: '' });
+      setOpen(false);
+      await onCreated();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={`${CARD} overflow-hidden mb-6`}>
+      <div className="px-5 py-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">🧳 New project</h2>
+          <Tooltip text="A project groups spending that crosses categories and has a start and an end: a trip, a renovation, a medical episode. Your categories and months stay exactly as they are." align="left" fixed />
+        </div>
+        <button onClick={() => setOpen(o => !o)} className={`${LINK_BTN} shrink-0`}>
+          {open ? 'Cancel' : 'Start one'}
+        </button>
+      </div>
+
+      {!open ? (
+        <p className="px-5 pb-4 -mt-1 text-xs text-gray-500 dark:text-slate-400">
+          Track a trip or a renovation end to end, across every category it touches.
+        </p>
+      ) : (
+        <form onSubmit={submit} className="px-5 pb-5 space-y-3">
+          <div>
+            <label htmlFor="project-name" className={LABEL}>Name</label>
+            <input id="project-name" type="text" value={form.name} onChange={set('name')} placeholder="Japan trip" className={INPUT} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="project-start" className={LABEL}>Starts</label>
+              <input id="project-start" type="date" value={form.startDate} onChange={set('startDate')} className={INPUT} />
+            </div>
+            <div>
+              <label htmlFor="project-end" className={LABEL}>Ends (optional)</label>
+              <input id="project-end" type="date" value={form.endDate} onChange={set('endDate')} className={INPUT} />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="project-budget" className={LABEL}>Budget (optional)</label>
+            <input id="project-budget" type="number" min="0" inputMode="numeric" value={form.budget} onChange={set('budget')} placeholder="Leave blank for no budget" className={`${INPUT} tabular-nums`} />
+            <p className="mt-1.5 text-xs text-gray-400 dark:text-slate-500">
+              Without a budget the project still totals your spending. It just will not judge it.
+            </p>
+          </div>
+          {error && <ErrorNote>{error}</ErrorNote>}
+          <button type="submit" disabled={saving} className={`${PRIMARY_BTN} w-full sm:w-auto`}>
+            {saving && <span className={SPINNER} />}
+            Create project
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function BudgetProgress({ state }) {
+  const formatAmount = useFormatAmount();
+  const tone = BUDGET_TONE[state.tone];
+
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-1.5">
+        <span className="text-xs text-gray-500 dark:text-slate-400">
+          Budget <span className="tabular-nums font-semibold">{formatAmount(state.budget)}</span>
+        </span>
+        <span className={`text-xs font-semibold tabular-nums whitespace-nowrap ${tone.text}`}>
+          {state.over
+            ? `${formatAmount(Math.abs(state.remaining))} over`
+            : `${formatAmount(state.remaining)} left`}
+          {' · '}{state.percentUsed}%
+        </span>
+      </div>
+      <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
+        <div className={`h-2 rounded-full transition-all duration-700 ${tone.bar}`} style={{ width: `${state.barWidth}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function CategoryBreakdown({ rows }) {
+  const formatAmount = useFormatAmount();
+  if (!rows.length) return null;
+
+  return (
+    <div className="mt-4 space-y-2.5">
+      <p className="text-xs font-semibold text-gray-400 dark:text-slate-500 uppercase tracking-widest">Where it went</p>
+      {rows.map(row => (
+        <div key={row.category}>
+          <div className="flex items-start justify-between gap-3 mb-1">
+            <span className="text-sm text-gray-800 dark:text-slate-200 truncate min-w-0 flex-1">{row.category}</span>
+            <span className="text-sm font-semibold text-gray-900 dark:text-slate-100 tabular-nums whitespace-nowrap shrink-0">
+              {formatAmount(row.total)}
+              {row.share !== null && (
+                <span className="ml-1.5 text-xs font-normal text-gray-400 dark:text-slate-500">({Math.round(row.share)}%)</span>
+              )}
+            </span>
+          </div>
+          <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+            <div className="h-1.5 rounded-full bg-teal-400 transition-all duration-500" style={{ width: `${row.barWidth}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TagRangePanel({ projectId, onTag, busy }) {
+  const [range, setRange] = useState({ from: '', to: '' });
+  const [error, setError] = useState(null);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const { valid, reason } = validateDateRange(range);
+    if (!valid) { setError(reason); return; }
+    setError(null);
+    await onTag(range);
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-800 space-y-3">
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
+        <div className="flex-1 min-w-0">
+          <label htmlFor={`tag-from-${projectId}`} className={LABEL}>From</label>
+          <input id={`tag-from-${projectId}`} type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} className={INPUT} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <label htmlFor={`tag-to-${projectId}`} className={LABEL}>To</label>
+          <input id={`tag-to-${projectId}`} type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} className={INPUT} />
+        </div>
+        <button type="submit" disabled={busy} className={`${PRIMARY_BTN} w-full sm:w-auto`}>
+          {busy && <span className={SPINNER} />}
+          Tag range
+        </button>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <p className="text-xs text-gray-400 dark:text-slate-500">
+        Transactions in this range join the project. Each one keeps its category and stays in your ledger.
+      </p>
+    </form>
+  );
+}
+
+function DeleteConfirm({ project, onConfirm, onCancel, busy }) {
+  return (
+    <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3">
+      <p className="text-xs text-red-700 mb-3">
+        Delete <span className="font-semibold">{project.name}</span>?{' '}
+        {project.txCount > 0 ? (
+          <>
+            The {project.txCount === 1 ? 'transaction' : `${project.txCount} transactions`} tagged to it{' '}
+            {project.txCount === 1 ? 'stays' : 'stay'} in your ledger. Only the project grouping is removed.
+          </>
+        ) : 'Nothing is tagged to it, so no transaction is touched either way.'}
+      </p>
+      <div className="flex gap-2">
+        <button onClick={onCancel} disabled={busy}
+          className="flex-1 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          Keep it
+        </button>
+        <button onClick={onConfirm} disabled={busy}
+          className="flex-1 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-1.5">
+          {busy && <span className={SPINNER} />}
+          Delete project
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProjectCard({ project, onChanged }) {
+  const formatAmount = useFormatAmount();
+  const [panel, setPanel] = useState(null); // 'tag' | 'delete'
+  const [busy, setBusy] = useState(null);   // the action in flight
+  const [error, setError] = useState(null);
+
+  const empty = isEmptyProject(project);
+  // A project with nothing tagged has no progress to show, so the bar and the percentage
+  // wait until there is spend to measure.
+  const budget = empty ? null : budgetState(project);
+  const rows = categoryRows(project);
+  const dates = formatDateRange(project.startDate, project.endDate);
+
+  const run = async (action, fn) => {
+    setBusy(action);
+    setError(null);
+    try {
+      await fn();
+      setPanel(null);
+      await onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className={`${CARD} p-5`}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center flex-wrap gap-2">
+            <h3 className="text-base font-bold text-gray-900 dark:text-slate-100">{project.name}</h3>
+            {project.closed && (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                Closed
+              </span>
+            )}
+          </div>
+          {dates && <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{dates}</p>}
+        </div>
+        <div className="text-left sm:text-right min-w-0">
+          {empty ? (
+            <p className="text-sm text-gray-400 dark:text-slate-500">Nothing tagged yet</p>
+          ) : (
+            <>
+              <p className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                {formatAmount(project.spend)}
+              </p>
+              <p className="text-xs text-gray-400 dark:text-slate-500 tabular-nums">
+                {project.txCount === 1 ? '1 transaction' : `${project.txCount} transactions`}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+
+      {empty && project.budget > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-slate-400">
+          Budget <span className="tabular-nums font-semibold">{formatAmount(project.budget)}</span>, nothing spent against it so far.
+        </p>
+      )}
+
+      {budget && <BudgetProgress state={budget} />}
+
+      {project.savingsOutflow > 0 && (
+        <p className="mt-3 text-xs text-gray-500 dark:text-slate-400">
+          Includes{' '}
+          <span className="font-semibold tabular-nums text-gray-700 dark:text-slate-200">{formatAmount(project.savingsOutflow)}</span>{' '}
+          moved into savings or investments, which is money kept rather than spent.
+        </p>
+      )}
+
+      <CategoryBreakdown rows={rows} />
+
+      {empty && (
+        <p className="mt-4 text-xs text-gray-500 dark:text-slate-400">
+          Tag the dates it ran and every transaction inside them joins the project.
+        </p>
+      )}
+
+      {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
+
+      {panel === 'tag' && (
+        <TagRangePanel
+          projectId={project.id}
+          busy={busy === 'tag'}
+          onTag={(range) => run('tag', () => tagProjectTransactions(project.id, range))}
+        />
+      )}
+
+      {panel === 'delete' && (
+        <DeleteConfirm
+          project={project}
+          busy={busy === 'delete'}
+          onCancel={() => setPanel(null)}
+          onConfirm={() => run('delete', () => deleteProject(project.id))}
+        />
+      )}
+
+      <div className="mt-4 pt-3 border-t border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <button onClick={() => setPanel(p => (p === 'tag' ? null : 'tag'))} className={LINK_BTN}>
+          {panel === 'tag' ? 'Cancel' : 'Tag by date range'}
+        </button>
+        <button
+          onClick={() => run('close', () => updateProject(project.id, { closed: !project.closed }))}
+          disabled={busy !== null}
+          className="text-xs font-semibold text-gray-500 dark:text-slate-400 hover:text-gray-700 disabled:opacity-40"
+        >
+          {busy === 'close' ? 'Saving…' : project.closed ? 'Reopen project' : 'Close project'}
+        </button>
+        <button
+          onClick={() => setPanel(p => (p === 'delete' ? null : 'delete'))}
+          disabled={busy !== null}
+          className="text-xs font-semibold text-red-600 hover:text-red-700 disabled:opacity-40 sm:ml-auto"
+        >
+          Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ProjectsSkeleton() {
+  return (
+    <div className="space-y-4">
+      {[0, 1].map(i => (
+        <div key={i} className={`${CARD} p-5 animate-pulse`}>
+          <div className="flex items-start justify-between gap-3 mb-4">
+            <div className="flex-1 space-y-2">
+              <SkeletonLine className="h-4 w-32" />
+              <SkeletonLine className="h-3 w-40" />
+            </div>
+            <SkeletonLine className="h-6 w-28" />
+          </div>
+          <SkeletonBox className="h-2 w-full rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NoProjectsYet() {
+  return (
+    <div className={`${CARD} p-8 text-center`}>
+      <p className="text-sm font-semibold text-gray-800 dark:text-slate-200">No projects yet</p>
+      <p className="mt-1.5 text-sm text-gray-500 dark:text-slate-400 max-w-md mx-auto">
+        Categories and months cannot see a trip or a renovation whole. Start a project, tag the
+        dates it ran, and its spending adds up across every category it touched.
+      </p>
+    </div>
+  );
+}
+
+export default function ProjectsPage() {
+  const [projects, setProjects] = useState(null);
+  const [loading, setLoading]   = useState(true);
+  const [error, setError]       = useState(null);
+  const [showClosed, setShowClosed] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await getProjects();
+      setProjects(res.data?.projects ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const { open, closed } = splitProjects(projects);
+
+  return (
+    <AuthGuard>
+      <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
+        <Navbar />
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
+          <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Projects</h1>
+          <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">
+            Spending that spans categories and has a start and an end
+          </p>
+
+          <NewProjectCard onCreated={load} />
+
+          {loading ? <ProjectsSkeleton /> : error ? (
+            <ErrorNote>{error}</ErrorNote>
+          ) : (
+            <div className="space-y-4">
+              {!open.length && !closed.length && <NoProjectsYet />}
+
+              {open.map(project => (
+                <ProjectCard key={project.id} project={project} onChanged={load} />
+              ))}
+
+              {closed.length > 0 && (
+                <div>
+                  <button
+                    onClick={() => setShowClosed(s => !s)}
+                    className="text-xs font-semibold text-gray-500 dark:text-slate-400 hover:text-gray-700 text-left"
+                  >
+                    {showClosed ? 'Hide' : 'Show'} {closed.length} closed{' '}
+                    {closed.length === 1 ? 'project' : 'projects'}
+                  </button>
+                  {showClosed && (
+                    <div className="mt-4 space-y-4">
+                      {closed.map(project => (
+                        <ProjectCard key={project.id} project={project} onChanged={load} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+    </AuthGuard>
+  );
+}

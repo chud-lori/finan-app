@@ -309,6 +309,7 @@ const deleteAccount = async (req, res) => {
             require('../models/netWorthSnapshot.model'),
             require('../models/allocation.model'),
             require('../models/insightDismissal.model'),
+            require('../models/project.model'),
             require('../models/emailReport.model'),
             require('../models/oauthGrant.model'),
             require('../models/oauthToken.model'),

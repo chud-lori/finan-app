@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { href: '/analytics',      label: 'Analytics'  },
   { href: '/recommendation', label: 'Planner'    },
   { href: '/insights',       label: 'Insights'   },
+  { href: '/projects',       label: 'Projects'   },
 ];
 
 function ThemeToggle() {

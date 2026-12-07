@@ -405,10 +405,16 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Quick-access to Planner — mobile only. Insights lives in the bottom
-              nav now, so it no longer needs a shortcut tile here; Planner is the
-              one primary page not in the bottom bar. */}
+          {/* Mobile-only shortcuts to the two pages the bottom bar has no room for. */}
           <div className="sm:hidden mb-6">
+            <Link href="/projects"
+              className="flex items-center gap-3 p-4 mb-3 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm active:bg-gray-50 dark:active:bg-slate-800 transition-colors">
+              <span className="text-2xl">🧳</span>
+              <div>
+                <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">Projects</p>
+                <p className="text-xs text-gray-400 dark:text-slate-500">What a trip or a renovation actually cost</p>
+              </div>
+            </Link>
             <Link href="/recommendation"
               className="flex items-center gap-3 p-4 bg-white rounded-2xl border border-gray-200 shadow-sm active:bg-gray-50 transition-colors">
               <span className="text-2xl">💡</span>

@@ -17,6 +17,7 @@ const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const InsightDismissal = require('../models/insightDismissal.model');
 const OAuthGrant       = require('../models/oauthGrant.model');
 const OAuthToken       = require('../models/oauthToken.model');
+const Project          = require('../models/project.model');
 const User        = require('../models/user.model');
 
 chai.use(chaiHttp);
@@ -169,6 +170,7 @@ describe('Data integrity regressions', () => {
                 networth: NetWorth, networthSnapshot: NetWorthSnapshot,
                 insightDismissal: InsightDismissal,
                 oauthGrant: OAuthGrant, oauthToken: OAuthToken,
+                project: Project,
             })) {
                 leftovers[name] = await Model.countDocuments({ user: userId });
             }
@@ -180,7 +182,7 @@ describe('Data integrity regressions', () => {
                 groupBudget: 0,
                 preference: 0, snapshot: 0, mlinsight: 0,
                 networth: 0, networthSnapshot: 0, insightDismissal: 0,
-                oauthGrant: 0, oauthToken: 0, balance: 0, user: 0,
+                oauthGrant: 0, oauthToken: 0, project: 0, balance: 0, user: 0,
             });
         });
     });

@@ -36,6 +36,13 @@ const TransactionSchema = new Schema({
     transaction_timezone: {
         type: String,
         required: true
+    },
+    // Optional second axis over the permanent category: null on every pre-existing row.
+    project: {
+        type: Schema.Types.ObjectId,
+        ref: 'Project',
+        default: null,
+        index: true
     }
 }, {
     timestamps: true
