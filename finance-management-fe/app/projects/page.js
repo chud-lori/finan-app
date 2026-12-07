@@ -3,12 +3,13 @@ import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import Tooltip from '@/components/Tooltip';
+import DateTimePicker from '@/components/DateTimePicker';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { getProjects, createProject, updateProject, deleteProject, tagProjectTransactions } from '@/lib/api';
 import {
   budgetState, categoryRows, formatDateRange, isEmptyProject, splitProjects,
-  validateDateRange, validateNewProject,
+  validateDateRange, validateNewProject, toPickerDate, toApiDate,
 } from '@/lib/projects';
 
 const CARD = 'bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm';
@@ -77,12 +78,14 @@ function NewProjectCard({ onCreated }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="project-start" className={LABEL}>Starts</label>
-              <input id="project-start" type="date" value={form.startDate} onChange={set('startDate')} className={INPUT} />
+              <span className={LABEL}>Starts</span>
+              <DateTimePicker dateOnly value={toPickerDate(form.startDate)}
+                onChange={(d) => setForm(f => ({ ...f, startDate: toApiDate(d) }))} />
             </div>
             <div>
-              <label htmlFor="project-end" className={LABEL}>Ends (optional)</label>
-              <input id="project-end" type="date" value={form.endDate} onChange={set('endDate')} className={INPUT} />
+              <span className={LABEL}>Ends (optional)</span>
+              <DateTimePicker dateOnly value={toPickerDate(form.endDate)}
+                onChange={(d) => setForm(f => ({ ...f, endDate: toApiDate(d) }))} />
             </div>
           </div>
           <div>
@@ -170,12 +173,14 @@ function TagRangePanel({ projectId, onTag, busy }) {
     <form onSubmit={submit} className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-800 space-y-3">
       <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
         <div className="flex-1 min-w-0">
-          <label htmlFor={`tag-from-${projectId}`} className={LABEL}>From</label>
-          <input id={`tag-from-${projectId}`} type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} className={INPUT} />
+          <span className={LABEL}>From</span>
+          <DateTimePicker dateOnly value={toPickerDate(range.from)}
+            onChange={(d) => setRange(r => ({ ...r, from: toApiDate(d) }))} />
         </div>
         <div className="flex-1 min-w-0">
-          <label htmlFor={`tag-to-${projectId}`} className={LABEL}>To</label>
-          <input id={`tag-to-${projectId}`} type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} className={INPUT} />
+          <span className={LABEL}>To</span>
+          <DateTimePicker dateOnly value={toPickerDate(range.to)}
+            onChange={(d) => setRange(r => ({ ...r, to: toApiDate(d) }))} />
         </div>
         <button type="submit" disabled={busy} className={`${PRIMARY_BTN} w-full sm:w-auto`}>
           {busy && <span className={SPINNER} />}

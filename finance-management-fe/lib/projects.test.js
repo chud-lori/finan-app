@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   budgetState, categoryRows, formatDateRange, hasBudget, isEmptyProject,
-  splitProjects, validateDateRange, validateNewProject,
+  splitProjects, validateDateRange, validateNewProject,  toPickerDate,
+  toApiDate,
 } from './projects';
 
 const project = (over) => ({
@@ -159,5 +160,30 @@ describe('formatDateRange', () => {
 
   it('says nothing without a start date', () => {
     expect(formatDateRange(null, '2026-11-14')).to.equal(null);
+  });
+});
+
+describe('date conversion between the API and the picker', () => {
+  it('parses a bare date as local, not UTC', () => {
+    const d = toPickerDate('2026-12-07');
+    expect(d.getFullYear()).toBe(2026);
+    expect(d.getMonth()).toBe(11);
+    expect(d.getDate()).toBe(7);
+  });
+
+  it('round-trips a date string unchanged', () => {
+    expect(toApiDate(toPickerDate('2026-01-31'))).toBe('2026-01-31');
+    expect(toApiDate(toPickerDate('2026-12-01'))).toBe('2026-12-01');
+  });
+
+  it('pads single-digit months and days', () => {
+    expect(toApiDate(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('treats an empty or malformed value as no date', () => {
+    expect(toPickerDate('')).toBeUndefined();
+    expect(toPickerDate(null)).toBeUndefined();
+    expect(toPickerDate('not-a-date')).toBeUndefined();
+    expect(toApiDate(null)).toBe('');
   });
 });
