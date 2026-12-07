@@ -216,6 +216,14 @@ export const getRecap = (month = null) => {
 export const getRunway = () =>
   apiFetch(`/api/transaction/runway?tz=${encodeURIComponent(browserTz())}`);
 
+// Year-over-year — a complete month against the same month last year. Returns
+// available:false when either window has no snapshot, so the card can stay hidden.
+export const getYearOverYear = (month = null) => {
+  const qs = new URLSearchParams({ tz: browserTz() });
+  if (month) qs.set('month', month);
+  return apiFetch(`/api/transaction/year-over-year?${qs}`);
+};
+
 export const getMLInsights = () =>
   apiFetch(`/api/transaction/ml-insights?tz=${encodeURIComponent(browserTz())}`);
 

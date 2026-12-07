@@ -21,6 +21,7 @@ const { classifyCategories } = require('../helpers/categoryClassifier');
 const { classifyVolatility, LUMPY_TX_PER_MONTH } = require('../helpers/spendingVolatility');
 const { seasonalContext } = require('../helpers/seasonalRadar');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const { materialityFloor } = require('../helpers/materiality');
 const { getDismissedSubjects } = require('../helpers/insightDismissals');
 const { seedDefaultCategories, DEFAULT_UTILITY_CATEGORY_NAMES } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
@@ -1895,6 +1896,103 @@ const getRecap = async (req, res) => {
     }
 };
 
+// ── GET /api/transaction/year-over-year ───────────────────────────────────────
+// The same calendar month a year earlier, which is the only baseline that holds
+// still while a habit moves with the season. Reads two Snapshots and nothing
+// else. Both windows are whole months: pacing a partial month against a finished
+// one reads as a collapse in spending for the first three weeks of every month.
+const getYearOverYear = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const userTz = validTz(req.query.tz);
+        const now    = moment.tz(userTz);
+
+        const monthParam = typeof req.query.month === 'string' ? req.query.month : null;
+        if (monthParam && !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)) {
+            return res.status(400).json(BaseResponseDTO.error('Invalid month — expected YYYY-MM'));
+        }
+        const targetYm   = monthParam || now.clone().subtract(1, 'month').format('YYYY-MM');
+        const baseYm     = moment.tz(targetYm + '-01', 'YYYY-MM-DD', userTz).subtract(1, 'year').format('YYYY-MM');
+        const monthLabel = moment.tz(targetYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
+        const baseLabel  = moment.tz(baseYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
+
+        const cacheParams = `${targetYm}:${userTz}`;
+        const cached = cache.get(userId, 'yoy', cacheParams);
+        if (cached) return res.status(200).json(cached);
+
+        const [curSnap, baseSnap, savingsNames] = await Promise.all([
+            Snapshot.findOne({ user: userId, yearMonth: targetYm }).lean(),
+            Snapshot.findOne({ user: userId, yearMonth: baseYm }).lean(),
+            getSavingsCategoryNames(userId),
+        ]);
+
+        // One of the two windows has no reading, so there is no comparison to make.
+        // Reported as unavailable rather than as a 100% fall against a zero.
+        if (!curSnap || !baseSnap) {
+            const payload = BaseResponseDTO.success('No year-over-year baseline yet', {
+                available: false,
+                yearMonth: targetYm,
+                baselineYearMonth: baseYm,
+                monthLabel,
+                baselineLabel: baseLabel,
+            });
+            cache.set(userId, 'yoy', cacheParams, payload);
+            return res.status(200).json(payload);
+        }
+
+        // byCategory is an exact decomposition of expense, so savings-group outflow
+        // comes out of it here instead of re-reading the ledger.
+        const nonSavingsRows = (snap) => (snap.byCategory || []).filter((c) => !savingsNames.has(c.category));
+        const spendOf = (snap) => Math.round(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
+
+        const spend     = spendOf(curSnap);
+        const baseSpend = spendOf(baseSnap);
+        const income     = Math.round(curSnap.income || 0);
+        const baseIncome = Math.round(baseSnap.income || 0);
+
+        // The floor is a share of the spend being judged, so it travels with the
+        // user's currency instead of being a fixed figure in one of them.
+        const floor = materialityFloor(spend, baseSpend);
+
+        const byCategory = new Map();
+        const put = (category, key, value) => {
+            const row = byCategory.get(category) || { category, total: 0, baselineTotal: 0 };
+            row[key] = Math.round(value || 0);
+            byCategory.set(category, row);
+        };
+        for (const c of nonSavingsRows(curSnap))  put(c.category, 'total', c.total);
+        for (const c of nonSavingsRows(baseSnap)) put(c.category, 'baselineTotal', c.total);
+
+        const movers = [...byCategory.values()]
+            .map((r) => ({ ...r, delta: r.total - r.baselineTotal }))
+            .filter((r) => Math.abs(r.delta) >= floor)
+            .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+            .slice(0, 5);
+
+        const response = BaseResponseDTO.success('Year-over-year comparison', {
+            available: true,
+            yearMonth: targetYm,
+            baselineYearMonth: baseYm,
+            monthLabel,
+            baselineLabel: baseLabel,
+            spend,
+            baselineSpend: baseSpend,
+            spendDelta: spend - baseSpend,
+            income,
+            baselineIncome: baseIncome,
+            incomeDelta: income - baseIncome,
+            materialityFloor: Math.round(floor),
+            movers,
+        });
+
+        cache.set(userId, 'yoy', cacheParams, response);
+        res.status(200).json(response);
+    } catch (error) {
+        logger.error(`Get year-over-year error: ${error.message}`);
+        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    }
+};
+
 // ── GET /api/transaction/runway ───────────────────────────────────────────────
 // Payday Runway: forward "safe to spend before your next income". Infers income
 // cadence from income history, projects the balance to the next expected payday
@@ -2001,5 +2099,6 @@ module.exports = {
     getMLInsights,
     refreshMLInsights,
     getRecap,
+    getYearOverYear,
     getRunway,
 };
