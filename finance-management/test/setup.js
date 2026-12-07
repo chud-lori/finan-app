@@ -4,7 +4,7 @@ require('dotenv').config({ path: __dirname + '/test.env' });
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
-const httpServer = require('./server');
+const { httpServer } = require('./server');
 
 let mongoServer;
 
@@ -30,7 +30,8 @@ const cleanupCollections = async () => {
 
 before(async () => {
     await setupTestDB();
-    await new Promise(resolve => httpServer.listen(0, resolve));
+    // Not '::': on macOS that can land on a port another process holds on 127.0.0.1, where chai-http sends requests.
+    await new Promise(resolve => httpServer.listen(0, '127.0.0.1', resolve));
 });
 
 afterEach(async () => {
