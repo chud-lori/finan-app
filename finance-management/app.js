@@ -188,6 +188,14 @@ process.on('uncaughtException', (e) => {
     process.exit(10);
 });
 
+// Bun exits on an unhandled rejection without running the uncaughtException handler,
+// so without this the container restarts and Sentry never sees why.
+process.on('unhandledRejection', (reason) => {
+    Sentry.captureException(reason);
+    console.error(reason);
+    process.exit(11);
+});
+
 const start = async () => {
     if (process.env.NODE_ENV !== 'test') {
         await connectDB();
@@ -205,8 +213,36 @@ const start = async () => {
     });
 };
 
+// Under Docker's 10s SIGTERM timeout, so the forced exit lands before SIGKILL does.
+const SHUTDOWN_GRACE_MS = 8_000;
+
+// Watchtower polls every 5 minutes, so an unhandled SIGTERM kills in-flight writes
+// on every deploy. A CSV import interrupted mid-ledger leaves permanent balance drift.
+const shutdown = (signal, server) => {
+    logger.info(`${signal} received, finishing in-flight requests`);
+    const forced = setTimeout(() => {
+        logger.error('Shutdown timed out, exiting anyway');
+        process.exit(1);
+    }, SHUTDOWN_GRACE_MS);
+    forced.unref();
+
+    server.close(async () => {
+        clearTimeout(forced);
+        try {
+            await mongoose.connection.close(false);
+        } catch (error) {
+            logger.error(`Mongo close failed: ${error.message}`);
+        }
+        process.exit(0);
+    });
+};
+
 if (require.main === module) {
-    start().catch((error) => {
+    start().then((server) => {
+        for (const signal of ['SIGTERM', 'SIGINT']) {
+            process.on(signal, () => shutdown(signal, server));
+        }
+    }).catch((error) => {
         logger.error(`Startup failed: ${error.message}`);
         process.exit(1);
     });
