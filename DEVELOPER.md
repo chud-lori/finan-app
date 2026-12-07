@@ -46,7 +46,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
 | Frontend testing | Playwright E2E |
-| Smart insights | `finance-management/services/ml/` — zero-dep JS modules: keyword + TF-IDF classifier, median/MAD anomaly detector, linear-regression forecast, gated recurring/subscription detector |
+| Smart insights | `finance-management/services/ml/` — zero-dep JS modules: keyword + TF-IDF classifier, median/MAD anomaly detector, month-end spend forecast, gated recurring/subscription detector |
 | Container | Docker + Docker Compose |
 | CI/CD | GitHub Actions → GHCR → Watchtower (auto-deploy) |
 
@@ -114,7 +114,7 @@ finan-app/                          ← monorepo root
 │   │       ├── anomaly.js          ← per-category median/MAD outlier detector
 │   │       ├── recurring.js        ← subscription/bill detection (category + amount + cadence gate)
 │   │       ├── merchants.js        ← top-merchants aggregation (shared merchantKey, one-off roll-up)
-│   │       ├── forecast.js         ← linear-regression month-end forecast
+│   │       ├── forecast.js         ← month-end forecast: everyday pace plus bills still due
 │   │       └── keywords.js         ← bilingual EN/ID taxonomy
 │   ├── helpers/
 │   │   ├── categoryClassifier.js   ← user-override pre-resolver; delegates remaining names to services/ml
@@ -161,7 +161,7 @@ finan-app/                          ← monorepo root
     │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
     │   ├── recommendation/page.js  ← 11 financial planning tools (incl. Windfall Planner, Zakat Estimator)
     │   ├── profile/page.js         ← Financial identity, preferences, import/export
-    │   └── settings/page.js        ← Theme, password change, sessions, delete account
+    │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
     ├── components/
     │   ├── GamificationBanner.js   ← streaks, budget wins, goal rings
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
@@ -284,6 +284,7 @@ req.cookies.token
 | `POST /logout` | Deletes current Session doc + clears cookie |
 | `DELETE /sessions/:id` | Deletes one Session by ID (can't revoke current) |
 | `POST /logout-all` | `Session.deleteMany({ user })` + bumps `tokenVersion` + clears cookie |
+| `DELETE /connectors/:clientId` | Revokes every live `OAuthToken` the user holds for one client and deletes its unspent codes. Sessions and other connectors are untouched |
 | Password change | `Session.deleteMany({ user })` + clears cookie |
 | Password reset | `Session.deleteMany({ user })` + clears cookie |
 | `DELETE /account` | `Session.deleteMany({ user })` + clears cookie before user doc deletion — prevents a ~7-day ghost-session window where the JWT cookie would still authenticate against a removed user |
@@ -294,8 +295,11 @@ req.cookies.token
 | Endpoint | Behavior |
 |----------|----------|
 | `POST /login` | Returns generic `401 Invalid credentials` for both "no such user" and "wrong password". `EMAIL_NOT_VERIFIED` (403) is distinguishable so the FE can show a resend-verification CTA. Google-only accounts get a distinct 400 (UX exception) |
+| `POST /register` | Every conflict answers one identical 409 (`That account cannot be created…`). A per-field message confirmed which usernames and addresses exist, in a single unauthenticated request |
 | `POST /forgot-password` | Always returns 200, regardless of whether the email is registered |
 | `POST /resend-verification` | Always returns 200, regardless of whether the email is registered or already verified |
+
+**Login failure budget.** `POST /login` carries a second limit beside its per-IP one: 5 failed credential checks per identifier per 15 minutes, answered with a 429. The per-IP limit alone does nothing against credential stuffing spread over many addresses, which is the whole shape of that attack, so the budget is keyed on the identifier alone. It is read with `limiter.peek()` before the user lookup — before, so a throttled identifier cannot be told apart from an unthrottled one, and `peek` rather than `check` so a correct password never spends a budget only failures should fill. The accepted cost is that someone who knows an identifier can hold it at 429 in 15-minute stretches; a lockout that an attacker can trigger is still cheaper than a password they can reach.
 
 **Token hashing — all bearer-style tokens are stored as SHA-256 hashes:**
 
@@ -425,7 +429,7 @@ GET /api/transaction/ml-insights
         │
         ├─ services/ml.analyze({ transactions, daily_totals, current_day, days_in_month, budget }) — in-process, synchronous
         │    ├─ detectAnomalies()        → per-category median/MAD (modified z ≥ 3.5, samples ≥ 3)
-        │    └─ forecastMonthSpend()     → closed-form least-squares on cumulative daily spend
+        │    └─ forecastMonthSpend()     → everyday pace across the days left, plus bills still due
         │
         ├─ Store result in MLInsight collection
         │   (auto-expires after 24h via TTL index)
@@ -984,24 +988,29 @@ Returns top 10 results sorted by anomaly score, each with `severity` (high/mediu
 
 ### Forecast (`services/ml/forecast.js`)
 
-Closed-form least-squares linear regression on cumulative daily spend:
+A month is a recurring bill paid once plus everyday spending repeated daily, so the two are projected separately:
 
 ```
-X = [day_1, day_2, ..., current_day]
-y = cumulative_spend[X]
-predict at day = days_in_month
-result = max(prediction, spent_so_far)  ← can't be less than already spent
+variable  = spent_so_far - fixed_paid        ← recurring charges already posted this month
+pace      = variable / current_day
+result    = max(spent_so_far + pace * days_left + due_later, spent_so_far)
 ```
 
-| R² | Confidence |
+`fixed_paid` and `due_later` come from `services/ml/recurring.js`, split by `services/ml/index.js#splitRecurringForMonth`: a detected charge whose `lastDate` is in this month is set aside from the pace, and one whose `nextDue` still falls inside this month is added back once. Savings-group transactions are filtered out before the detector runs, so a transfer cannot enter the forecast through it.
+
+It replaced a least-squares fit on cumulative spend, which read a bill paid early in the month as a daily rate and charged it for every remaining day: rent paid on the 2nd projected a month-end total several times the real one.
+
+| Days tracked | Confidence |
 |----|-----------|
-| ≥ 0.85 | high |
-| ≥ 0.55 | medium |
-| < 0.55 | low |
+| ≥ 14 | high |
+| ≥ 7 | medium |
+| < 7 | low |
+
+The trend compares the mean of the first half of the elapsed days with the second half, and reports `early` below 6 days rather than guessing a direction.
 
 Requires ≥ 4 days of data. Returns `{ available: false, reason, days_tracked }` otherwise.
 
-**API:** `analyze({ transactions, daily_totals, current_day, days_in_month, budget? })` → `{ anomalies, anomaly_count, forecast }`
+**API:** `analyze({ transactions, daily_totals, current_day, days_in_month, budget?, seasonal?, as_of?, utility_categories? })` → `{ anomalies, anomaly_count, forecast }`. Without `as_of` the recurring split is skipped and the forecast is pace-only.
 
 ---
 
@@ -1056,7 +1065,7 @@ Narrative discipline: lines never bake in a formatted amount — they speak in p
 
 Materiality and the low base effect: tiles no longer carry a bare `delta` percentage. They carry the raw `baseline` (last month's figure, the prior net-worth reading, the mover's previous total) and the recap publishes a `materialityFloor` — `helpers/materiality.js`, 2% of the larger of this month's and last month's spend. The frontend (`lib/materiality.js#describeChange`) renders the change in currency, shows the before figure beside it, and only adds a percentage when the baseline is positive and itself clears the floor — a percentage off a negative baseline (a shrinking debt) would carry the opposite sign to the money beside it, so it is withheld and only the money is shown; a change under the floor gets no badge at all, so "unchanged" costs no ink. The same floor gates `topMover`, which now picks the biggest **money** move rather than the biggest ratio — a category going from a near-zero baseline to an ordinary purchase is not the month's headline. A mover carried by a single transaction reports `count: 1`, and both the narrative and the tile say so instead of quoting a ratio. A tile whose natural base is not the month's spend carries its own `floor` (the net-worth tile is judged against net worth, since a month of spend is a rounding error against it) and the frontend reads `tile.floor ?? materialityFloor`.
 
-Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`.
+Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`. On the frontend it renders only in the dashboard's month-turn slot (`components/MonthTurnRecap.js`), for days 1 to 7 of the month on the viewer's own calendar; `lib/monthTurn.test.js` pins the boundaries in zones ahead of and behind UTC.
 
 ### Payday Runway (`services/ml/runway.js`)
 
@@ -1064,11 +1073,17 @@ A forward-looking "safe to spend before your next income". Pure math, fully in-p
 
 The `getRunway` controller supplies the balance, the income history (9 months), the upcoming recurring bills, and a discretionary run-rate computed as last-30-day expense minus the recurring monthly share (so bills are not double-counted). It caches per `tz` (invalidated by `cache.invalidateUser`).
 
-Recurring price rises: `detectRecurring` has always produced `price_up` alerts (a charge whose latest amount is well above the median of the prior ones) and nothing rendered them. `computeRunway` now passes them through as `priceChanges[] = { merchant, from, to }` — money only, no percentage, no advice — filtered by `materialPriceChanges` to rises that clear 2% of the user's recurring monthly total (`helpers/materiality.js`). `components/PaydayRunway.js` lists them under the bills. This is a multi-month, multi-observation signal, which is exactly why it should outrank single-month ratios.
+Recurring price rises: `detectRecurring` has always produced `price_up` alerts (a charge whose latest amount is well above the median of the prior ones) and nothing rendered them. `computeRunway` now passes them through as `priceChanges[] = { merchant, from, to }` — money only, no percentage, no advice — filtered by `materialPriceChanges` to rises that clear 2% of the user's recurring monthly total (`helpers/materiality.js`). `components/CashFlowCard.js` lists them under the bills. This is a multi-month, multi-observation signal, which is exactly why it should outrank single-month ratios.
 
 Graceful degradation: when income cadence can't be read (variable / gig income — fewer than 3 events or an irregular schedule), it falls back to `mode:'rolling'` — a plain rolling runway with no payday horizon. Framed as a guide, not a guarantee (`note` is always returned). Covered by `test/ml.runway.test.js` (pure) and `test/runway.integration.test.js`.
 
 ---
+
+### Balance projection (`services/ml/projection.js`)
+
+`projectBalance({ asOf, balance, dailyPace, bills, income, horizonDays })` walks the balance forward one day at a time: the everyday pace comes off every day, each recurring bill comes off on its due date and repeats on its own interval (`intervalDays` from `detectRecurring`), and income is added on its cadence dates. Day 0 is the current balance; anything due today lands in the first step. It returns one point per day, checkpoints at 30/60/90 days, the bill and income events it used, the lowest point and the first day below zero.
+
+`computeRunway` runs this walk for both the runway (120 days) and the `projection` it returns (90 days), so the card's "Balance runs out" and the curve can never disagree. Honesty rules: a bill whose due date passed without a charge is reported in `projection.overdueBills` and that instance is not projected (its later cycles are); a bill more than one full cycle late is treated as ended; when income cadence is irregular no income is assumed at all (`incomeAssumed: false`), so the line is the balance if nothing comes in. The card lists every assumption: the pace, the income and dates, and each bill with its dates. Covered by `test/ml.projection.test.js`.
 
 ### Seasonal Radar (`helpers/seasonalRadar.js`)
 
@@ -1517,13 +1532,15 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/auth/register` | 10/min per IP | — | Create account; returns user + balance |
-| POST | `/api/auth/login` | 10/min per IP | — | Credentials login — sets HttpOnly session cookie |
+| POST | `/api/auth/login` | 10/min per IP, plus 5 failures/15 min per identifier | — | Credentials login — sets HttpOnly session cookie |
 | GET | `/api/auth/check` | — | ✓ | Verify session validity; returns current user |
 | POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie |
 | POST | `/api/auth/logout` | — | ✓ | Delete current session + clear cookie |
 | POST | `/api/auth/logout-all` | 5/min per user | ✓ | Delete all sessions + bump tokenVersion + clear cookie |
 | GET | `/api/auth/sessions` | — | ✓ | List all active sessions with device info |
 | DELETE | `/api/auth/sessions/:id` | — | ✓ | Revoke a specific session (cannot revoke current) |
+| GET | `/api/auth/connectors` | — | ✓ | Authorised connectors: one row per client holding a live token (`id`, `name`, `scopes`, `authorisedAt`, `lastUsedAt`). Never returns token values or hashes |
+| DELETE | `/api/auth/connectors/:clientId` | 20/min per user | ✓ | Revoke every access and refresh token for that client. 404 when the caller holds none, including another user's client |
 | PATCH | `/api/auth/password` | 5/min per user | ✓ | Change password (deletes all sessions) |
 ### MCP connector (remote MCP server + OAuth 2.1)
 
@@ -1547,7 +1564,7 @@ location /.well-known/oauth- { proxy_pass http://backend; }
 |---|---|---|
 | `OAuthClient` | registered clients | **Not** user-scoped — one record serves every user who authorises it |
 | `OAuthGrant` | pending authorization codes | hash only, 60s TTL, `usedAt` marks spend |
-| `OAuthToken` | access + refresh tokens | hash only, `resource` is the audience, TTL index |
+| `OAuthToken` | access + refresh tokens | hash only, `resource` is the audience, TTL index. `authorisedAt` is carried across refresh rotation; `lastUsedAt` is stamped by `mcpAuth` on both halves of the pair, at most once per 5 minutes |
 
 Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `PasswordReset` / `EmailVerification` — not JWTs. `OAuthGrant` and `OAuthToken` are in `userScopedModels`; `OAuthClient` deliberately is not.
 
@@ -1563,6 +1580,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 - **No JSON-RPC batching.** Arrays are rejected outright. The protocol version this server advertises removed batching, and accepting it let one request inside the 100kb body limit fan out into hundreds of full-ledger exports — measured at ~80MB of response and 171MB of heap from 100 batched calls, while counting as a single hit against the rate limiter.
 - **Access and refresh tokens share a `pairId`.** Revoking either takes the other with it (RFC 7009 §2.1), so a disconnect is immediate rather than leaving the access token alive for its remaining hour.
 - **Reusing a rotated refresh token burns the family.** Presenting an already-rotated token means a copy leaked, so every live token for that user and client is revoked — whoever rotated first does not get to keep the account.
+- **Each connector is listed and revocable on its own.** `/settings` lists clients from `OAuthToken`, not `Session`, so a connector shows up even though it never had a browser session. Revoking one also deletes its unspent authorization codes, or a code minted seconds earlier could still be exchanged for a fresh pair.
 - **Account recovery cuts connectors.** `changePassword`, `logoutAllDevices` and `resetPassword` all revoke `OAuthToken` alongside `Session`. Without that, a compromised account stays readable through a connector for as long as the thief keeps refreshing.
 - **Authentication precedes every error redirect.** A registered https `redirect_uri` plus a deliberately bad parameter would otherwise make `/oauth/authorize` an open redirector needing no cookie at all — the classic error-redirect phishing vector.
 - **The consent HMAC binds every field the grant is built from** — session, client, challenge, scope, `redirect_uri` and `resource`. Binding a subset let a valid token be replayed with a wider scope or a different registered redirect.
@@ -1660,15 +1678,15 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 | GET | `/api/transaction/anomalies` | 60/min | ✓ | Rule-based anomaly detection (z-score on rolling average) |
 | GET | `/api/transaction/explain` | 60/min | ✓ | Top-5 category breakdown with `pct`, `delta` over two complete windows + its `windowKind`/`windowTotal`/`baseline`/`baselineMonths`, `lumpy`, and `volatility`/`cv` (fixed/semi/flexible/unknown) per category, plus `volatilityBreakdown.categories` (names per class) and `rolling` window totals — see Category volatility section |
 | GET | `/api/transaction/recurring` | 60/min | ✓ | Detected subscriptions/bills: `recurring[]` (merchant, cadence, typicalAmount, monthlyEquivalent, nextDue, confidence), `monthlyTotal`, `count`, and `alerts[]` (missing bill / price jump). Only groups clearing the category-blocklist + amount-stability (CV ≤ 0.12, or ≤ 0.35 for flagged utility categories) + monthly-or-longer-precise-cadence gate appear here or raise alerts. Stable sub-monthly repeats come back separately in `frequent[]` / `frequentMonthlyTotal` — no due dates, never alerted. 13-month window; yearly cadences not detected |
-| GET | `/api/transaction/recap` | 30/min | ✓ | Money Recap — rule-based, fully in-process monthly "wrapped". Query: `?month=YYYY-MM` (defaults to the most recent complete month). Returns `{ available, month, monthLabel, materialityFloor, narrative[], tiles[] }` stitched from the monthly Snapshot (this month vs prior), Financial Health score, streak, net-worth delta, ML anomaly count and top category mover. `available:false` with a `reason` until there is ≥1 full prior month. Narrative lines are currency-free; raw amounts ride only on `tiles` for the FE to format |
-| GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, status, note }`. Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
-| GET | `/api/transaction/time-to-zero` | 60/min | ✓ | Runway — days until balance reaches zero at current burn rate |
+| GET | `/api/transaction/recap` | 30/min | ✓ | Money Recap, shown in the dashboard's month-turn slot (first 7 days of a month) — rule-based, fully in-process monthly "wrapped". Query: `?month=YYYY-MM` (defaults to the most recent complete month). Returns `{ available, month, monthLabel, materialityFloor, narrative[], tiles[] }` stitched from the monthly Snapshot (this month vs prior), Financial Health score, streak, net-worth delta, ML anomaly count and top category mover. `available:false` with a `reason` until there is ≥1 full prior month. Narrative lines are currency-free; raw amounts ride only on `tiles` for the FE to format |
+| GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, projection, status, note }`, where `projection` is the 90-day balance walk (`points[]`, `checkpoints[]` at 30/60/90, `bills[]`, `income[]`, `overdueBills[]`, `incomeAssumed`, `dailyPace`). Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
+| GET | `/api/transaction/time-to-zero` | 60/min | ✓ | Days until balance reaches zero at the 30-day burn rate. No longer has a card on Insights; the insight feed still reads it for its runway line |
 | GET | `/api/transaction/active-months` | 60/min | ✓ | List of months with at least one transaction (reads from Snapshots) |
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
 | POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400 |
-| GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense` |
+| GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
 | POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
 | GET | `/api/transaction/date/:date` | — | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
@@ -2001,6 +2019,15 @@ The Analytics filter bar (category / group / type / amount range) recomputes the
 Every chart click lands in one modal, `components/TransactionDrilldownModal.js` — month bars, donut slices, category bars, category rows and Spending Mix segments all use it. Thin segments (a 3% slice, a narrow mix band) are not the only affordance: the donut legend, the category list rows and the mix legend rows are buttons that open the same drill-down.
 
 ---
+
+### Insights: one question per surface
+
+Recorded from the Insights ADR (issue #91). Each card on Insights answers one question; two cards that print the same number are one card too many.
+
+- **Runway removed.** Its balance ÷ 30-day burn figure was a weaker copy of the cash-flow card's "Balance runs out". `GET /api/transaction/time-to-zero` stays: the insight feed still reads it for its runway line, and removing the endpoint is a separate decision.
+- **Month Forecast and Payday Runway are one card** (`components/CashFlowCard.js`). It leads with safe-to-spend before the next income and shows the arithmetic behind it (balance, bills before payday, pace × days), then the 90-day balance projection, then month-end spend against budget with its own breakdown. Every headline on it must reproduce from the numbers on screen (`lib/cashFlow.js`, `lib/cashFlow.test.js`).
+- **Project the balance, not just the spend.** `services/ml/projection.js` composes what already existed: recurring bills with their intervals, income cadence and the everyday pace. The card states every assumption, names a bill that is overdue instead of projecting it, and assumes no income when income is irregular.
+- **Money Recap left Insights.** A monthly artifact does not hold permanent space on a page opened weekly. It shows on the dashboard for the first 7 days of a month in the viewer's own timezone (`components/MonthTurnRecap.js`, `lib/monthTurn.js`), and the monthly email already carries the same readings. The cost is discoverability: someone without the email who does not open the app in that first week will not see the recap. Measure that rather than assume it away.
 
 ## CI/CD pipeline
 

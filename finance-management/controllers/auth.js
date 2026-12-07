@@ -7,6 +7,8 @@ const PasswordReset = require('../models/passwordReset.model');
 const EmailVerification = require('../models/emailVerification.model');
 const Session = require('../models/session.model');
 const OAuthToken = require('../models/oauthToken.model');
+const OAuthClient = require('../models/oauthClient.model');
+const OAuthGrant = require('../models/oauthGrant.model');
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const {USER_EMAIL:email, SECRET_TOKEN, FE_URL, GOOGLE_CLIENT_ID} = require('../config/keys');
@@ -27,6 +29,12 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 // Tokens are stored hashed — the raw token only ever lives in the user's inbox.
 const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
+
+// Keyed on the identifier alone, so rotating source IPs cannot reset the budget.
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+
+const REGISTER_CONFLICT_MESSAGE = 'That account cannot be created. If you already have one, sign in or reset your password.';
 
 const COOKIE_OPTS = {
     httpOnly: true,
@@ -74,18 +82,15 @@ const registerUser = async (req, res, next) => {
       return res.status(400).json(BaseResponseDTO.error('Validation failed', validationErrors));
     }
 
+    // One reply for every conflict: naming the field that clashed confirms which
+    // usernames and addresses exist to anyone who asks.
+    const conflict = () => res.status(409).json(BaseResponseDTO.error(REGISTER_CONFLICT_MESSAGE));
+
     const existingUserByUsername = await User.findOne({ username: registerDTO.username });
-    if (existingUserByUsername) {
-      return res.status(409).json(BaseResponseDTO.error("Username already exists"));
-    }
+    if (existingUserByUsername) return conflict();
 
     const existingUserByEmail = await User.findOne({ email: registerDTO.email });
-    if (existingUserByEmail) {
-      if (existingUserByEmail.googleId) {
-        return res.status(409).json(BaseResponseDTO.error("This email is already registered via Google. Please sign in with Google."));
-      }
-      return res.status(409).json(BaseResponseDTO.error("Email already exists"));
-    }
+    if (existingUserByEmail) return conflict();
 
     const isTest = process.env.NODE_ENV === 'test';
 
@@ -151,6 +156,13 @@ const loginUser = async (req, res, next) => {
       return res.status(400).json(BaseResponseDTO.error('Validation failed', validationErrors));
     }
 
+    // Checked before the lookup so a throttled identifier cannot be told apart
+    // from an unthrottled one, and recorded only on a failed credential check.
+    const throttleKey = `login:${loginDTO.identifier.trim().toLowerCase()}`;
+    if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
+      return res.status(429).json(BaseResponseDTO.error('Too many failed sign-in attempts — try again in 15 minutes'));
+    }
+
     // Anti-enumeration: "no such user" and "wrong password" must return the same generic 401.
     const isEmail = loginDTO.identifier.includes('@');
     const user = isEmail
@@ -158,6 +170,7 @@ const loginUser = async (req, res, next) => {
       : await User.findOne({ username: loginDTO.identifier });
 
     const invalid = () => {
+      limiter.check(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
       logger.warn('Auth Login: invalid credentials');
       return res.status(401).json(BaseResponseDTO.error('Invalid credentials'));
     };
@@ -416,6 +429,64 @@ const revokeSession = async (req, res) => {
     }
 };
 
+const getConnectors = async (req, res) => {
+    try {
+        const tokens = await OAuthToken.find({ user: req.user.id, revokedAt: null, expiresAt: { $gt: new Date() } })
+            .select('clientId scope authorisedAt lastUsedAt createdAt')
+            .lean();
+
+        const byClient = new Map();
+        for (const t of tokens) {
+            const entry = byClient.get(t.clientId) || { scopes: new Set(), authorisedAt: null, lastUsedAt: null };
+            (t.scope || []).forEach(s => entry.scopes.add(s));
+            const authorisedAt = t.authorisedAt || t.createdAt;
+            if (!entry.authorisedAt || authorisedAt < entry.authorisedAt) entry.authorisedAt = authorisedAt;
+            if (t.lastUsedAt && (!entry.lastUsedAt || t.lastUsedAt > entry.lastUsedAt)) entry.lastUsedAt = t.lastUsedAt;
+            byClient.set(t.clientId, entry);
+        }
+
+        const clients = await OAuthClient.find({ clientId: { $in: [...byClient.keys()] } })
+            .select('clientId clientName')
+            .lean();
+        const names = new Map(clients.map(c => [c.clientId, c.clientName]));
+
+        const data = [...byClient.entries()]
+            .map(([clientId, e]) => ({
+                id:           clientId,
+                name:         names.get(clientId) || 'Unknown application',
+                scopes:       [...e.scopes],
+                authorisedAt: e.authorisedAt,
+                lastUsedAt:   e.lastUsedAt,
+            }))
+            .sort((a, b) => new Date(b.lastUsedAt || b.authorisedAt) - new Date(a.lastUsedAt || a.authorisedAt));
+
+        res.status(200).json(BaseResponseDTO.success('Connectors retrieved', { connectors: data }));
+    } catch (e) {
+        logger.error(`Get connectors error: ${e.message}`);
+        res.status(500).json(BaseResponseDTO.error('Failed to retrieve connectors'));
+    }
+};
+
+const revokeConnector = async (req, res) => {
+    try {
+        const clientId = String(req.params.clientId);
+        // Scoped to req.user, so another user's client id matches nothing and reads as not found.
+        const result = await OAuthToken.updateMany(
+            { user: req.user.id, clientId, revokedAt: null },
+            { revokedAt: new Date() },
+        );
+        // An unspent code would otherwise mint a fresh pair after the revoke.
+        await OAuthGrant.deleteMany({ user: req.user.id, clientId });
+        if (result.matchedCount === 0) {
+            return res.status(404).json(BaseResponseDTO.error('Connector not found'));
+        }
+        res.status(200).json(BaseResponseDTO.success('Connector revoked'));
+    } catch (e) {
+        logger.error(`Revoke connector error: ${e.message}`);
+        res.status(500).json(BaseResponseDTO.error('Failed to revoke connector'));
+    }
+};
+
 const forgotPassword = async (req, res) => {
   // Always return 200 to prevent user enumeration
   const OK = () => res.status(200).json(BaseResponseDTO.success('If that email is registered, a reset link has been sent'));
@@ -536,4 +607,4 @@ const resendVerification = async (req, res) => {
   }
 };
 
-module.exports = { registerUser, loginUser, checkAuth, verifyGoogleToken, findOrCreateGoogleUser, deleteAccount, changePassword, logout, logoutAllDevices, getSessions, revokeSession, forgotPassword, resetPassword, verifyEmail, resendVerification };
+module.exports = { registerUser, loginUser, checkAuth, verifyGoogleToken, findOrCreateGoogleUser, deleteAccount, changePassword, logout, logoutAllDevices, getSessions, revokeSession, getConnectors, revokeConnector, forgotPassword, resetPassword, verifyEmail, resendVerification };
