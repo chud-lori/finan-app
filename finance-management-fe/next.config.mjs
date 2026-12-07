@@ -4,6 +4,9 @@ import { withSentryConfig } from '@sentry/nextjs';
 const nextConfig = {
   output: 'standalone', // enables minimal Docker image via .next/standalone
 
+  // Lets `next upgrade --agent=security` recognise this app as already patched.
+  experimental: { agentUpgrade: 'security' },
+
   async headers() {
     return [
       {
