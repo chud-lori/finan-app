@@ -5,7 +5,7 @@ import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
 import { getAnomalies, getExplainability, getRecurring, getTimeToZero, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { useFormatAmount } from '@/components/CurrencyContext';
-import { capitalizeFirst as cap } from '@/lib/format';
+import { capitalizeFirst as cap, cadenceLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
@@ -724,7 +724,7 @@ function RecurringCard({ data }) {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-gray-800 dark:text-slate-200 truncate">{cap(r.merchant)}</p>
                 <p className="text-xs text-gray-400 dark:text-slate-500">
-                  {cap(r.category)} · {r.cadence} · {dueLabel(r.nextDue)}
+                  {cap(r.category)} · {cadenceLabel(r.cadence)} · {dueLabel(r.nextDue)}
                 </p>
               </div>
               <div className="text-right shrink-0 tabular-nums">
@@ -753,7 +753,7 @@ function RecurringCard({ data }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-gray-800 dark:text-slate-200 truncate">{cap(r.merchant)}</p>
                   <p className="text-xs text-gray-400 dark:text-slate-500">
-                    {cap(r.category)} · {r.cadence} · {r.occurrences}×
+                    {cap(r.category)} · {cadenceLabel(r.cadence, r.intervalDays)} · {r.occurrences}×
                   </p>
                 </div>
                 <div className="text-right shrink-0 tabular-nums">

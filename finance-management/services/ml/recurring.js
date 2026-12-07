@@ -214,6 +214,8 @@ const detectRecurring = (transactions, opts = {}) => {
           merchant: key,
           category,
           cadence: label,
+          // The measured gap, so the UI can state it instead of a bucket name.
+          intervalDays: Math.round(medGap),
           typicalAmount: Math.round(typical),
           monthlyEquivalent: Math.round(typical * (DAYS_PER_MONTH / canonicalDays)),
           lastDate: last.date,
