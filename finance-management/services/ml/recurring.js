@@ -34,6 +34,8 @@ const SUBSCRIPTION_UTILITY_MAX_CV = 0.35; // utilities bill monthly on a precise
 const FREQUENT_MAX_CV = 0.20;   // sub-monthly repeats are informational — allow a bit more drift
 const AMOUNT_STABLE_CV = SUBSCRIPTION_MAX_CV; // what the `amountStable` display flag means
 const PRICE_JUMP = 0.15;        // latest vs typical amount above this → price-change alert
+const PRICE_LEVEL_TOLERANCE = 0.02; // amounts within this of the open level are the same price, not a change
+const PRICE_HISTORY_MAX_LEVELS = 4; // the recent steps are the useful ones; older levels are noise on a row
 const DAYS_PER_MONTH = 30.44;
 const MONTHLY_DAYS = 26;        // canonical cadence length at/above which a charge is "monthly or longer"
 
@@ -105,12 +107,43 @@ const cv = (xs) => {
 
 const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
 
-const cadenceFor = (gapDays) => CADENCES.find(([lo, hi]) => gapDays >= lo && gapDays <= hi) || null;
+// The buckets are not contiguous: 17-25 days falls between biweekly and monthly,
+// and there are five more such gaps. A measured rhythm there is still a real
+// rhythm, so it keeps its own median as the canonical length and goes out with no
+// label, rather than being dropped from the card with no explanation.
+const CADENCE_MIN_DAYS = 1;
+const CADENCE_MAX_DAYS = 380;
+const cadenceFor = (gapDays) => {
+  const named = CADENCES.find(([lo, hi]) => gapDays >= lo && gapDays <= hi);
+  if (named) return named;
+  if (gapDays < CADENCE_MIN_DAYS || gapDays > CADENCE_MAX_DAYS) return null;
+  return [gapDays, gapDays, null, gapDays];
+};
 
 const addDays = (isoDate, n) => {
   const d = new Date(isoDate + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+};
+
+// What a bill used to cost, which is the figure that decides a cancellation.
+// Consecutive charges within the tolerance collapse into one level, so a steady
+// bill yields a single level and only a real step adds another.
+const priceLevels = (sorted) => {
+  const levels = [];
+  for (const tx of sorted) {
+    const amount = Number(tx.amount);
+    if (!(amount > 0)) continue;
+    const open = levels[levels.length - 1];
+    if (open && Math.abs(amount - open.amount) / open.amount <= PRICE_LEVEL_TOLERANCE) {
+      open.count += 1;
+      open.until = tx.date;
+      continue;
+    }
+    levels.push({ amount: Math.round(amount), since: tx.date, until: tx.date, count: 1 });
+  }
+  // One level means the price never moved, and a flat list is not history.
+  return levels.length > 1 ? levels.slice(-PRICE_HISTORY_MAX_LEVELS) : [];
 };
 
 // The category the group mostly sits in — one stray re-tag shouldn't decide
@@ -246,6 +279,7 @@ const detectRecurring = (transactions, opts = {}) => {
       intervalDays: Math.round(medGap),
       occurrences: sorted.length,
       amountStable: amountCv <= AMOUNT_STABLE_CV,
+      priceHistory: priceLevels(sorted),
       confidence,
     });
 

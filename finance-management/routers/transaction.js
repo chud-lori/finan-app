@@ -27,6 +27,7 @@ const {
     getMLInsights,
     refreshMLInsights,
     getRecap,
+    getYearOverYear,
     getRunway,
 } = require('../controllers/transaction');
 
@@ -92,6 +93,7 @@ router.get('/anomalies',      authenticateJWT, limiter.byUser(60), getAnomalies)
 router.get('/explain',        authenticateJWT, limiter.byUser(60), getExplainability);
 router.get('/recurring',      authenticateJWT, limiter.byUser(60), getRecurring);
 router.get('/recap',          authenticateJWT, limiter.byUser(30), getRecap);
+router.get('/year-over-year', authenticateJWT, limiter.byUser(30), getYearOverYear);
 router.get('/runway',         authenticateJWT, limiter.byUser(30), getRunway);
 router.get('/time-to-zero',   authenticateJWT, limiter.byUser(60), getTimeToZero);
 router.get('/active-months',  authenticateJWT, limiter.byUser(60), getActiveMonths);

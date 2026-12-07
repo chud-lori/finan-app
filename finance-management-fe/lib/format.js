@@ -60,3 +60,8 @@ const CADENCE_PHRASE = { biweekly: 'every 2 weeks', bimonthly: 'every 2 months' 
 // Given the measured gap, state it — a cadence bucket claims a schedule the spend may not keep.
 export const cadenceLabel = (cadence, intervalDays) =>
   intervalDays > 0 ? `every ~${intervalDays} days` : (CADENCE_PHRASE[cadence] ?? cadence);
+
+// A bill keeps its bucket name, which for a schedule it really holds reads better than a day
+// count. The detector sends no name for a gap between two buckets, and then days are all there is.
+export const billCadenceLabel = (cadence, intervalDays) =>
+  cadence ? cadenceLabel(cadence) : cadenceLabel(null, intervalDays);

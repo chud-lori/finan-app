@@ -50,6 +50,46 @@ describe('services/ml/recurring — detectRecurring', () => {
             expect(monthlyTotal).to.equal(54000);
         });
 
+        // The buckets leave six gaps. A rhythm landing in one used to be dropped from
+        // the card entirely, which looked like the spend had stopped.
+        it('keeps a gap that falls between two named buckets, with no label', () => {
+            const txs = series('Pulsa top-up', 'bill', 8, 20, '2026-08-10', 7000);
+            const { frequent } = detectRecurring(txs, { asOf: '2026-08-12' });
+            expect(frequent).to.have.lengthOf(1);
+            expect(frequent[0].cadence).to.equal(null);
+            expect(frequent[0].intervalDays).to.equal(20);
+        });
+
+        it('normalizes an unlabelled cadence on its own measured gap', () => {
+            const txs = series('Pulsa top-up', 'bill', 8, 20, '2026-08-10', 7000);
+            const { frequent } = detectRecurring(txs, { asOf: '2026-08-12' });
+            // 7000 every 20 days, not every 14 — the nearest bucket would overstate the cost.
+            expect(frequent[0].monthlyEquivalent).to.equal(Math.round(7000 * (30.44 / 20)));
+        });
+
+        it('drops a gap beyond the longest bucket rather than inventing a cadence', () => {
+            const txs = series('Odd charge', 'bill', 4, 400, '2026-08-10', 50000);
+            const { recurring, frequent } = detectRecurring(txs, { asOf: '2026-08-12' });
+            expect(recurring).to.be.empty;
+            expect(frequent).to.be.empty;
+        });
+
+        it('reports what a bill used to cost once the price steps', () => {
+            const amounts = [54000, 54000, 54000, 65000, 65000, 71000];
+            const txs = series('Spotify Premium', 'entertainment', 6, 30, '2026-08-05', amounts);
+            const { recurring } = detectRecurring(txs, { asOf: '2026-08-10' });
+            expect(recurring).to.have.lengthOf(1);
+            expect(recurring[0].priceHistory.map((l) => l.amount)).to.deep.equal([54000, 65000, 71000]);
+            expect(recurring[0].priceHistory[0].count).to.equal(3);
+            expect(recurring[0].priceHistory[0].since).to.equal('2026-03-08');
+        });
+
+        it('reports no price history for a bill that never moved', () => {
+            const txs = series('Spotify Premium', 'entertainment', 5, 30, '2026-08-05', 54000);
+            const { recurring } = detectRecurring(txs, { asOf: '2026-08-10' });
+            expect(recurring[0].priceHistory).to.be.an('array').that.is.empty;
+        });
+
         it('files a weekly cadence as frequent spend, not a subscription', () => {
             const txs = series('Gym day pass', 'health', 6, 7, '2026-08-08', 50000);
             const { recurring, frequent, count, alerts } = detectRecurring(txs, { asOf: '2026-08-10' });

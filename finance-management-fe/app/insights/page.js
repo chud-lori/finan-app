@@ -3,9 +3,9 @@ import { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
-import { getAnomalies, getExplainability, getRecurring, getTimeToZero, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
+import { getAnomalies, getExplainability, getRecurring, getYearOverYear, getTimeToZero, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { useFormatAmount } from '@/components/CurrencyContext';
-import { capitalizeFirst as cap, cadenceLabel } from '@/lib/format';
+import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
@@ -724,8 +724,14 @@ function RecurringCard({ data }) {
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-gray-800 dark:text-slate-200 truncate">{cap(r.merchant)}</p>
                 <p className="text-xs text-gray-400 dark:text-slate-500">
-                  {cap(r.category)} · {cadenceLabel(r.cadence)} · {dueLabel(r.nextDue)}
+                  {cap(r.category)} · {billCadenceLabel(r.cadence, r.intervalDays)} · {dueLabel(r.nextDue)}
                 </p>
+                {/* What it used to cost. Only rendered once the price has actually moved. */}
+                {r.priceHistory?.length > 1 && (
+                  <p className="text-xs text-gray-400 dark:text-slate-500 tabular-nums truncate">
+                    {r.priceHistory.map((l) => formatAmount(l.amount)).join(' \u2192 ')}
+                  </p>
+                )}
               </div>
               <div className="text-right shrink-0 tabular-nums">
                 <p className="text-sm font-bold text-gray-900 dark:text-slate-100 whitespace-nowrap">{formatAmount(r.typicalAmount)}</p>
@@ -770,6 +776,64 @@ function RecurringCard({ data }) {
 }
 
 
+// Same month last year. Currency leads and the percentage trails it, because a
+// percentage on a near-empty baseline month says more about the baseline.
+function YearOverYearCard({ data }) {
+  const formatAmount = useFormatAmount();
+  if (!data?.available) return null;
+
+  const pct = (now, before) => (before > 0 ? Math.round((now / before - 1) * 100) : null);
+  const spendPct = pct(data.spend, data.baselineSpend);
+  const tone = (delta) => (delta > 0
+    ? 'text-rose-600 dark:text-rose-400'
+    : delta < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400');
+  const signed = (delta) => `${delta > 0 ? '+' : delta < 0 ? '\u2212' : ''}${formatAmount(Math.abs(delta))}`;
+
+  return (
+    <div id="year-over-year" className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden mb-6">
+      <div className="px-5 pt-4 pb-3 border-b border-gray-100 dark:border-slate-800 flex items-center gap-2 min-w-0">
+        <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">📅 A year apart</h2>
+        <Tooltip text="Two complete months compared: the month shown against the same month a year earlier. A seasonal habit moves the month-to-month figure every year, so last year's same month is the baseline that holds still. Savings-group categories are left out, since money moved to savings is not spent. Small moves are hidden." align="left" fixed />
+      </div>
+
+      <div className="px-5 py-4">
+        <p className="text-xs text-gray-400 dark:text-slate-500 mb-3">{data.monthLabel} vs {data.baselineLabel}</p>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Spending</p>
+            <p className="text-lg font-bold text-gray-900 dark:text-slate-100 tabular-nums">{formatAmount(data.spend)}</p>
+            <p className={`text-xs tabular-nums ${tone(data.spendDelta)}`}>
+              {signed(data.spendDelta)}{spendPct !== null && ` (${spendPct > 0 ? '+' : ''}${spendPct}%)`}
+            </p>
+            <p className="text-xs text-gray-400 dark:text-slate-500 tabular-nums">was {formatAmount(data.baselineSpend)}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Income</p>
+            <p className="text-lg font-bold text-gray-900 dark:text-slate-100 tabular-nums">{formatAmount(data.income)}</p>
+            <p className={`text-xs tabular-nums ${tone(-data.incomeDelta)}`}>{signed(data.incomeDelta)}</p>
+            <p className="text-xs text-gray-400 dark:text-slate-500 tabular-nums">was {formatAmount(data.baselineIncome)}</p>
+          </div>
+        </div>
+
+        {data.movers.length > 0 && (
+          <ul className="mt-4 pt-3 border-t border-gray-100 dark:border-slate-800 divide-y divide-gray-100 dark:divide-slate-800">
+            {data.movers.map((m) => (
+              <li key={m.category} className="flex items-center gap-3 py-2 first:pt-0">
+                <p className="text-sm text-gray-700 dark:text-slate-300 truncate flex-1">{cap(m.category)}</p>
+                <div className="text-right shrink-0 tabular-nums">
+                  <p className={`text-sm font-semibold whitespace-nowrap ${tone(m.delta)}`}>{signed(m.delta)}</p>
+                  <p className="text-xs text-gray-400 whitespace-nowrap">{formatAmount(m.baselineTotal)} → {formatAmount(m.total)}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SectionSkeleton() {
   return (
     <div className="p-5 space-y-3 animate-pulse">
@@ -812,6 +876,7 @@ export default function InsightsPage() {
   const [health,     setHealth]     = useState(null);
   const [recurring,  setRecurring]  = useState(null);
   const [anomaly,    setAnomaly]    = useState(null);
+  const [yoy,        setYoy]        = useState(null);
   const [ml,           setMl]           = useState(null);
   const [mlMeta,       setMlMeta]       = useState(null); // { ts, fromCache }
   const [mlStale,      setMlStale]      = useState(false);
@@ -822,7 +887,7 @@ export default function InsightsPage() {
   const [movingCategory, setMovingCategory] = useState(null); // category name being moved
   const [groupBudgets, setGroupBudgets] = useState(null);
   const [savingGroupBudget, setSavingGroupBudget] = useState(null);
-  const [loading,      setLoading]      = useState({ ttz: true, explain: true, recurring: true, anomaly: true, ml: true });
+  const [loading,      setLoading]      = useState({ ttz: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true });
   const [refreshing,   setRefreshing]   = useState(false);
   const [errors,       setErrors]       = useState({});
   const [mixDrill,     setMixDrill]     = useState(null);   // { label, categories }
@@ -875,6 +940,7 @@ export default function InsightsPage() {
     load('ttz',       getTimeToZero,     setTtz);
     load('explain',   getExplainability, setExplain);
     load('recurring', getRecurring,      setRecurring);
+    load('yoy',       getYearOverYear,   setYoy);
     load('anomaly',   getAnomalies,      setAnomaly);
     getGamificationSummary().then(res => setHealth(res.data?.health)).catch(() => {});
 
@@ -1020,6 +1086,8 @@ export default function InsightsPage() {
           {groupBudgets && <GroupBudgetCaps data={groupBudgets} onSave={handleSaveGroupBudget} savingGroup={savingGroupBudget} />}
 
           {(recurring?.count > 0 || recurring?.frequent?.length > 0) && <RecurringCard data={recurring} />}
+
+          {yoy?.available && <YearOverYearCard data={yoy} />}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
