@@ -5,6 +5,7 @@ import { getRunway } from '@/lib/api';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
 import { runwayBreakdown, forecastBreakdown, budgetStatus, billSchedule } from '@/lib/cashFlow';
+import { cadenceLabel } from '@/lib/format';
 import BalanceProjectionChart from '@/components/charts/BalanceProjectionChart';
 
 const STATUS = {
@@ -95,7 +96,7 @@ function Projection({ projection, cadence, expectedIncome, formatAmount }) {
           <li className="flex gap-2"><span className="text-teal-500 shrink-0">•</span><span>Everyday spending of <span className="font-semibold tabular-nums">{formatAmount(projection.dailyPace)}</span> a day, your last 30 days with recurring bills taken out.</span></li>
           <li className="flex gap-2"><span className="text-teal-500 shrink-0">•</span>
             {projection.incomeAssumed && projection.income.length > 0
-              ? <span>Income of <span className="font-semibold tabular-nums">{formatAmount(expectedIncome)}</span> {cadence}, on {projection.income.map((i) => fmtDate(i.date)).join(', ')}.</span>
+              ? <span>Income of <span className="font-semibold tabular-nums">{formatAmount(expectedIncome)}</span> {cadenceLabel(cadence)}, on {projection.income.map((i) => fmtDate(i.date)).join(', ')}.</span>
               : <span>No income. Yours doesn&apos;t arrive on a regular schedule, so this is the balance if nothing comes in.</span>}
           </li>
           {schedule.length === 0 && (
@@ -257,7 +258,7 @@ export default function CashFlowCard({ forecast, mlLoading, mlAvailable, headerR
             <div className="rounded-xl bg-gray-50 dark:bg-slate-800/50 px-3 py-2.5 min-w-0">
               <p className="text-xs text-gray-400 mb-0.5">{isPayday ? 'Next income' : 'Income cadence'}</p>
               <p className="text-sm font-bold text-gray-800 dark:text-slate-200 truncate">
-                {isPayday ? <>{fmtDate(data.nextIncomeDate) || '—'} <span className="font-normal text-gray-400">{cap(data.cadence)}</span></> : 'Variable'}
+                {isPayday ? <>{fmtDate(data.nextIncomeDate) || '—'} <span className="font-normal text-gray-400">{cap(cadenceLabel(data.cadence))}</span></> : 'Variable'}
               </p>
             </div>
             <div className="rounded-xl bg-gray-50 dark:bg-slate-800/50 px-3 py-2.5 min-w-0">

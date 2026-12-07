@@ -58,6 +58,7 @@ describe('services/ml/recurring — detectRecurring', () => {
             expect(alerts).to.be.empty;
             expect(frequent).to.have.lengthOf(1);
             expect(frequent[0].cadence).to.equal('weekly');
+            expect(frequent[0].intervalDays).to.equal(7);
             // 50k every 7 days ≈ 50000 * 30.44/7 ≈ 217,428/mo
             expect(frequent[0].monthlyEquivalent).to.be.within(210000, 225000);
         });
