@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useTheme } from '@/components/ThemeContext';
 import { useCurrency } from '@/components/CurrencyContext';
 import { logout as apiLogout } from '@/lib/api';
+import { invalidateSavingsCategories } from '@/lib/savingsCategories';
 
 const NAV_LINKS = [
   { href: '/dashboard',      label: 'Dashboard' },
@@ -147,6 +148,9 @@ export default function Navbar() {
     await apiLogout().catch(() => {});
     try { localStorage.removeItem('username'); } catch {}
     clearCurrency();
+    // Logout is a client-side navigation, so module state survives it and the next
+    // user in this tab would inherit these category names.
+    invalidateSavingsCategories();
     router.replace('/login');
   };
 

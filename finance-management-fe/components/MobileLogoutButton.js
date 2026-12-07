@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { logout as apiLogout } from '@/lib/api';
+import { invalidateSavingsCategories } from '@/lib/savingsCategories';
 import { useCurrency } from '@/components/CurrencyContext';
 
 // The desktop logout is in the `hidden md:flex` Navbar menu, so bottom-nav pages need this one.
@@ -12,6 +13,7 @@ export default function MobileLogoutButton() {
     await apiLogout().catch(() => {});
     try { localStorage.removeItem('username'); } catch {}
     clearCurrency();
+    invalidateSavingsCategories();
     router.replace('/login');
   };
 
