@@ -129,6 +129,47 @@ describe('Input hardening', () => {
             expect(saved[0].transaction_timezone).to.equal('Asia/Jakarta');
         });
 
+        it('falls back to the user timezone when a CSV row names an unknown zone', async () => {
+            const { cookie, email } = await register('tzimprowbad');
+            const csv = [
+                'description,amount,category,type,time,timezone',
+                'Lunch,100000,food,expense,2026-08-01 10:00:00,Mars/Olympus',
+            ].join('\n');
+
+            const res = await chai.request(server)
+                .post('/api/transaction/import/csv')
+                .set('Cookie', cookie)
+                .field('userTimezone', 'Asia/Jakarta')
+                .attach('files', Buffer.from(csv), 'import.csv');
+
+            expect(res).to.have.status(200);
+            const user = await User.findOne({ email }).lean();
+            const saved = await Transaction.find({ user: user._id }).lean();
+            expect(saved).to.have.lengthOf(1);
+            // Never 'UTC' — an unresolvable row zone used to land the row on the wrong calendar day.
+            expect(saved[0].transaction_timezone).to.equal('Asia/Jakarta');
+        });
+
+        it('prefers a valid row timezone over the user timezone', async () => {
+            const { cookie, email } = await register('tzimprowok');
+            const csv = [
+                'description,amount,category,type,time,timezone',
+                'Lunch,100000,food,expense,2026-08-01 10:00:00,Europe/Berlin',
+            ].join('\n');
+
+            const res = await chai.request(server)
+                .post('/api/transaction/import/csv')
+                .set('Cookie', cookie)
+                .field('userTimezone', 'Asia/Jakarta')
+                .attach('files', Buffer.from(csv), 'import.csv');
+
+            expect(res).to.have.status(200);
+            const user = await User.findOne({ email }).lean();
+            const saved = await Transaction.find({ user: user._id }).lean();
+            expect(saved).to.have.lengthOf(1);
+            expect(saved[0].transaction_timezone).to.equal('Europe/Berlin');
+        });
+
         it('exports a timezone stored before the check as inert text', async () => {
             const { cookie, email } = await register('tzexport');
             const user = await User.findOne({ email }).lean();

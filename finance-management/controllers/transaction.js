@@ -910,8 +910,9 @@ const importCsv = async (req, res, next) => {
                     const typeRaw = (row['Type'] || row['type'] || '').trim().toLowerCase();
                     const timeRaw = (row['Timestamp'] || row['Date'] || row['Time'] || row['time'] || '').trim();
                     const rowTzRaw = (row['Timezone'] || row['timezone'] || '').trim();
-                    // Use per-row timezone if valid, otherwise fall back to user's current timezone
-                    const timezone = rowTzRaw ? (validTz(rowTzRaw) || fallbackTz) : fallbackTz;
+                    // Use per-row timezone if valid, otherwise fall back to user's current timezone.
+                    // Checked against moment.tz.zone directly: validTz returns 'UTC' for a bad zone, never a falsy value.
+                    const timezone = (rowTzRaw && moment.tz.zone(rowTzRaw)) ? rowTzRaw : fallbackTz;
 
                     if (!description) {
                         results.failed++;

@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const server = require('./server');
 const User = require('../models/user.model');
 const Balance = require('../models/balance.model');
+const Session = require('../models/session.model');
 
 chai.use(chaiHttp);
 
@@ -121,6 +122,25 @@ describe('Auth Integration Tests', () => {
             expect(res).to.have.header('set-cookie');
 
             authCookie = res.headers['set-cookie'];
+        });
+
+        // Without a jti the payload and second-resolution iat made both tokens byte-identical,
+        // so the second session collided on the tokenHash unique index and the request 500'd.
+        it('issues distinct tokens for two logins in the same second', async () => {
+            const creds = { username: testUser.username, password: testUser.password };
+            const [first, second] = await Promise.all([
+                chai.request(server).post('/api/auth/login').send(creds),
+                chai.request(server).post('/api/auth/login').send(creds),
+            ]);
+
+            expect(first).to.have.status(200);
+            expect(second).to.have.status(200);
+
+            const tokenOf = (res) => String(res.headers['set-cookie']).match(/token=([^;]+)/)[1];
+            expect(tokenOf(first)).to.not.equal(tokenOf(second));
+
+            const user = await User.findOne({ username: testUser.username }).lean();
+            expect(await Session.countDocuments({ user: user._id })).to.equal(2);
         });
 
         // Anti-enumeration: "wrong password" and "user does not exist" collapse into one generic 401.
