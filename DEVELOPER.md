@@ -759,6 +759,32 @@ Optional **envelope-lite soft caps** per spending group, layered on top of the s
 
 ---
 
+### Project
+
+```
+Collection: projects
+```
+
+A **cost grouping that crosses categories and has an end**: a trip, a renovation, a medical episode. The category taxonomy answers "what kind of spending is this" and snapshots answer "which month", and neither can answer "what did that one thing cost in total". Opt-in: a user with no projects has zero rows and the feature stays out of the way.
+
+| Field | Type | Constraints | Notes |
+|-------|------|-------------|-------|
+| `user` | ObjectId | ref: User, required | |
+| `name` | String | required, max 100, trimmed, sanitized | case is preserved, so the unique index is case-sensitive |
+| `budget` | Number | min 0, default 0 | `0` means no budget, and then no bar, no percentage and no verdict are shown |
+| `startDate` | String | required, `YYYY-MM-DD` | a calendar boundary the user chose, not an instant. Immutable after create |
+| `endDate` | String or null | `YYYY-MM-DD`, default null | cannot precede `startDate`, validated on create and on patch |
+| `closed` | Boolean | default false | closed projects collapse behind a disclosure; reopening is the same PATCH |
+| `createdAt` / `updatedAt` | Date | auto | |
+
+**Indexes:** `{ user: 1, name: 1 }` unique (two users can both have "Bali trip"), and `{ user: 1, closed: 1, startDate: -1 }` for the list query's sort.
+
+`Transaction` carries a single nullable indexed `project` ref. Tagging writes only that field: it touches no Balance, Snapshot or MLInsight state, so a project can be built and torn down without any effect on the ledger. Untagging and deleting both `$set: { project: null }` rather than `$unset`, since the schema default is `null` and a cleared row must be indistinguishable from a never-tagged one.
+
+**`spend` deliberately includes savings-group categories**, which is the one sanctioned exception to the savings-outflow-is-not-spend rule: a project total answers "what did this cost", not "what is my spending rate", so a sofa bought for a renovation counts even if it was logged under a savings category. `savingsOutflow` is returned separately so nothing is hidden, and the UI states it as a subset of the headline rather than adding or subtracting it. `txCount` counts every tagged row including income, while `spend` and `byCategory` are expense-only, so `byCategory` stays an exact decomposition of `spend`.
+
+---
+
 ### NetWorth
 
 ```
@@ -1746,6 +1772,17 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 |--------|------|-----------|------|-------------|
 | GET | `/api/group-budget` | 30/min | ✓ | The four cappable groups, each with `cap`, current-month `spent`, `pct`, `remaining`, `over`; query: `?month=YYYY-MM&tz=IANA`. `hasCaps` is false until the user sets one |
 | PUT | `/api/group-budget/:group` | 30/min | ✓ | Set or clear a soft cap; body: `{ amount }`. `:group` ∈ essential/discretionary/savings/social. `amount ≤ 0`/null clears (deletes the row) |
+
+### Projects (cross-category cost grouping)
+
+| Method | Path | Rate limit | Auth | Description |
+|--------|------|-----------|------|-------------|
+| GET | `/api/projects` | 60/min | ✓ | All projects with `spend`, `savingsOutflow`, `txCount`, `remaining`, `byCategory[]`, computed in one aggregate. Returns `data.projects` |
+| POST | `/api/projects` | 30/min | ✓ | Create; body `{ name, budget, startDate, endDate }`. 201 on success, 409 on a duplicate name for that user |
+| PATCH | `/api/projects/:id` | 30/min | ✓ | Patch `name`, `budget`, `endDate` or `closed`. `startDate` is deliberately immutable: moving it would change what a past date-range tag meant |
+| DELETE | `/api/projects/:id` | 30/min | ✓ | Clears the tag off every tagged transaction, then deletes the project. Never deletes a transaction |
+| POST | `/api/projects/:id/tag` | 30/min | ✓ | Tag by `{ transactionIds }` (max 500) or `{ from, to }`, never both. Send `?tz=IANA` with the range form or the day boundaries are read as UTC |
+| DELETE | `/api/projects/:id/tag/:txId` | 30/min | ✓ | Untag one transaction |
 
 ### Insight dismissals
 

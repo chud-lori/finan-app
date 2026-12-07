@@ -388,3 +388,26 @@ export const dismissInsight = ({ kind, subject, reason }) =>
 
 export const restoreInsight = (id) =>
   apiFetch(`/api/insights/dismissals/${id}`, { method: 'DELETE' });
+
+// ── Projects (spend that spans categories, with a start and an end) ────────────
+
+export const getProjects = () =>
+  apiFetch('/api/projects');
+
+export const createProject = (body) =>
+  apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(body) });
+
+export const updateProject = (id, patch) =>
+  apiFetch(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+
+// Deletes the grouping only — the transactions stay in the ledger.
+export const deleteProject = (id) =>
+  apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
+
+// Either { transactionIds: [...] } or { from, to } for a trip already spent.
+// tz matters for the range form: without it the server reads the day boundaries as UTC.
+export const tagProjectTransactions = (id, body) =>
+  apiFetch(`/api/projects/${id}/tag?tz=${encodeURIComponent(browserTz())}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
