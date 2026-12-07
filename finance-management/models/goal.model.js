@@ -39,6 +39,10 @@ const GoalSchema = new Schema({
             }
      } });
 
+// Every read is scoped to the owner and sorted this way (goal.js:49, gamification.js:111),
+// so the one index covers the filter and the sort.
+GoalSchema.index({ user: 1, achieve: 1, createdAt: -1 });
+
 const Goal = mongoose.model("Goal", GoalSchema);
 
 module.exports = Goal;
