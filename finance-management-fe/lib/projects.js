@@ -105,3 +105,19 @@ export const formatDateRange = (startDate, endDate) => {
   if (!endDate) return `From ${formatDay(startDate)}`;
   return `${formatDay(startDate)} – ${formatDay(endDate)}`;
 };
+
+// The API speaks 'YYYY-MM-DD' and DateTimePicker speaks Date, so both hops stay local:
+// parsing a bare date as UTC would land on the previous day west of Greenwich.
+export function toPickerDate(value) {
+  if (!value) return undefined;
+  const [y, m, d] = value.split('-').map(Number);
+  if (!y || !m || !d) return undefined;
+  const parsed = new Date(y, m - 1, d);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+export function toApiDate(date) {
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}

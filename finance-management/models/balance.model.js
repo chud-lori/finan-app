@@ -19,6 +19,10 @@ const BalanceSchema = new Schema({
             }
      } });
 
+// Not unique: one row per user is the intent, but a duplicate acquired before this
+// index existed would make the index build fail on startup.
+BalanceSchema.index({ user: 1 });
+
 const Balance = mongoose.model("Balance", BalanceSchema);
 
 module.exports = Balance;

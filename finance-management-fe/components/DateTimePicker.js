@@ -4,7 +4,7 @@ import { DayPicker } from 'react-day-picker';
 import { format, isValid } from 'date-fns';
 import 'react-day-picker/style.css';
 
-export default function DateTimePicker({ value, onChange, timezone }) {
+export default function DateTimePicker({ value, onChange, timezone, dateOnly = false }) {
   const [open, setOpen]       = useState(false);
   const [timeStr, setTimeStr] = useState(() => value ? format(value, 'HH:mm') : format(new Date(), 'HH:mm'));
   const containerRef          = useRef(null);
@@ -22,13 +22,14 @@ export default function DateTimePicker({ value, onChange, timezone }) {
   }, [value]);
 
   const displayLabel = value && isValid(value)
-    ? format(value, 'dd MMM yyyy, HH:mm')
-    : 'Pick date & time…';
+    ? format(value, dateOnly ? 'dd MMM yyyy' : 'dd MMM yyyy, HH:mm')
+    : (dateOnly ? 'Pick a date…' : 'Pick date & time…');
 
   const handleDaySelect = (day) => {
     if (!day) return;
-    const [h, m] = timeStr.split(':').map(Number);
     const next = new Date(day);
+    // A calendar boundary has no clock, so midnight keeps the day stable across formatting.
+    const [h, m] = dateOnly ? [0, 0] : timeStr.split(':').map(Number);
     next.setHours(h || 0, m || 0, 0, 0);
     onChange(next);
     setOpen(false);
@@ -73,18 +74,20 @@ export default function DateTimePicker({ value, onChange, timezone }) {
             />
           </div>
 
-          <div className="border-t border-gray-100 px-4 py-3 flex items-center gap-3">
-            <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <label className="text-xs text-gray-500 font-medium shrink-0">Time</label>
-            <input
-              type="time"
-              value={timeStr}
-              onChange={handleTimeChange}
-              className="flex-1 text-base px-2.5 py-1.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-            />
-          </div>
+          {!dateOnly && (
+            <div className="border-t border-gray-100 px-4 py-3 flex items-center gap-3">
+              <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <label className="text-xs text-gray-500 font-medium shrink-0">Time</label>
+              <input
+                type="time"
+                value={timeStr}
+                onChange={handleTimeChange}
+                className="flex-1 text-base px-2.5 py-1.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+              />
+            </div>
+          )}
 
           {timezone && (
             <div className="px-4 pb-3 flex items-center gap-1.5">
