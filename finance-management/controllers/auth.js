@@ -194,6 +194,8 @@ const loginUser = async (req, res, next) => {
       id: user._id,
       name: user.name,
       tv: user.tokenVersion || 0,
+      // iat is second-resolution, so without this two logins in one second collide on Session.tokenHash.
+      jti: crypto.randomUUID(),
     };
 
     const token = jwt.sign(payload, SECRET_TOKEN, { expiresIn: '7d' });
@@ -272,7 +274,7 @@ const verifyGoogleToken = async (req, res) => {
 
     const user = await findOrCreateGoogleUser(googleId, email, name);
 
-    const token = jwt.sign({ id: user._id, name: user.name, tv: user.tokenVersion || 0 }, SECRET_TOKEN, { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id, name: user.name, tv: user.tokenVersion || 0, jti: crypto.randomUUID() }, SECRET_TOKEN, { expiresIn: '7d' });
     logger.info(`Google verify: issued token for user ${user._id}`);
 
     await createSession(user._id, token, req, res);

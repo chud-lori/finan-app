@@ -20,6 +20,18 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         }
         return obj;
     };
+    // A query string is immutable and passed by value, so scrub() can never redact one in place.
+    const scrubQueryString = (qs) => {
+        const params = new URLSearchParams(qs);
+        let redacted = false;
+        for (const k of [...params.keys()]) {
+            if (SCRUB_KEYS.has(k.toLowerCase())) {
+                params.set(k, '[redacted]');
+                redacted = true;
+            }
+        }
+        return redacted ? params.toString() : qs;
+    };
     Sentry.init({
         dsn: process.env.SENTRY_DSN,
         tracesSampleRate: 0.2,
@@ -36,7 +48,11 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
                     delete event.request.headers['set-cookie'];
                 }
                 if (event.request.data) scrub(event.request.data);
-                if (event.request.query_string) scrub(event.request.query_string);
+                if (event.request.query_string) {
+                    event.request.query_string = typeof event.request.query_string === 'string'
+                        ? scrubQueryString(event.request.query_string)
+                        : scrub(event.request.query_string);
+                }
             }
             if (event.user) {
                 delete event.user.email;
