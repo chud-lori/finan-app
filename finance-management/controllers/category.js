@@ -197,7 +197,7 @@ const renameCategory = async (req, res) => {
         });
         if (conflict) return res.status(409).json({ status: 0, message: 'A category with that name already exists' });
 
-        await Category.updateOne({ _id: id }, { $set: { name: newName } });
+        await Category.updateOne({ _id: id, user: userId }, { $set: { name: newName } });
 
         const oldEscaped = cat.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         await Transaction.updateMany(

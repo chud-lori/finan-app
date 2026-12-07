@@ -18,6 +18,11 @@ const InsightDismissal = require('../models/insightDismissal.model');
 const OAuthGrant       = require('../models/oauthGrant.model');
 const OAuthToken       = require('../models/oauthToken.model');
 const Project          = require('../models/project.model');
+const PasswordReset    = require('../models/passwordReset.model');
+const EmailVerification = require('../models/emailVerification.model');
+const Allocation       = require('../models/allocation.model');
+const EmailReport      = require('../models/emailReport.model');
+const Session          = require('../models/session.model');
 const User        = require('../models/user.model');
 
 chai.use(chaiHttp);
@@ -146,6 +151,20 @@ describe('Data integrity regressions', () => {
             });
             await chai.request(server).post('/api/insights/dismissals').set('Cookie', cookie)
                 .send({ kind: 'category-change', subject: 'widgets', reason: 'expected' });
+            // Seeded so the assertion below can actually fail: a collection that was never
+            // written to reads as empty whether or not deletion covers it.
+            await PasswordReset.create({
+                user: userId, tokenHash: 'reset-hash', expiresAt: new Date(Date.now() + 3600000),
+            });
+            await EmailVerification.create({
+                user: userId, tokenHash: 'verify-hash', expiresAt: new Date(Date.now() + 86400000),
+            });
+            const goal = await Goal.findOne({ user: userId });
+            await Allocation.create({
+                user: userId, source: 'surplus', sourceKey: '2026-08',
+                goal: goal._id, amount: 100000,
+            });
+            await EmailReport.create({ user: userId, yearMonth: '2026-08' });
             await OAuthGrant.create({
                 codeHash: 'grant-hash', user: userId, clientId: 'c', redirectUri: 'https://x.test/cb',
                 scope: ['finan:read'], resource: 'https://x.test/mcp', codeChallenge: 'ch',
@@ -171,6 +190,8 @@ describe('Data integrity regressions', () => {
                 insightDismissal: InsightDismissal,
                 oauthGrant: OAuthGrant, oauthToken: OAuthToken,
                 project: Project,
+                passwordReset: PasswordReset, emailVerification: EmailVerification,
+                allocation: Allocation, emailReport: EmailReport, session: Session,
             })) {
                 leftovers[name] = await Model.countDocuments({ user: userId });
             }
@@ -182,7 +203,9 @@ describe('Data integrity regressions', () => {
                 groupBudget: 0,
                 preference: 0, snapshot: 0, mlinsight: 0,
                 networth: 0, networthSnapshot: 0, insightDismissal: 0,
-                oauthGrant: 0, oauthToken: 0, project: 0, balance: 0, user: 0,
+                oauthGrant: 0, oauthToken: 0, project: 0,
+                passwordReset: 0, emailVerification: 0, allocation: 0,
+                emailReport: 0, session: 0, balance: 0, user: 0,
             });
         });
     });
