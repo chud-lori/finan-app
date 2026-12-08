@@ -1,23 +1,41 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { DayPicker } from 'react-day-picker';
 import { format, isValid } from 'date-fns';
 import 'react-day-picker/style.css';
+import { pickerPlacement, PANEL_WIDTH } from '@/lib/pickerPlacement';
 
 export default function DateTimePicker({ value, onChange, timezone, dateOnly = false }) {
   const [open, setOpen]       = useState(false);
-  const [openUp, setOpenUp]   = useState(false);
+  const [panelPos, setPanelPos] = useState(null);
   const [timeStr, setTimeStr] = useState(() => value ? format(value, 'HH:mm') : format(new Date(), 'HH:mm'));
   const containerRef          = useRef(null);
   const buttonRef             = useRef(null);
+  const panelRef              = useRef(null);
 
   useEffect(() => {
     const handler = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false);
+      // The panel lives in a portal, so it is outside containerRef and has to be checked too.
+      if (containerRef.current && containerRef.current.contains(e.target)) return;
+      if (panelRef.current && panelRef.current.contains(e.target)) return;
+      setOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // A fixed panel does not travel with its field, so close rather than let it drift.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => setOpen(false);
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (value && isValid(value)) setTimeStr(format(value, 'HH:mm'));
@@ -27,14 +45,13 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
     ? format(value, dateOnly ? 'dd MMM yyyy' : 'dd MMM yyyy, HH:mm')
     : (dateOnly ? 'Pick a date…' : 'Pick date & time…');
 
-  // The panel used to open upward unconditionally, which clipped the calendar on any
-  // form near the top of the page. Flip up only when below is too tight and above is roomier.
   const toggleOpen = () => {
     if (!open && buttonRef.current) {
-      const panelHeight = dateOnly ? 360 : 450;
-      const rect = buttonRef.current.getBoundingClientRect();
-      const roomBelow = window.innerHeight - rect.bottom;
-      setOpenUp(roomBelow < panelHeight && rect.top > roomBelow);
+      setPanelPos(pickerPlacement(
+        buttonRef.current.getBoundingClientRect(),
+        { width: window.innerWidth, height: window.innerHeight },
+        dateOnly ? 360 : 450,
+      ));
     }
     setOpen(v => !v);
   };
@@ -76,12 +93,11 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
         </span>
       </button>
 
-      {open && (
+      {open && panelPos && typeof document !== 'undefined' && createPortal(
         <div
-          className={`absolute z-30 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden ${
-            openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-          }`}
-          style={{ minWidth: 300 }}
+          ref={panelRef}
+          className="bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden"
+          style={{ position: 'fixed', zIndex: 60, minWidth: PANEL_WIDTH, ...panelPos }}
         >
           <div className="rdp-themed p-2">
             <DayPicker
@@ -117,7 +133,8 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
               <span className="text-xs text-gray-400">{timezone}</span>
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
 
       {timezone && (
