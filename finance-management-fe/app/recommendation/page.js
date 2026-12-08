@@ -5,11 +5,10 @@ import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import {
   getRecommendation, getProfile, addGoal, getAllGoals, updateGoal, deleteGoal,
-  getGroupSummary, getAnalytics, getNetWorth, saveNetWorth, getNetWorthHistory,
+  getGroupSummary, getAnalytics, getNetWorth,
   allocateToGoal, getWindfall, getZakat,
 } from '@/lib/api';
 import { useCurrency } from '@/components/CurrencyContext';
-import NetWorthTrendChart from '@/components/charts/NetWorthTrendChart';
 import { buildRuleSplit } from '@/lib/ruleSplit';
 import { suggestSplit } from '@/lib/windfallSplit';
 
@@ -1564,251 +1563,6 @@ function TaxTool({ identity }) {
   );
 }
 
-// Every save upserts one snapshot for the current month — a point per month, not per edit.
-const ASSET_TYPES = [
-  { val: 'cash',           label: 'Cash & savings' },
-  { val: 'emergency_fund', label: 'Emergency fund' },
-  { val: 'investment',     label: 'Investment' },
-  { val: 'property',   label: 'Property' },
-  { val: 'vehicle',    label: 'Vehicle' },
-  { val: 'receivable', label: 'Owed to me' },
-  { val: 'other',      label: 'Other' },
-];
-const LIABILITY_TYPES = [
-  { val: 'loan',        label: 'Loan' },
-  { val: 'mortgage',    label: 'Mortgage' },
-  { val: 'credit_card', label: 'Credit card' },
-  { val: 'bnpl',        label: 'BNPL / paylater' },
-  { val: 'payable',     label: 'I owe' },
-  { val: 'other',       label: 'Other' },
-];
-
-let nwRowSeq = 0;
-const nwKey = () => `nw${++nwRowSeq}`;
-const toEditorRow = (r) => ({ key: nwKey(), label: r.label ?? '', amount: r.amount ? fmtInput(String(r.amount)) : '', type: r.type ?? 'other' });
-const blankRow = (type) => ({ key: nwKey(), label: '', amount: '', type });
-const rowsTotal = (rows) => rows.reduce((s, r) => s + parseNum(r.amount), 0);
-// Only fully-blank rows are dropped silently; a half-filled row is a validation error.
-const isBlankRow = (r) => !r.label.trim() && !parseNum(r.amount);
-
-// Module-level on purpose: a nested component definition remounts every keystroke and drops focus.
-function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, onAdd }) {
-  const { currency } = useCurrency();
-  return (
-    <div className="space-y-2">
-      {rows.map((r, i) => (
-        // Three controls on one phone row squeeze the name input to a few characters, so wrap under sm.
-        <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
-          <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
-            onChange={e => onEdit(r.key, 'label', e.target.value)}
-            maxLength={60}
-            className="w-full sm:w-auto sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
-          {/* pr-7 keeps the option text clear of the native dropdown chevron */}
-          <select value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
-            className="flex-1 sm:flex-none sm:w-32 min-w-0 shrink pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
-            {types.map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
-          </select>
-          <div className="relative flex-1 sm:flex-none sm:w-36 min-w-0">
-            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none max-w-[2.5rem] truncate">{currency}</span>
-            <input type="text" inputMode="numeric" placeholder="0" value={r.amount}
-              onChange={e => onEdit(r.key, 'amount', fmtInput(e.target.value))}
-              className="w-full pl-11 pr-2 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
-          </div>
-          <button type="button" onClick={() => onRemove(r.key)} aria-label="Remove row"
-            className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none shrink-0">×</button>
-        </div>
-      ))}
-      <button type="button" onClick={onAdd}
-        className={`text-xs font-medium ${accent}`}>+ Add row</button>
-    </div>
-  );
-}
-
-function NetWorthTool() {
-  const { formatAmount } = useCurrency();
-  const [assets,      setAssets]      = useState([blankRow('cash')]);
-  const [liabilities, setLiabilities] = useState([blankRow('loan')]);
-  const [history,     setHistory]     = useState([]);
-  const [loading,     setLoading]     = useState(true);
-  const [saving,      setSaving]      = useState(false);
-  const [error,       setError]       = useState('');
-  const [notice,      setNotice]      = useState('');
-  const [seeded,      setSeeded]      = useState(false);
-  const [lastSaved,   setLastSaved]   = useState(null);
-
-  const applyHoldings = useCallback((data) => {
-    const a = (data?.assets      ?? []).map(toEditorRow);
-    const l = (data?.liabilities ?? []).map(toEditorRow);
-    setAssets(a.length ? a : [blankRow('cash')]);
-    setLiabilities(l.length ? l : [blankRow('loan')]);
-    setSeeded(Boolean(data?.seeded));
-    setLastSaved(data?.seeded ? null : (data?.updatedAt ?? null));
-  }, []);
-
-  const loadHistory = useCallback(() => (
-    getNetWorthHistory(24)
-      .then(res => setHistory(res.data?.history ?? []))
-      .catch(() => {})
-  ), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([getNetWorth(), getNetWorthHistory(24)])
-      .then(([nw, hist]) => {
-        if (cancelled) return;
-        applyHoldings(nw.data);
-        setHistory(hist.data?.history ?? []);
-      })
-      .catch(err => { if (!cancelled) setError(err.message); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [applyHoldings]);
-
-  const editRow   = (setter) => (key, field, val) => setter(rows => rows.map(r => r.key === key ? { ...r, [field]: val } : r));
-  const removeRow = (setter, fallbackType) => (key) => setter(rows => {
-    const next = rows.filter(r => r.key !== key);
-    return next.length ? next : [blankRow(fallbackType)];
-  });
-
-  const totalAssets      = rowsTotal(assets);
-  const totalLiabilities = rowsTotal(liabilities);
-  const netWorth         = totalAssets - totalLiabilities;
-
-  const handleSave = async () => {
-    setError(''); setNotice('');
-    const half = [...assets, ...liabilities].find(r => !isBlankRow(r) && !r.label.trim());
-    if (half) { setError('Every row needs a name before it can be saved.'); return; }
-
-    const pack = (rows) => rows.filter(r => !isBlankRow(r))
-      .map(r => ({ label: r.label.trim(), amount: parseNum(r.amount), type: r.type }));
-
-    setSaving(true);
-    try {
-      const res = await saveNetWorth(pack(assets), pack(liabilities));
-      applyHoldings(res.data);
-      await loadHistory();
-      setNotice(`Saved — ${monthLabel(res.data?.snapshotMonth)} recorded on your trend.`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const chartData = history.map(h => ({
-    name: monthLabel(h.yearMonth),
-    netWorth: h.netWorth,
-    assets: h.assets,
-    liabilities: h.liabilities,
-  }));
-  const prev   = history.length > 1 ? history[history.length - 2] : null;
-  const latest = history.length > 0 ? history[history.length - 1] : null;
-  const change = prev && latest ? latest.netWorth - prev.netWorth : null;
-
-  if (loading) {
-    return (
-      <ToolCard>
-        <div className="h-4 w-36 bg-gray-100 rounded animate-pulse mb-3" />
-        <div className="h-24 bg-gray-50 rounded-xl animate-pulse" />
-      </ToolCard>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      {/* Live headline — updates as you type, saved value lands on the trend */}
-      <div className={`rounded-2xl border-2 p-5 text-center ${netWorth >= 0 ? 'border-teal-300 bg-teal-50' : 'border-rose-300 bg-rose-50'}`}>
-        <p className="text-xs font-medium text-gray-500 mb-1">Net worth</p>
-        <p className={`text-3xl font-black tabular-nums ${netWorth >= 0 ? 'text-teal-700' : 'text-rose-700'}`}>
-          {netWorth < 0 && '−'}{formatAmount(Math.abs(netWorth))}
-        </p>
-        <p className="text-xs text-gray-500 mt-1.5 tabular-nums">
-          {formatAmount(totalAssets)} owned − {formatAmount(totalLiabilities)} owed
-        </p>
-        {change !== null && (
-          <p className={`text-xs mt-1 font-medium ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-            {change >= 0 ? '+' : '−'}{formatAmount(Math.abs(change))} vs {monthLabel(prev.yearMonth)}
-          </p>
-        )}
-        {lastSaved && (
-          <p className="text-xs text-gray-400 mt-1">Last saved {new Date(lastSaved).toLocaleDateString()}</p>
-        )}
-      </div>
-
-      {chartData.length >= 2 ? (
-        <ToolCard>
-          <h4 className="text-sm font-semibold text-gray-700 mb-3">Monthly trend</h4>
-          <NetWorthTrendChart data={chartData} />
-        </ToolCard>
-      ) : (
-        <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
-          <p className="text-xs text-gray-500">
-            {chartData.length === 1
-              ? 'One month recorded. Save again next month and the trend line appears.'
-              : 'Save your holdings to start the trend. One point is recorded per month.'}
-          </p>
-        </div>
-      )}
-
-      {seeded && (
-        <div className="rounded-xl bg-teal-50 border border-teal-200 p-3">
-          <p className="text-xs text-teal-700">
-            We pre-filled your tracked cash balance to get you started. Add the rest of what you own and owe, then save.
-          </p>
-        </div>
-      )}
-
-      <ToolCard>
-        {error  && <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-        {notice && <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{notice}</div>}
-
-        <div className="space-y-5">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-sm font-semibold text-emerald-700">Assets — what you own</h4>
-              <span className="text-sm font-bold text-emerald-700 tabular-nums">{formatAmount(totalAssets)}</span>
-            </div>
-            <HoldingRows rows={assets} types={ASSET_TYPES} namePlaceholder="Asset"
-              accent="text-emerald-600 hover:text-emerald-700"
-              onEdit={editRow(setAssets)} onRemove={removeRow(setAssets, 'cash')}
-              onAdd={() => setAssets(r => [...r, blankRow('cash')])} />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h4 className="text-sm font-semibold text-rose-600">Liabilities — what you owe</h4>
-              <span className="text-sm font-bold text-rose-600 tabular-nums">{formatAmount(totalLiabilities)}</span>
-            </div>
-            <HoldingRows rows={liabilities} types={LIABILITY_TYPES} namePlaceholder="Liability"
-              accent="text-rose-500 hover:text-rose-600"
-              onEdit={editRow(setLiabilities)} onRemove={removeRow(setLiabilities, 'loan')}
-              onAdd={() => setLiabilities(r => [...r, blankRow('loan')])} />
-          </div>
-
-          <button type="button" onClick={handleSave} disabled={saving}
-            className="w-full py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
-            {saving && <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
-            Save & record this month
-          </button>
-        </div>
-      </ToolCard>
-
-      {totalAssets > 0 && (
-        <ToolCard>
-          <div className="mb-2 flex justify-between text-xs text-gray-500">
-            <span>Asset coverage ratio</span>
-            <span>{totalLiabilities > 0 ? `${(totalAssets / totalLiabilities).toFixed(1)}×` : '∞'}</span>
-          </div>
-          <ProgressBar value={Math.max(netWorth, 0)} max={totalAssets} color={netWorth >= 0 ? 'teal' : 'rose'} />
-          <p className="text-xs text-gray-400 mt-1.5">
-            {netWorth >= 0 ? `${Math.round((netWorth / totalAssets) * 100)}% of assets are unencumbered` : 'Liabilities exceed assets'}
-          </p>
-        </ToolCard>
-      )}
-    </div>
-  );
-}
-
 // Each tap increments that goal's own savedAmount (never a shared pool) and records the suppressing Allocation.
 function WindfallTool() {
   const { formatAmount, currency } = useCurrency();
@@ -2021,8 +1775,8 @@ function ZakatTool() {
       {data && !data.hasHoldings ? (
         <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
           <p className="text-xs text-gray-500">
-            No Net Worth holdings saved yet. Add what you own in the <strong>Net Worth</strong> tool and this will estimate
-            2.5% of your zakatable assets.
+            No Net Worth holdings saved yet. Add what you own under <strong>Net Worth</strong> on your Profile page and
+            this will estimate 2.5% of your zakatable assets.
           </p>
         </div>
       ) : data && (
@@ -2172,15 +1926,6 @@ const TOOL_INFO = {
       { label: 'December',             value: 'Progressive reconciliation' },
     ],
   },
-  networth: {
-    tip:   { title: 'Track monthly', body: 'Saving your holdings records one point per month. Even when a month feels bad, the trajectory of the line is what matters most.' },
-    refs:  [
-      { label: 'Net worth',       value: 'Assets − Liabilities' },
-      { label: 'Good ratio',      value: 'Assets > 2× Liabilities' },
-      { label: 'Target by 30',    value: '~1× annual income' },
-      { label: 'Trend',           value: 'One point per month' },
-    ],
-  },
   windfall: {
     tip:   { title: 'Pay your future first', body: 'A THR or bonus is the easiest money to save — you were living without it. Earmark a chunk to goals before lifestyle creep spends it for you.' },
     refs:  [
@@ -2251,7 +1996,6 @@ const TOOLS = [
   { id: 'debt',      label: 'Debt Payoff',          icon: '💳', desc: 'Snowball or avalanche your debts',           Component: DebtTool,       passbudget: false },
   { id: 'fire',      label: 'FIRE Calculator',      icon: '🔥', desc: 'Find your financial independence number',    Component: FireTool,       passbudget: false },
   { id: 'tax',       label: 'Tax Estimator',        icon: '🧾', desc: 'Estimate PPh 21 income tax (Indonesia)',     Component: TaxTool,        passbudget: false },
-  { id: 'networth',  label: 'Net Worth',            icon: '📋', desc: 'Track assets vs liabilities',               Component: NetWorthTool,   passbudget: false },
   { id: 'windfall',  label: 'Windfall Planner',     icon: '🎁', desc: 'Split a THR / bonus into your goals',       Component: WindfallTool,   passbudget: false },
   { id: 'zakat',     label: 'Zakat Estimator',      icon: '🕌', desc: 'Estimate zakat & track giving (optional)',  Component: ZakatTool,      passbudget: false },
 ];
