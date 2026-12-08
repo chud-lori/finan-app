@@ -265,7 +265,7 @@ export default function SettingsPage() {
       <div className="min-h-screen bg-gray-50">
         <Navbar />
 
-        <main className="max-w-2xl mx-auto px-4 py-6 pb-24 md:pb-6">
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
 
           {/* ── Header ── */}
           <div className="mb-4">
@@ -286,7 +286,10 @@ export default function SettingsPage() {
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm mb-4">{profileError}</div>
           )}
 
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+
+            {/* ── LEFT COLUMN ── */}
+            <div className="space-y-4">
 
             {/* ── Security ── */}
             <Card title="Security">
@@ -412,6 +415,11 @@ export default function SettingsPage() {
               )}
             </Card>
 
+            </div>
+
+            {/* ── RIGHT COLUMN ── */}
+            <div className="space-y-4">
+
             <Card title="Authorised connectors" subtitle="Apps you've allowed to read or add to your finances">
               {connectorError && (
                 <p className="text-xs text-rose-600 mb-3">{connectorError}</p>
@@ -454,7 +462,11 @@ export default function SettingsPage() {
               )}
             </Card>
 
-            {/* ── Danger Zone ── */}
+            </div>
+
+            {/* ── Danger Zone, full width so Delete never sits beside a Revoke ── */}
+            <div className="lg:col-span-2 space-y-4">
+
             <Card danger title="Danger Zone">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="min-w-0">
@@ -472,6 +484,8 @@ export default function SettingsPage() {
             </Card>
 
             <MobileLogoutButton />
+
+            </div>
 
           </div>
         </main>
