@@ -1589,6 +1589,19 @@ Conversion rules, settled while converting `services/ml`:
   resolution of `require('../services/ml')` to `index.ts`.
 - Promote a JSDoc `@typedef` to an `interface`, exported only when a caller
   names or builds that shape.
+- **Declare class properties with `declare`.** TypeScript requires a property
+  declaration for every `this.x = ...` in a class, but that declaration is not
+  inert here. The package has no `tsconfig.json`, Bun transpiles `.ts` directly,
+  and at `target: es2022` a declared-but-uninitialised field is emitted as a real
+  ES2022 class field. A class that assigns conditionally, as `BaseResponseDTO`
+  does with `if (data !== null) this.data = data`, then silently gains that key
+  as an own property set to `undefined`, changing `Object.keys()` and `in` on
+  every object it builds. For the DTOs that would have altered the shape of every
+  API response. `declare` emits nothing and is exempt from
+  `strictPropertyInitialization`, so it is the default for any converted class.
+- Keep a field typed `any` where the `.js` had it that way. Narrowing an
+  unvalidated JSON body to a concrete type is a claim the code cannot back, and
+  it turns the DTO's own `typeof` guards into dead code.
 - Bun runs `.ts` natively, in dev and in `oven/bun:1-alpine`, so no build step
   was added. Mocha is the one exception: plain `bun x mocha` cannot resolve a
   `.ts` module and dies with `MODULE_NOT_FOUND`, so every `test*` script in
@@ -1618,7 +1631,7 @@ Currently opted in:
 |------|------------------------|
 | `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
-| `finance-management/dtos/*.js` | The request-validation and response-shaping boundary, all 8 files |
+| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, all 8 files |
 | `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
 | `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
 | `finance-management-fe/lib/` | The 13 pure decision modules behind the dashboard: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit` |
@@ -1640,7 +1653,7 @@ Two deliberate limits:
   needs those components opted in too
 
 Mongoose is the weak spot: `Model.statics` does not survive into the inferred
-type, so `dtos/insightDismissal.dto.js` casts the model once to read the
+type, so `dtos/insightDismissal.dto.ts` casts the model once to read the
 constants off it. Aggregation pipelines return `any[]` for the same reason.
 
 ---
@@ -2001,10 +2014,10 @@ Mongoose's `max` is a Number and Date validator; on a String it is silently igno
 
 | Field | Cap | Enforced in |
 |-------|-----|-------------|
-| `User.name` | 100 | `dtos/auth.dto.js` (register), `controllers/profile.js#updateIdentity` (update) |
+| `User.name` | 100 | `dtos/auth.dto.ts` (register), `controllers/profile.js#updateIdentity` (update) |
 | `User.username` | 100 | schema only; `updateIdentity` applies a stricter `^[a-z0-9_]{3,30}$` on update |
-| `Category.name` | 100 | `dtos/transaction.dto.js` (created via a transaction), `controllers/category.js#renameCategory` |
-| `Transaction.description` | 500 | `dtos/transaction.dto.js`, `controllers/transaction.js#patchTransaction` |
+| `Category.name` | 100 | `dtos/transaction.dto.ts` (created via a transaction), `controllers/category.js#renameCategory` |
+| `Transaction.description` | 500 | `dtos/transaction.dto.ts`, `controllers/transaction.js#patchTransaction` |
 | `Transaction.category` | 100 | same as `Category.name`, the field stores the resolved category name |
 
 `maxlength` only runs on `save()` and on an update passing `runValidators`. Every update path here uses `findOneAndUpdate`, so a cap that must hold on an edit is checked in the handler as well, not only on the schema.

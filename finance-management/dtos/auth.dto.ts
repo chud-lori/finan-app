@@ -1,12 +1,15 @@
-// @ts-check
-const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
+import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 
 // The bound controllers/profile.js#updateIdentity already applies, so creation and update agree.
 const MAX_NAME_LENGTH = 100;
 
-class RegisterRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class RegisterRequestDTO extends BaseRequestDTO {
+    declare name: any;
+    declare username: any;
+    declare email: any;
+    declare password: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.name = data.name;
         this.username = data.username;
@@ -15,9 +18,8 @@ class RegisterRequestDTO extends BaseRequestDTO {
         this.password = data.password;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!this.name || typeof this.name !== 'string') {
             errors.push('Name is required and must be a string');
         } else if (this.name.length > MAX_NAME_LENGTH) {
@@ -38,18 +40,19 @@ class RegisterRequestDTO extends BaseRequestDTO {
     }
 }
 
-class LoginRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class LoginRequestDTO extends BaseRequestDTO {
+    declare identifier: any;
+    declare password: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         // 'username' is the legacy field name, still accepted.
         this.identifier = data.identifier || data.username;
         this.password = data.password;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!this.identifier || typeof this.identifier !== 'string') {
             errors.push('Username or email is required');
         }
@@ -60,9 +63,14 @@ class LoginRequestDTO extends BaseRequestDTO {
     }
 }
 
-class UserResponseDTO {
-    /** @param {Record<string, any>} user */
-    constructor(user) {
+export class UserResponseDTO {
+    declare id: any;
+    declare name: any;
+    declare username: any;
+    declare email: any;
+    declare createdAt: any;
+
+    constructor(user: Record<string, any>) {
         this.id = user._id;
         this.name = user.name;
         this.username = user.username;
@@ -71,26 +79,34 @@ class UserResponseDTO {
     }
 }
 
-class BalanceResponseDTO {
-    /** @param {Record<string, any>} balance */
-    constructor(balance) {
+export class BalanceResponseDTO {
+    declare id: any;
+    declare amount: any;
+    declare updatedAt: any;
+
+    constructor(balance: Record<string, any>) {
         this.id = balance._id;
         this.amount = balance.amount;
         this.updatedAt = balance.updatedAt;
     }
 }
 
-class RegisterResponseDTO {
-    /** @param {Record<string, any>} user @param {Record<string, any>} balance */
-    constructor(user, balance) {
+export class RegisterResponseDTO {
+    declare user: UserResponseDTO;
+    declare balance: BalanceResponseDTO;
+
+    constructor(user: Record<string, any>, balance: Record<string, any>) {
         this.user = new UserResponseDTO(user);
         this.balance = new BalanceResponseDTO(balance);
     }
 }
 
-class LoginResponseDTO {
-    /** @param {string} token @param {Record<string, any>} user */
-    constructor(token, user) {
+export class LoginResponseDTO {
+    declare token: string;
+    declare token_type: string;
+    declare user: { id: any; name: any };
+
+    constructor(token: string, user: Record<string, any>) {
         this.token = token;
         this.token_type = 'bearer';
         this.user = {
@@ -100,21 +116,12 @@ class LoginResponseDTO {
     }
 }
 
-class AuthCheckResponseDTO {
-    /** @param {boolean} isAuthorized */
-    constructor(isAuthorized) {
+export class AuthCheckResponseDTO {
+    declare authorized: boolean;
+
+    constructor(isAuthorized: boolean) {
         this.authorized = isAuthorized;
     }
 }
 
-module.exports = {
-    RegisterRequestDTO,
-    LoginRequestDTO,
-    UserResponseDTO,
-    BalanceResponseDTO,
-    RegisterResponseDTO,
-    LoginResponseDTO,
-    AuthCheckResponseDTO,
-    BaseResponseDTO
-};
-
+export { BaseResponseDTO };

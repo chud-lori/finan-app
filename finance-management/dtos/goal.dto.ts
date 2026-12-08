@@ -1,11 +1,14 @@
-// @ts-check
-const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
+import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 
 const GOAL_KINDS = ['general', 'emergency'];
 
-class AddGoalRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class AddGoalRequestDTO extends BaseRequestDTO {
+    declare description: any;
+    declare price: any;
+    declare savedAmount: any;
+    declare kind: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.description = data.description;
         this.price = data.price;
@@ -14,9 +17,8 @@ class AddGoalRequestDTO extends BaseRequestDTO {
         this.kind = GOAL_KINDS.includes(data.kind) ? data.kind : 'general';
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!this.description || typeof this.description !== 'string' || !this.description.trim()) {
             errors.push('Description is required and must be a non-empty string');
         }
@@ -30,9 +32,13 @@ class AddGoalRequestDTO extends BaseRequestDTO {
     }
 }
 
-class UpdateGoalRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class UpdateGoalRequestDTO extends BaseRequestDTO {
+    declare savedAmount: any;
+    declare achieve: any;
+    declare description: any;
+    declare price: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.savedAmount = data.savedAmount;
         this.achieve = data.achieve;
@@ -40,9 +46,8 @@ class UpdateGoalRequestDTO extends BaseRequestDTO {
         this.price = data.price;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (this.savedAmount !== undefined) {
             if (typeof this.savedAmount !== 'number' || this.savedAmount < 0) {
                 errors.push('savedAmount must be a non-negative number');
@@ -61,9 +66,18 @@ class UpdateGoalRequestDTO extends BaseRequestDTO {
     }
 }
 
-class GoalResponseDTO {
-    /** @param {Record<string, any>} goal */
-    constructor(goal) {
+export class GoalResponseDTO {
+    declare id: any;
+    declare description: any;
+    declare price: any;
+    declare savedAmount: any;
+    declare achieve: any;
+    declare kind: any;
+    declare progress: number;
+    declare createdAt: any;
+    declare updatedAt: any;
+
+    constructor(goal: Record<string, any>) {
         this.id = goal._id;
         this.description = goal.description;
         this.price = goal.price;
@@ -76,33 +90,28 @@ class GoalResponseDTO {
     }
 }
 
-class AddGoalResponseDTO {
-    /** @param {Record<string, any>} goal */
-    constructor(goal) {
+export class AddGoalResponseDTO {
+    declare goal: GoalResponseDTO;
+
+    constructor(goal: Record<string, any>) {
         this.goal = new GoalResponseDTO(goal);
     }
 }
 
-class GoalDetailResponseDTO {
-    /** @param {Record<string, any>} goal */
-    constructor(goal) {
+export class GoalDetailResponseDTO {
+    declare goal: GoalResponseDTO;
+
+    constructor(goal: Record<string, any>) {
         this.goal = new GoalResponseDTO(goal);
     }
 }
 
-class GetAllGoalsResponseDTO {
-    /** @param {Array<Record<string, any>>} goals */
-    constructor(goals) {
+export class GetAllGoalsResponseDTO {
+    declare goals: GoalResponseDTO[];
+
+    constructor(goals: Array<Record<string, any>>) {
         this.goals = goals.map(g => new GoalResponseDTO(g));
     }
 }
 
-module.exports = {
-    AddGoalRequestDTO,
-    UpdateGoalRequestDTO,
-    GoalResponseDTO,
-    AddGoalResponseDTO,
-    GoalDetailResponseDTO,
-    GetAllGoalsResponseDTO,
-    BaseResponseDTO
-};
+export { BaseResponseDTO };

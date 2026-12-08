@@ -1,12 +1,15 @@
-// @ts-check
-const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
+import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 
-const SOURCES    = ['surplus', 'windfall'];
+export const SOURCES    = ['surplus', 'windfall'];
 const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
-class AllocateRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class AllocateRequestDTO extends BaseRequestDTO {
+    declare source: any;
+    declare sourceKey: any;
+    declare goalId: any;
+    declare amount: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.source    = data.source;
         this.sourceKey = data.sourceKey;
@@ -14,9 +17,8 @@ class AllocateRequestDTO extends BaseRequestDTO {
         this.amount    = data.amount;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!SOURCES.includes(this.source)) {
             errors.push(`source must be one of: ${SOURCES.join(', ')}`);
         }
@@ -33,4 +35,4 @@ class AllocateRequestDTO extends BaseRequestDTO {
     }
 }
 
-module.exports = { AllocateRequestDTO, BaseResponseDTO, SOURCES };
+export { BaseResponseDTO };

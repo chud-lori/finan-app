@@ -1,17 +1,20 @@
-// @ts-check
-const moment = require('moment-timezone');
-const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
-const { sanitizeText } = require('./transaction.dto');
+import moment from 'moment-timezone';
+import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
+import { sanitizeText } from './transaction.dto';
 
 const MAX_NAME   = 100;
 const MAX_BUDGET = 1e15; // guards against Infinity / overflow arriving as JSON numbers
-const MAX_TAG_IDS = 500;
+export const MAX_TAG_IDS = 500;
 
-const isDate = (/** @type {any} */ value) => typeof value === 'string' && moment(value, 'YYYY-MM-DD', true).isValid();
+const isDate = (value: any) => typeof value === 'string' && moment(value, 'YYYY-MM-DD', true).isValid();
 
-class CreateProjectRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class CreateProjectRequestDTO extends BaseRequestDTO {
+    declare name: any;
+    declare budget: any;
+    declare startDate: any;
+    declare endDate: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.name      = typeof data.name === 'string' ? sanitizeText(data.name) : data.name;
         this.budget    = data.budget === undefined || data.budget === null ? 0 : data.budget;
@@ -19,9 +22,8 @@ class CreateProjectRequestDTO extends BaseRequestDTO {
         this.endDate   = data.endDate === undefined ? null : data.endDate;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!this.name || typeof this.name !== 'string') {
             errors.push('name is required and must be a string');
         } else if (this.name.length > MAX_NAME) {
@@ -44,9 +46,13 @@ class CreateProjectRequestDTO extends BaseRequestDTO {
 }
 
 // Every field is optional; `undefined` means "leave it alone" and only `endDate` accepts an explicit null.
-class UpdateProjectRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class UpdateProjectRequestDTO extends BaseRequestDTO {
+    declare name: any;
+    declare budget: any;
+    declare endDate: any;
+    declare closed: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.name    = typeof data.name === 'string' ? sanitizeText(data.name) : data.name;
         this.budget  = data.budget;
@@ -54,9 +60,8 @@ class UpdateProjectRequestDTO extends BaseRequestDTO {
         this.closed  = data.closed;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (this.name !== undefined && (!this.name || typeof this.name !== 'string' || this.name.length > MAX_NAME)) {
             errors.push(`name must be a non-empty string of at most ${MAX_NAME} characters`);
         }
@@ -78,18 +83,20 @@ class UpdateProjectRequestDTO extends BaseRequestDTO {
 }
 
 // Two ways to select rows: an explicit id list from the ledger view, or a date range for tagging retroactively.
-class TagProjectRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class TagProjectRequestDTO extends BaseRequestDTO {
+    declare transactionIds: any;
+    declare from: any;
+    declare to: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.transactionIds = data.transactionIds;
         this.from = data.from;
         this.to   = data.to;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         const byIds   = this.transactionIds !== undefined;
         const byRange = this.from !== undefined || this.to !== undefined;
 
@@ -103,7 +110,7 @@ class TagProjectRequestDTO extends BaseRequestDTO {
                 errors.push('transactionIds must be a non-empty array');
             } else if (this.transactionIds.length > MAX_TAG_IDS) {
                 errors.push(`transactionIds cannot have more than ${MAX_TAG_IDS} entries`);
-            } else if (this.transactionIds.some(id => typeof id !== 'string')) {
+            } else if (this.transactionIds.some((id: any) => typeof id !== 'string')) {
                 errors.push('transactionIds must be an array of ids');
             }
         } else {
@@ -117,9 +124,20 @@ class TagProjectRequestDTO extends BaseRequestDTO {
     }
 }
 
-class ProjectResponseDTO {
-    /** @param {Record<string, any>} doc @param {Record<string, any>} totals */
-    constructor(doc, totals = {}) {
+export class ProjectResponseDTO {
+    declare id: any;
+    declare name: any;
+    declare budget: number;
+    declare startDate: any;
+    declare endDate: any;
+    declare closed: boolean;
+    declare spend: number;
+    declare savingsOutflow: number;
+    declare txCount: any;
+    declare remaining: number | null;
+    declare byCategory: any;
+
+    constructor(doc: Record<string, any>, totals: Record<string, any> = {}) {
         const budget = Math.round(doc.budget || 0);
         const spend  = Math.round(totals.spend || 0);
         this.id              = doc._id;
@@ -136,11 +154,4 @@ class ProjectResponseDTO {
     }
 }
 
-module.exports = {
-    CreateProjectRequestDTO,
-    UpdateProjectRequestDTO,
-    TagProjectRequestDTO,
-    ProjectResponseDTO,
-    BaseResponseDTO,
-    MAX_TAG_IDS,
-};
+export { BaseResponseDTO };

@@ -1,26 +1,27 @@
-// @ts-check
-const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
-const { sanitizeText } = require('./transaction.dto');
-const InsightDismissal = require('../models/insightDismissal.model');
+import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
+import { sanitizeText } from './transaction.dto';
+import InsightDismissal from '../models/insightDismissal.model';
 
 // The model attaches these as statics, which Mongoose's own types do not carry through.
-const { DISMISSIBLE_KINDS, DISMISS_REASONS, MAX_SUBJECT_LENGTH } = /** @type {any} */ (InsightDismissal);
+const { DISMISSIBLE_KINDS, DISMISS_REASONS, MAX_SUBJECT_LENGTH } = InsightDismissal as any;
 
-const normalizeSubject = (/** @type {any} */ value) =>
+const normalizeSubject = (value: any) =>
     typeof value === 'string' ? sanitizeText(value).toLowerCase() : null;
 
-class DismissInsightRequestDTO extends BaseRequestDTO {
-    /** @param {Record<string, any>} data */
-    constructor(data) {
+export class DismissInsightRequestDTO extends BaseRequestDTO {
+    declare kind: any;
+    declare subject: any;
+    declare reason: any;
+
+    constructor(data: Record<string, any>) {
         super(data);
         this.kind    = data.kind;
         this.subject = normalizeSubject(data.subject);
         this.reason  = data.reason;
     }
 
-    validate() {
-        /** @type {string[]} */
-        const errors = [];
+    validate(): string[] {
+        const errors: string[] = [];
         if (!DISMISSIBLE_KINDS.includes(this.kind)) {
             errors.push(`kind must be one of: ${DISMISSIBLE_KINDS.join(', ')}`);
         }
@@ -34,9 +35,15 @@ class DismissInsightRequestDTO extends BaseRequestDTO {
     }
 }
 
-class InsightDismissalResponseDTO {
-    /** @param {Record<string, any>} doc */
-    constructor(doc) {
+export class InsightDismissalResponseDTO {
+    declare id: any;
+    declare kind: any;
+    declare subject: any;
+    declare reason: any;
+    declare dismissedAt: any;
+    declare expiresAt: any;
+
+    constructor(doc: Record<string, any>) {
         this.id          = doc._id;
         this.kind        = doc.kind;
         this.subject     = doc.subject;
@@ -46,8 +53,4 @@ class InsightDismissalResponseDTO {
     }
 }
 
-module.exports = {
-    DismissInsightRequestDTO,
-    InsightDismissalResponseDTO,
-    BaseResponseDTO,
-};
+export { BaseResponseDTO };
