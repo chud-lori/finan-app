@@ -1,18 +1,23 @@
+// @ts-check
 // In-process, so it does not survive a restart or hold across multiple instances.
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 class AnalyticsCache {
+    /** @param {number} [ttlMs] */
     constructor(ttlMs = DEFAULT_TTL_MS) {
-        this._store = new Map(); // key -> { value, expiresAt }
+        /** @type {Map<string, { value: any, expiresAt: number }>} */
+        this._store = new Map();
         this._ttl = ttlMs;
         setInterval(() => this._sweep(), ttlMs).unref();
     }
 
+    /** @param {string|import('mongoose').Types.ObjectId} userId @param {string} endpoint @param {string} params */
     _key(userId, endpoint, params) {
         return `${userId}:${endpoint}:${params}`;
     }
 
+    /** @param {string|import('mongoose').Types.ObjectId} userId @param {string} endpoint @param {string} [params] @returns {any} */
     get(userId, endpoint, params = '') {
         const k = this._key(userId, endpoint, params);
         const entry = this._store.get(k);
@@ -24,6 +29,7 @@ class AnalyticsCache {
         return entry.value;
     }
 
+    /** @param {string|import('mongoose').Types.ObjectId} userId @param {string} endpoint @param {string} params @param {any} value */
     set(userId, endpoint, params = '', value) {
         this._store.set(this._key(userId, endpoint, params), {
             value,
@@ -32,6 +38,7 @@ class AnalyticsCache {
     }
 
     // Call after any write that changes the user's transaction data.
+    /** @param {string|import('mongoose').Types.ObjectId} userId */
     invalidateUser(userId) {
         const prefix = `${userId}:`;
         for (const key of this._store.keys()) {

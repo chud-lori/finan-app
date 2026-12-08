@@ -16,6 +16,19 @@
   },
   "files": [
     "lib/api.js",
+    "lib/analyticsFilters.js",
+    "lib/backupReminder.js",
+    "lib/categorySpendRow.js",
+    "lib/insightFeed.js",
+    "lib/moneyFlow.js",
+    "lib/monthTurn.js",
+    "lib/pickerPlacement.js",
+    "lib/pieData.js",
+    "lib/projects.js",
+    "lib/ruleSplit.js",
+    "lib/savingsCategories.js",
+    "lib/spendingCalendar.js",
+    "lib/windfallSplit.js",
     "playwright.config.js"
   ]
 }

@@ -1,8 +1,11 @@
+// @ts-check
 // 'income' and 'other' are surfaced as `unclassified` rather than forced into a bucket.
 
 export const RULE_TARGETS = { needs: 50, wants: 30, savings: 20 };
 
+/** @param {Record<string, number|undefined>|null|undefined} groups @param {number} incomeBasis */
 export const buildRuleSplit = (groups, incomeBasis) => {
+  /** @param {string} k @returns {number} */
   const g = (k) => Math.round(groups?.[k] ?? 0);
 
   const needs = g('essential');
@@ -21,6 +24,7 @@ export const buildRuleSplit = (groups, incomeBasis) => {
 
   const savings = savingsGroup + Math.max(surplus, 0);
 
+  /** @param {number} v @returns {number} */
   const pct = (v) => (incomeBasis > 0 ? Math.round((v / incomeBasis) * 100) : 0);
 
   return {

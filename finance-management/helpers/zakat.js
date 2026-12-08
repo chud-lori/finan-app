@@ -1,3 +1,4 @@
+// @ts-check
 // An ESTIMATE, not a fatwa: haul is not tracked, so the UI must label it as such.
 const ZAKAT_RATE = 0.025;
 
@@ -6,10 +7,19 @@ const ZAKATABLE_ASSET_TYPES     = ['cash', 'emergency_fund', 'investment', 'rece
 // Short-term / consumer debts deducted from the base.
 const DEDUCTIBLE_LIABILITY_TYPES = ['credit_card', 'bnpl', 'payable', 'loan'];
 
+// `type` is required here because HoldingSchema defaults it to 'other', so a stored row always carries one.
+/** @typedef {{ label?: string, amount?: number, type: string }} Holding */
+
+/** @param {Holding[]|null|undefined} rows @param {string[]} types @returns {number} */
 const sumByType = (rows, types) => (rows || [])
     .filter(r => r && types.includes(r.type))
     .reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
+/**
+ * @param {{ assets?: Holding[], liabilities?: Holding[] }|null|undefined} holdings
+ * @param {number} [givingYtd]
+ * @param {number|null} [nisab]
+ */
 const estimateZakat = (holdings, givingYtd = 0, nisab = null) => {
     const zakatableAssets = sumByType(holdings && holdings.assets, ZAKATABLE_ASSET_TYPES);
     const deductibleDebts = sumByType(holdings && holdings.liabilities, DEDUCTIBLE_LIABILITY_TYPES);

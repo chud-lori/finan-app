@@ -1,3 +1,4 @@
+// @ts-check
 const crypto = require('crypto');
 const OAuthToken = require('../models/oauthToken.model');
 const { PUBLIC_URL, SECRET_TOKEN } = require('../config/keys');
@@ -15,8 +16,10 @@ const SCOPES = {
 };
 
 const randomToken = () => crypto.randomBytes(32).toString('hex');
+/** @param {string} raw @returns {string} */
 const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
 
+/** @param {unknown} raw @returns {string[]} */
 const parseScope = (raw) => {
   const requested = String(raw || '').split(/\s+/).filter(Boolean);
   if (!requested.length) return ['finan:read'];
@@ -25,6 +28,7 @@ const parseScope = (raw) => {
 
 // S256 only — OAuth 2.1 drops `plain`, and accepting it would make the
 // challenge worthless against an intercepted code.
+/** @param {string|null|undefined} verifier @param {string|null|undefined} challenge @returns {boolean} */
 const verifyPkce = (verifier, challenge) => {
   if (!verifier || !challenge) return false;
   const computed = crypto.createHash('sha256').update(verifier).digest('base64url');
@@ -33,6 +37,10 @@ const verifyPkce = (verifier, challenge) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
+/**
+ * @param {{ user: import('mongoose').Types.ObjectId|string, clientId: string, scope: string[],
+ *   resource: string, authorisedAt?: Date, lastUsedAt?: Date|null }} grant
+ */
 const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = new Date(), lastUsedAt = null }) => {
   const access = randomToken();
   const refresh = randomToken();
@@ -56,6 +64,7 @@ const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = 
 
 // Audience binding: a token minted for another resource is rejected here, which
 // is what stops a token issued elsewhere being replayed against this server.
+/** @param {string|null|undefined} raw @param {string} [resource] */
 const resolveAccessToken = async (raw, resource = MCP_RESOURCE) => {
   if (!raw) return null;
   const token = await OAuthToken.findOne({ tokenHash: hashToken(raw), type: 'access' }).lean();
@@ -70,11 +79,19 @@ const CONSENT_TTL_MS = 10 * 60 * 1000;
 // The session cookie is SameSite=none in production, so a cross-site form could
 // otherwise POST an approval using the victim's cookie. This binds the form to
 // one session and one set of request parameters.
+/**
+ * @typedef {{ sessionHash?: string, clientId?: string, codeChallenge?: string,
+ *   scope?: string, redirectUri?: string, resource?: string }} ConsentFields
+ */
+
+/** @param {ConsentFields} fields @returns {string} */
 const consentPayload = ({ sessionHash, clientId, codeChallenge, scope, redirectUri, resource }) =>
   [sessionHash, clientId, codeChallenge, scope, redirectUri, resource].map(v => String(v || '')).join('|');
 
+/** @param {ConsentFields} fields @param {number} [expiresAt] @returns {string} */
 const consentToken = (fields, expiresAt = Date.now() + CONSENT_TTL_MS) => {
-  const mac = crypto.createHmac('sha256', SECRET_TOKEN)
+  // SECRET_TOKEN is optional in config/keys and listed in REQUIRED_IN_PRODUCTION, which exits before this runs.
+  const mac = crypto.createHmac('sha256', /** @type {string} */ (SECRET_TOKEN))
     .update(`${consentPayload(fields)}|${expiresAt}`)
     .digest('hex');
   return `${expiresAt}.${mac}`;
@@ -83,6 +100,8 @@ const consentToken = (fields, expiresAt = Date.now() + CONSENT_TTL_MS) => {
 // Everything the grant is built from is bound, not only the session. Binding a
 // subset let a valid token be replayed with a wider scope, a different
 // registered redirect_uri, or another resource.
+// `token` is unknown, not string: the body value is coerced with String(), so a non-string cannot throw here.
+/** @param {unknown} token @param {ConsentFields} fields @returns {boolean} */
 const verifyConsentToken = (token, fields) => {
   const [rawExpiry, mac] = String(token || '').split('.');
   const expiresAt = Number(rawExpiry);

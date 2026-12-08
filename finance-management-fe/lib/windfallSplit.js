@@ -1,10 +1,19 @@
+// @ts-check
 // Fills goals in the order given, capped at what each still needs so nothing is over-funded.
 
+/**
+ * @typedef {{ id: string, price?: number, savedAmount?: number }} SplitGoal
+ * @param {SplitGoal|null|undefined} goal
+ * @returns {number}
+ */
 export const remainingNeed = (goal) =>
   Math.max((Number(goal?.price) || 0) - (Number(goal?.savedAmount) || 0), 0);
 
+/** @param {number} amount @param {SplitGoal[]|null|undefined} goals
+ *  @returns {{ split: Record<string, number>, leftover: number }} */
 export const suggestSplit = (amount, goals) => {
   let left = Math.max(Math.round(Number(amount)) || 0, 0);
+  /** @type {Record<string, number>} */
   const split = {};
   for (const g of goals || []) {
     if (left <= 0) break;

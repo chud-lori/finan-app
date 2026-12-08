@@ -1,4 +1,6 @@
+// @ts-check
 // Gregorian months carrying the bulk of Ramadan/Lebaran spending; a bundled table, no network.
+/** @type {Record<number, number[]>} */
 const RAMADAN_SEASON = {
     2024: [3, 4],
     2025: [3],
@@ -24,23 +26,37 @@ const MIN_MONTHS_FOR_LEARNING = 12;
 const MAX_MULTIPLIER = 2.0;
 const HIJRI_ONLY_MULTIPLIER = 1.4; // modest prior when we only have the calendar, not the history
 
+/** @typedef {{ yearMonth?: string, expense?: number }} SnapshotRow */
+/** @typedef {{ sum: number, samples: number, avg: number, ratio: number }} MonthStats */
+
+/** @param {number} x @param {number} lo @param {number} hi @returns {number} */
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+/** @param {number} m @returns {string} */
 const monthName = (m) => MONTH_NAMES[m] || '';
 
+/** @param {number} year @returns {number[]} */
 const hijriSeasonMonths = (year) => RAMADAN_SEASON[year] || [];
+/** @param {number} year @param {number} monthNum @returns {boolean} */
 const isHijriSeasonMonth = (year, monthNum) => hijriSeasonMonths(year).includes(monthNum);
 
+/**
+ * @param {SnapshotRow[]|null|undefined} snapshots
+ * @param {string|null} [excludeYm]
+ * @returns {{ baseline: number, byMonth: Record<string, MonthStats>, sampleMonths: number }}
+ */
 const monthlyProfile = (snapshots, excludeYm = null) => {
     const rows = (snapshots || []).filter(s =>
         s && Number(s.expense) > 0 && s.yearMonth && s.yearMonth !== excludeYm);
     if (rows.length === 0) return { baseline: 0, byMonth: {}, sampleMonths: 0 };
 
     const baseline = rows.reduce((a, s) => a + Number(s.expense), 0) / rows.length;
+    /** @type {Record<string, MonthStats>} */
     const byMonth = {};
     for (const s of rows) {
         const m = Number(String(s.yearMonth).slice(5, 7));
         if (!m) continue;
-        if (!byMonth[m]) byMonth[m] = { sum: 0, samples: 0 };
+        // avg and ratio are filled by the loop below, so every reader can count on them.
+        if (!byMonth[m]) byMonth[m] = /** @type {MonthStats} */ ({ sum: 0, samples: 0 });
         byMonth[m].sum += Number(s.expense);
         byMonth[m].samples++;
     }
@@ -52,6 +68,12 @@ const monthlyProfile = (snapshots, excludeYm = null) => {
     return { baseline, byMonth, sampleMonths: rows.length };
 };
 
+/**
+ * @param {SnapshotRow[]|null|undefined} snapshots
+ * @param {number} year
+ * @param {number} monthNum
+ * @param {string|null} [excludeYm]
+ */
 const seasonalContext = (snapshots, year, monthNum, excludeYm = null) => {
     const { byMonth, sampleMonths } = monthlyProfile(snapshots, excludeYm);
     const hijri = isHijriSeasonMonth(year, monthNum);
@@ -83,6 +105,11 @@ const seasonalContext = (snapshots, year, monthNum, excludeYm = null) => {
     return { isSeasonal: false, ratio: null, multiplier: 1, source: 'none', label: '' };
 };
 
+/**
+ * @param {SnapshotRow[]|null|undefined} snapshots
+ * @param {{ year: number, month: number }} nowYm
+ * @param {number} [horizon]
+ */
 const lookAhead = (snapshots, nowYm, horizon = 2) => {
     const { baseline, byMonth, sampleMonths } = monthlyProfile(
         snapshots, `${nowYm.year}-${String(nowYm.month).padStart(2, '0')}`);

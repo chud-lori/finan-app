@@ -1569,6 +1569,14 @@ only when it both carries `// @ts-check` and appears in that config's `files`
 roster, so adding a file is a deliberate two-line change and an unannotated file
 can never start failing the build by accident.
 
+CI runs both commands, so a roster file that stops type-checking fails the build.
+
+Two traps when adding a file to a roster. Verify with the project config, not an
+ad-hoc `tsc` command: the flag form carries no `paths`, so a frontend file
+importing through `@/*` reports a spurious `TS2307`. And a scratch config used to
+test a slice must keep `checkJs: false`, because `true` drags transitive imports
+into checking and reports errors that belong to no slice.
+
 Currently opted in:
 
 | File | Why it earns the types |
@@ -1577,7 +1585,8 @@ Currently opted in:
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
 | `finance-management/dtos/*.js` | The request-validation and response-shaping boundary, all 8 files |
 | `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth` |
+| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management-fe/lib/` | The 13 pure decision modules behind the dashboard: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is

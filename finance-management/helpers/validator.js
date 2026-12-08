@@ -1,4 +1,7 @@
+// @ts-check
 const { body, validationResult } = require('express-validator');
+
+/** @typedef {import('express-validator').FieldValidationError} FieldError */
 
 const loginValidatorRules = () => {
     return [
@@ -32,13 +35,17 @@ const transactionValidatorRules = () => {
 }
 
 
+// No `@types/express` in this package, so the middleware signature stays loose.
+/** @param {any} req @param {any} res @param {any} next */
 const validate = (req, res, next) => {
     const errors = validationResult(req);
     if (errors.isEmpty()) {
         return next();
     }
+    /** @type {Array<Record<string, string>>} */
     const extractedErrors = [];
-    errors.array().map(err => extractedErrors.push({ [err.path]: err.msg }));
+    // `oneOf` and `checkExact` are the rules that yield a ValidationError without a `path`, and neither is mounted here.
+    /** @type {FieldError[]} */ (errors.array()).map(err => extractedErrors.push({ [err.path]: err.msg }));
 
     return res.status(422).json({
         status: 0,
