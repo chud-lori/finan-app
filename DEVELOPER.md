@@ -1445,7 +1445,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
    cp /tmp/finan-restore/env.redacted .env
    # Hand-fill every <redacted> value:
    #   SECRET_TOKEN, RESEND_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-   #   NEXT_PUBLIC_GOOGLE_CLIENT_ID, SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN, GEMINI_API_KEY (if used)
+   #   NEXT_PUBLIC_GOOGLE_CLIENT_ID, SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN
    nano .env
    ```
 9. **Boot mongo only and wait for it to be healthy:**
