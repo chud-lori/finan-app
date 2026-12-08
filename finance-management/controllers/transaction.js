@@ -900,6 +900,10 @@ const importCsv = async (req, res, next) => {
         let totalFailed = 0;
         let balanceDelta = 0; // accumulated delta for a single atomic $inc at the end
 
+        // Real files reuse a handful of category names across thousands of rows, so the per-row
+        // upsert was almost all redundant writes.
+        const categoryCache = new Map();
+
         for (const file of files) {
             const rows = await parseCsvBuffer(file.buffer);
             const results = { filename: file.originalname, total: rows.length, success: 0, failed: 0, errors: [] };
@@ -939,11 +943,15 @@ const importCsv = async (req, res, next) => {
                     const categoryLower = categoryRaw.trim().toLowerCase();
                     let categoryDoc;
                     try {
-                        categoryDoc = await Category.findOneAndUpdate(
-                            { user: req.user.id, name: categoryLower },
-                            { $setOnInsert: { user: req.user.id, name: categoryLower, type: type === 'income' ? 'income' : 'expense' } },
-                            { upsert: true, new: true }
-                        );
+                        categoryDoc = categoryCache.get(categoryLower);
+                        if (!categoryDoc) {
+                            categoryDoc = await Category.findOneAndUpdate(
+                                { user: req.user.id, name: categoryLower },
+                                { $setOnInsert: { user: req.user.id, name: categoryLower, type: type === 'income' ? 'income' : 'expense' } },
+                                { upsert: true, new: true }
+                            );
+                            categoryCache.set(categoryLower, categoryDoc);
+                        }
                     } catch (e) {
                         if (e.code === 11000) {
                             // Category already exists (race or stale index) — reuse it

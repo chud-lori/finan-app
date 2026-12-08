@@ -610,6 +610,11 @@ const setBudget = async (req, res) => {
             );
         }
 
+        // The cached forecast carries budget/over_budget/pct_of_budget, and its freshness check keys
+        // only on the transaction count, so without this it keeps judging against the old budget.
+        await MLInsight.deleteOne({ user: req.user.id, yearMonth });
+        cache.invalidateUser(req.user.id);
+
         logger.info(`Budget set: user=${req.user.id} month=${yearMonth} amount=${rounded} updateDefault=${updateDefault}`);
         res.status(200).json(BaseResponseDTO.success('Budget set', { yearMonth, amount: rounded, updatedDefault: updateDefault }));
     } catch (e) {

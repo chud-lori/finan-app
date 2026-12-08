@@ -69,8 +69,6 @@ require('winston-daily-rotate-file');
 const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
-const swaggerUi = require('swagger-ui-express');
-const swaggerSpec = require('./config/swagger');
 const connectDB = require("./config/db");
 const logMiddleware = require('./middleware/log');
 const csrfGuard = require('./middleware/csrfGuard');
@@ -124,6 +122,10 @@ app.use(morgan(morganJSONFormat(), {
 app.use(express.json({ limit: '100kb' }));
 
 if (process.env.NODE_ENV !== 'production') {
+    // Required here rather than at module load: config/swagger builds the spec from ./routers/*.js
+    // on require and then holds it for the process lifetime, in a mount production never reaches.
+    const swaggerUi = require('swagger-ui-express');
+    const swaggerSpec = require('./config/swagger');
     app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 }
 app.use(logMiddleware);

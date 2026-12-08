@@ -443,6 +443,8 @@ POST /api/transaction/ml-insights/refresh
         Same flow, but always reruns the analyzer: no txCountSnapshot check
 ```
 
+The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_budget`), but the freshness check above keys only on `txCountSnapshot`. `setBudget` therefore deletes the `MLInsight` doc for that month and calls `cache.invalidateUser`; without it a budget change was invisible until the transaction count moved or the 24h TTL lapsed. Covered by `test/budgetCacheInvalidation.integration.test.js`.
+
 **Graceful degradation:** Native ML is synchronous and never throws on well-formed input — the empty-payload paths return `{ anomalies: [], forecast: { available: false, reason: ... } }` directly.
 
 ---
