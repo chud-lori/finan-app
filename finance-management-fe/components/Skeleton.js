@@ -8,14 +8,17 @@ export function SkeletonBox({ className = '' }) {
 
 export function SkeletonStatCards() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
       {[0, 1, 2].map(i => (
-        <div key={i} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-          <div className="flex items-center justify-between mb-3">
-            <SkeletonLine className="h-3.5 w-24" />
+        <div
+          key={i}
+          className={`bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5 ${i === 2 ? 'col-span-2 sm:col-span-1' : ''}`}
+        >
+          <div className="flex items-center justify-between mb-2 sm:mb-3">
+            <SkeletonLine className="h-3.5 w-20 sm:w-24" />
             <SkeletonBox className="h-6 w-6 rounded-full" />
           </div>
-          <SkeletonLine className="h-6 w-32" />
+          <SkeletonLine className="h-6 w-24 sm:w-32" />
         </div>
       ))}
     </div>
