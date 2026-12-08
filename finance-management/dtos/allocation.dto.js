@@ -1,9 +1,11 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 
 const SOURCES    = ['surplus', 'windfall'];
 const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 class AllocateRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.source    = data.source;
@@ -13,6 +15,7 @@ class AllocateRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!SOURCES.includes(this.source)) {
             errors.push(`source must be one of: ${SOURCES.join(', ')}`);

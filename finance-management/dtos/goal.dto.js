@@ -1,8 +1,10 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 
 const GOAL_KINDS = ['general', 'emergency'];
 
 class AddGoalRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.description = data.description;
@@ -13,6 +15,7 @@ class AddGoalRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!this.description || typeof this.description !== 'string' || !this.description.trim()) {
             errors.push('Description is required and must be a non-empty string');
@@ -28,6 +31,7 @@ class AddGoalRequestDTO extends BaseRequestDTO {
 }
 
 class UpdateGoalRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.savedAmount = data.savedAmount;
@@ -37,6 +41,7 @@ class UpdateGoalRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (this.savedAmount !== undefined) {
             if (typeof this.savedAmount !== 'number' || this.savedAmount < 0) {
@@ -57,6 +62,7 @@ class UpdateGoalRequestDTO extends BaseRequestDTO {
 }
 
 class GoalResponseDTO {
+    /** @param {Record<string, any>} goal */
     constructor(goal) {
         this.id = goal._id;
         this.description = goal.description;
@@ -71,18 +77,21 @@ class GoalResponseDTO {
 }
 
 class AddGoalResponseDTO {
+    /** @param {Record<string, any>} goal */
     constructor(goal) {
         this.goal = new GoalResponseDTO(goal);
     }
 }
 
 class GoalDetailResponseDTO {
+    /** @param {Record<string, any>} goal */
     constructor(goal) {
         this.goal = new GoalResponseDTO(goal);
     }
 }
 
 class GetAllGoalsResponseDTO {
+    /** @param {Array<Record<string, any>>} goals */
     constructor(goals) {
         this.goals = goals.map(g => new GoalResponseDTO(g));
     }

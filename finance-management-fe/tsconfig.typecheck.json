@@ -1,0 +1,21 @@
+{
+  "// opt-in": "Named tsconfig.typecheck.json so next build never picks it up and tries to treat the app as a TypeScript project. checkJs is off: a file joins the roster below once it carries // @ts-check.",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "skipLibCheck": true,
+    "types": ["node"],
+    "paths": { "@/*": ["./*"] }
+  },
+  "files": [
+    "lib/api.js",
+    "playwright.config.js"
+  ]
+}

@@ -1,13 +1,16 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 const { sanitizeText } = require('./transaction.dto');
 const InsightDismissal = require('../models/insightDismissal.model');
 
-const { DISMISSIBLE_KINDS, DISMISS_REASONS, MAX_SUBJECT_LENGTH } = InsightDismissal;
+// The model attaches these as statics, which Mongoose's own types do not carry through.
+const { DISMISSIBLE_KINDS, DISMISS_REASONS, MAX_SUBJECT_LENGTH } = /** @type {any} */ (InsightDismissal);
 
-const normalizeSubject = (value) =>
+const normalizeSubject = (/** @type {any} */ value) =>
     typeof value === 'string' ? sanitizeText(value).toLowerCase() : null;
 
 class DismissInsightRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.kind    = data.kind;
@@ -16,6 +19,7 @@ class DismissInsightRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!DISMISSIBLE_KINDS.includes(this.kind)) {
             errors.push(`kind must be one of: ${DISMISSIBLE_KINDS.join(', ')}`);
@@ -31,6 +35,7 @@ class DismissInsightRequestDTO extends BaseRequestDTO {
 }
 
 class InsightDismissalResponseDTO {
+    /** @param {Record<string, any>} doc */
     constructor(doc) {
         this.id          = doc._id;
         this.kind        = doc.kind;
