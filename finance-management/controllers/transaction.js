@@ -552,22 +552,6 @@ const patchTransaction = async (req, res) => {
     }
 };
 
-const getExpense = async (req, res, next) => {
-    try {
-        const expenses = await Transaction.find({
-            user: req.user.id,
-            type: 'expense'
-        }).exec();
-
-        const sum = expenses.reduce((total, curVal) => total + curVal.amount, 0);
-        const responseDTO = new GetTransactionsResponseDTO(expenses, null);
-        res.status(200).json(BaseResponseDTO.success('Total expense retrieved', { totalExpense: sum, transactions: responseDTO.transactions }));
-    } catch (error) {
-        logger.error(`Get expense error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
-    }
-}
-
 const getRecommendation = async (req, res, next) => {
     try {
         const monthlyBudget = Number(req.params.monthly);
@@ -1052,7 +1036,6 @@ module.exports = {
     getSuggestedCategories,
     getByDate,
     getByTimeRange,
-    getExpense,
     deleteTransaction,
     patchTransaction,
     getRecommendation,

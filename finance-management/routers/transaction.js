@@ -10,7 +10,6 @@ const {
     seedCategory,
     getByDate,
     getByTimeRange,
-    getExpense,
     deleteTransaction,
     patchTransaction,
     getRecommendation,
@@ -54,41 +53,6 @@ const upload = multer({
 
 
 
-/**
- * @openapi
- * /api/transaction/expense:
- *   get:
- *     tags:
- *       - Transaction
- *     summary: Get total expense summary
- *     description: Retrieves the total amount of all expense transactions for the authenticated user
- *     security:
- *       - bearerAuth: []
- *     responses:
- *       200:
- *         description: Total expense retrieved successfully
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status:
- *                   type: integer
- *                   example: 1
- *                 message:
- *                   type: string
- *                   example: "Total expense retrieved"
- *                 data:
- *                   type: object
- *                   properties:
- *                     totalExpense:
- *                       type: number
- *                       description: Sum of all expense transactions
- *                       example: 1500000
- *       500:
- *         description: Server error
- */
-router.get('/expense',        authenticateJWT, limiter.byUser(60), getExpense);
 router.get('/analytics',      authenticateJWT, limiter.byUser(60), getAnalytics);
 router.get('/merchants',      authenticateJWT, limiter.byUser(60), getMerchants);
 router.get('/anomalies',      authenticateJWT, limiter.byUser(60), getAnomalies);
