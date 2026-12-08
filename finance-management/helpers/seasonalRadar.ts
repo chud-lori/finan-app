@@ -1,7 +1,5 @@
-// @ts-check
 // Gregorian months carrying the bulk of Ramadan/Lebaran spending; a bundled table, no network.
-/** @type {Record<number, number[]>} */
-const RAMADAN_SEASON = {
+export const RAMADAN_SEASON: Record<number, number[]> = {
     2024: [3, 4],
     2025: [3],
     2026: [2, 3],
@@ -19,44 +17,46 @@ const MONTH_NAMES = [
 ];
 
 // A month averaging this multiple of the overall monthly average counts as a personal spike.
-const SEASONAL_RATIO = 1.25;
+export const SEASONAL_RATIO = 1.25;
 // Below this much history the learned signal isn't trusted — Hijri prior only, no numbers quoted.
-const MIN_MONTHS_FOR_LEARNING = 12;
+export const MIN_MONTHS_FOR_LEARNING = 12;
 // Clamped so one wild historical month can't switch the anomaly detector off entirely.
 const MAX_MULTIPLIER = 2.0;
 const HIJRI_ONLY_MULTIPLIER = 1.4; // modest prior when we only have the calendar, not the history
 
-/** @typedef {{ yearMonth?: string, expense?: number }} SnapshotRow */
-/** @typedef {{ sum: number, samples: number, avg: number, ratio: number }} MonthStats */
+interface SnapshotRow {
+    yearMonth?: string;
+    expense?: number;
+}
 
-/** @param {number} x @param {number} lo @param {number} hi @returns {number} */
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-/** @param {number} m @returns {string} */
-const monthName = (m) => MONTH_NAMES[m] || '';
+interface MonthStats {
+    sum: number;
+    samples: number;
+    avg: number;
+    ratio: number;
+}
 
-/** @param {number} year @returns {number[]} */
-const hijriSeasonMonths = (year) => RAMADAN_SEASON[year] || [];
-/** @param {number} year @param {number} monthNum @returns {boolean} */
-const isHijriSeasonMonth = (year, monthNum) => hijriSeasonMonths(year).includes(monthNum);
+const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
+export const monthName = (m: number): string => MONTH_NAMES[m] || '';
 
-/**
- * @param {SnapshotRow[]|null|undefined} snapshots
- * @param {string|null} [excludeYm]
- * @returns {{ baseline: number, byMonth: Record<string, MonthStats>, sampleMonths: number }}
- */
-const monthlyProfile = (snapshots, excludeYm = null) => {
+export const hijriSeasonMonths = (year: number): number[] => RAMADAN_SEASON[year] || [];
+export const isHijriSeasonMonth = (year: number, monthNum: number): boolean => hijriSeasonMonths(year).includes(monthNum);
+
+export const monthlyProfile = (
+    snapshots: SnapshotRow[] | null | undefined,
+    excludeYm: string | null = null,
+): { baseline: number, byMonth: Record<string, MonthStats>, sampleMonths: number } => {
     const rows = (snapshots || []).filter(s =>
         s && Number(s.expense) > 0 && s.yearMonth && s.yearMonth !== excludeYm);
     if (rows.length === 0) return { baseline: 0, byMonth: {}, sampleMonths: 0 };
 
     const baseline = rows.reduce((a, s) => a + Number(s.expense), 0) / rows.length;
-    /** @type {Record<string, MonthStats>} */
-    const byMonth = {};
+    const byMonth: Record<string, MonthStats> = {};
     for (const s of rows) {
         const m = Number(String(s.yearMonth).slice(5, 7));
         if (!m) continue;
         // avg and ratio are filled by the loop below, so every reader can count on them.
-        if (!byMonth[m]) byMonth[m] = /** @type {MonthStats} */ ({ sum: 0, samples: 0 });
+        if (!byMonth[m]) byMonth[m] = { sum: 0, samples: 0 } as MonthStats;
         byMonth[m].sum += Number(s.expense);
         byMonth[m].samples++;
     }
@@ -68,13 +68,12 @@ const monthlyProfile = (snapshots, excludeYm = null) => {
     return { baseline, byMonth, sampleMonths: rows.length };
 };
 
-/**
- * @param {SnapshotRow[]|null|undefined} snapshots
- * @param {number} year
- * @param {number} monthNum
- * @param {string|null} [excludeYm]
- */
-const seasonalContext = (snapshots, year, monthNum, excludeYm = null) => {
+export const seasonalContext = (
+    snapshots: SnapshotRow[] | null | undefined,
+    year: number,
+    monthNum: number,
+    excludeYm: string | null = null,
+) => {
     const { byMonth, sampleMonths } = monthlyProfile(snapshots, excludeYm);
     const hijri = isHijriSeasonMonth(year, monthNum);
 
@@ -105,12 +104,11 @@ const seasonalContext = (snapshots, year, monthNum, excludeYm = null) => {
     return { isSeasonal: false, ratio: null, multiplier: 1, source: 'none', label: '' };
 };
 
-/**
- * @param {SnapshotRow[]|null|undefined} snapshots
- * @param {{ year: number, month: number }} nowYm
- * @param {number} [horizon]
- */
-const lookAhead = (snapshots, nowYm, horizon = 2) => {
+export const lookAhead = (
+    snapshots: SnapshotRow[] | null | undefined,
+    nowYm: { year: number, month: number },
+    horizon = 2,
+) => {
     const { baseline, byMonth, sampleMonths } = monthlyProfile(
         snapshots, `${nowYm.year}-${String(nowYm.month).padStart(2, '0')}`);
     const coldStart = sampleMonths < MIN_MONTHS_FOR_LEARNING;
@@ -144,16 +142,4 @@ const lookAhead = (snapshots, nowYm, horizon = 2) => {
         };
     }
     return null;
-};
-
-module.exports = {
-    seasonalContext,
-    lookAhead,
-    monthlyProfile,
-    hijriSeasonMonths,
-    isHijriSeasonMonth,
-    monthName,
-    RAMADAN_SEASON,
-    SEASONAL_RATIO,
-    MIN_MONTHS_FOR_LEARNING,
 };

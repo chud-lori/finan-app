@@ -1,19 +1,16 @@
-// @ts-check
 // Best-effort: any failure returns partial or empty results rather than throwing.
-const logger = require('./logger');
-const Category = require('../models/category.model');
-const nativeMl = require('../services/ml');
+import type { Types } from 'mongoose';
+import logger from './logger';
+import Category from '../models/category.model';
+import * as nativeMl from '../services/ml';
 
-/**
- * @param {string[]} names
- * @param {string|import('mongoose').Types.ObjectId|null} [userId]
- * @returns {Promise<Record<string, { group: string, confidence: number }>>}
- */
-const classifyCategories = async (names, userId = null) => {
+export const classifyCategories = async (
+    names: string[],
+    userId: string | Types.ObjectId | null = null,
+): Promise<Record<string, { group: string, confidence: number }>> => {
     if (!names || names.length === 0) return {};
 
-    /** @type {Record<string, string>} */
-    let overrides = {}; // lowercase name → group
+    let overrides: Record<string, string> = {}; // lowercase name → group
     if (userId) {
         try {
             const overriddenCats = await Category.find({
@@ -22,17 +19,15 @@ const classifyCategories = async (names, userId = null) => {
                 group: { $nin: ['other'] },
             }).select('name group').lean();
             overrides = Object.fromEntries(overriddenCats.map(c => [c.name.toLowerCase(), c.group]));
-        } catch (/** @type {any} */ err) {
+        } catch (err: any) {
             // Degrading to no overrides is deliberate; being invisible about it was not.
             logger.warn(`Category override lookup failed for user ${userId}: ${err.message}`);
         }
     }
 
     // User overrides win before the classifier runs: exact → substring → shared token.
-    /** @type {Record<string, { group: string, confidence: number }>} */
-    const preClassified = {};
-    /** @type {string[]} */
-    const toClassify = [];
+    const preClassified: Record<string, { group: string, confidence: number }> = {};
+    const toClassify: string[] = [];
 
     for (const name of names) {
         const norm = name.toLowerCase().trim();
@@ -76,10 +71,8 @@ const classifyCategories = async (names, userId = null) => {
             results.map(r => [r.category, { group: r.group, confidence: r.confidence }])
         );
         return { ...preClassified, ...mlResults };
-    } catch (/** @type {any} */ err) {
+    } catch (err: any) {
         logger.warn(`Category classifier failed: ${err.message}`);
         return preClassified;
     }
 };
-
-module.exports = { classifyCategories };

@@ -387,7 +387,7 @@ Transaction `type` is only `income | expense` — there is no `transfer`. Invest
 
 **The double-count trap (50/30/20):** if savings-group outflow is excluded from expense, the surplus rises by exactly that amount. Adding both the raised surplus *and* the savings-group total to the savings bucket would count the invested rupiah twice. `buildRuleSplit` computes the surplus against **income − total outflow** (`income − nonSavingsExpense − savingsGroup`, i.e. the old `income − totalExpense`), so each rupiah lands in exactly one place: invested money in `savingsGroup`, idle cash in the surplus. Covered by a regression test in `lib/ruleSplit.test.js`.
 
-The category → savings lookup is centralised in `helpers/savingsCategories.js#getSavingsCategoryNames(userId)` (a lowercased `Set` of `group === 'savings'` category names).
+The category → savings lookup is centralised in `helpers/savingsCategories.ts#getSavingsCategoryNames(userId)` (a lowercased `Set` of `group === 'savings'` category names).
 
 #### Profile financial identity
 
@@ -694,7 +694,7 @@ when every insight is hidden, so a dismissal can never become invisible.
 **Suppression happens in two places, and they must agree.**
 
 1. *The signal.* `getExplainability` loads the user's active `category-change` subjects
-   (`helpers/insightDismissals.js#getDismissedSubjects`, an indexed equality match — the
+   (`helpers/insightDismissals.ts#getDismissedSubjects`, an indexed equality match — the
    same shape as `getSavingsCategoryNames`) and returns `baseline: null` / `delta: null`
    for those categories. That silences the change insight **and** the currency-delta badge
    in "Where It's Going" in one move, so the same event is never reported in two voices.
@@ -737,7 +737,7 @@ Collection: budgets
 
 **Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
-When reading, the backend first looks for a `Budget` document; falls back to `Preference.monthlyBudget` if none exists. Every reader does this through `helpers/resolveBudget.js#resolveMonthlyBudget`, never by querying `Budget` directly. Writing updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed.
+When reading, the backend first looks for a `Budget` document; falls back to `Preference.monthlyBudget` if none exists. Every reader does this through `helpers/resolveBudget.ts#resolveMonthlyBudget`, never by querying `Budget` directly. Writing updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed.
 
 ---
 
@@ -955,7 +955,7 @@ The rule-based fallback `getAnomalies` applies the same idea to its mean-ratio t
 
 ---
 
-### Category volatility & pace-corrected insights (`helpers/spendingVolatility.js` + `getExplainability`)
+### Category volatility & pace-corrected insights (`helpers/spendingVolatility.ts` + `getExplainability`)
 
 The rule-based insight feed ("What your data is saying") weights each category by whether the user can actually *act* on it, derived from data rather than a fixed taxonomy — the `essential`/`discretionary` group is too coarse (rent and food are both `essential` yet behave oppositely).
 
@@ -977,7 +977,7 @@ Thresholds are tunable defaults, **not** tuned on production data. Unit-tested i
 
 Residual, accepted: a rolling window is phase-sensitive for sparse categories — one posting 3–4 transactions a month can hold n or n±1 events depending on the day, i.e. up to ~±33%. That is bounded and small next to the unbounded `1/fraction` blow-up it replaces, and the categories where it bites hardest are the ones the lumpy gate already silences.
 
-`LUMPY_TX_PER_MONTH` (= 2) is exported from `helpers/spendingVolatility.js` and imported by `getAnomalies`, `getExplainability` and `services/ml/anomaly.ts` — **one definition of "lumpy" for the whole app**. Three copies of the same threshold is how a detector and its explanation drift apart.
+`LUMPY_TX_PER_MONTH` (= 2) is exported from `helpers/spendingVolatility.ts` and imported by `getAnomalies`, `getExplainability` and `services/ml/anomaly.ts` — **one definition of "lumpy" for the whole app**. Three copies of the same threshold is how a detector and its explanation drift apart.
 
 Each `topCategories` entry carries `volatility`, `cv`, `lumpy`, `windowKind`, `windowTotal` (the current window's spend — **this is what `delta` and the money-at-stake figure are measured on**, not the calendar-month `total` shown beside it), `baseline` (the prior window, `null` when there is none) and `baselineMonths`. The response root also carries `rolling: { days, currentTotal, priorTotal }` — whole-user spend in each window, which is what the frontend's materiality floor takes its share of. The frontend `buildInsights` branches on `volatility`: it suppresses the "high dependency" warning for fixed costs (stating them neutrally), treats a fixed-cost change as an informational "new baseline?" at a low threshold, and reserves the actionable "you can trim this" / "great progress" framing for flexible categories at higher thresholds. A lumpy category that is a meaningful share of the month on a *single* transaction gets a plain informational line ("all from one purchase — a one-off, not a new habit") instead of an alert. The fields are additive, so cached pre-upgrade payloads degrade to the prior behaviour. Covered by `test/explain.integration.test.js`.
 
@@ -1043,7 +1043,7 @@ Requires ≥ 4 days of data. Returns `{ available: false, reason, days_tracked }
 
 ### Recurring detection (`services/ml/recurring.ts`)
 
-Groups expenses by the shared merchant key (`helpers/merchantKey.js` — see Merchant analytics below), then reads the median gap between consecutive charges to pick a cadence bucket (daily → yearly).
+Groups expenses by the shared merchant key (`helpers/merchantKey.ts` — see Merchant analytics below), then reads the median gap between consecutive charges to pick a cadence bucket (daily → yearly).
 
 Periodicity alone is **not** enough to call a group a subscription — a fixed-price lunch bought roughly monthly is indistinguishable from a streaming bill on cadence and amount alone. A group is promoted to a subscription/bill only when **all three gates** pass:
 
@@ -1069,13 +1069,13 @@ The buckets are **not contiguous**: 17-25 days sits between `biweekly [12,16]` a
 
 Grouping is unchanged by this gate — this is a classification step, not a clustering one. No external AI, no embeddings, no fuzzy merchant matching: those would only add false-*merge* risk (joining two merchants that share a word) for no benefit.
 
-**API:** `detectRecurring(transactions, { asOf, utilityCategories })` → `{ recurring[], monthlyTotal, count, alerts[], frequent[], frequentMonthlyTotal }`. `utilityCategories` is an optional Set of exact lowercased category names that earn the looser amount gate. Also exports `merchantKey()` (re-exported from `helpers/merchantKey.js`) and `isBlockedCategory()`.
+**API:** `detectRecurring(transactions, { asOf, utilityCategories })` → `{ recurring[], monthlyTotal, count, alerts[], frequent[], frequentMonthlyTotal }`. `utilityCategories` is an optional Set of exact lowercased category names that earn the looser amount gate. Also exports `merchantKey()` (re-exported from `helpers/merchantKey.ts`) and `isBlockedCategory()`.
 
-### Merchant analytics (`services/ml/merchants.ts` + `helpers/merchantKey.js`)
+### Merchant analytics (`services/ml/merchants.ts` + `helpers/merchantKey.ts`)
 
 Answers "how much at this particular place", using the merchant dimension recurring detection already computed but never exposed.
 
-**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.ts` into `helpers/merchantKey.js` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop digits → drop punctuation → drop corpus filler → keep the first 3 tokens. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
+**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.ts` into `helpers/merchantKey.ts` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop digits → drop punctuation → drop corpus filler → keep the first 3 tokens. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
 
 **Document-frequency stopwords.** Before keying, tokens the user writes on more than 30% of the period's descriptions are stripped — those are verbs and filler (`beli`, `bayar`, `ke`, `di`, `top up`), not merchant names, and they were splitting one merchant across two rows. The list is *derived from the data*, never hardcoded: the user writes EN and ID interchangeably and a maintained list would rot. Two guards:
 
@@ -1084,7 +1084,7 @@ Answers "how much at this particular place", using the merchant dimension recurr
 
 **Computed on read, never stored.** No field on `Transaction`, no precomputed key, no worker. A stored key goes stale the moment a description is edited — and with corpus stopwords the same description keys differently as history grows, so a merchant key is a **derived view, never an identifier**: never store one, never join on one. The corpus is small enough that token counting is dwarfed by the Mongo round trip already being paid, and the result is cached per `(year, month, limit, tz)` in the same 5-minute `helpers/cache.js` the other analytics reads use.
 
-**Savings-group outflow is excluded** via `helpers/savingsCategories.js`, so a monthly transfer into an investment category never tops the merchant list. Shares are computed against the period's non-savings spend, so a merchant's share does not move when the list is capped.
+**Savings-group outflow is excluded** via `helpers/savingsCategories.ts`, so a monthly transfer into an investment category never tops the merchant list. Shares are computed against the period's non-savings spend, so a merchant's share does not move when the list is capped.
 
 **Single-transaction merchants are collapsed** into one `oneOff` roll-up (count + total + share + its transaction ids) rather than listed. A ranked list has no cadence gate to hide fragments and one-offs behind the way recurring detection does, so without the roll-up the tail would drown the repeat spend the list exists to show.
 
@@ -1096,7 +1096,7 @@ A rule-based, fully in-process monthly "wrapped" — no LLM, nothing leaves the 
 
 Narrative discipline: lines never bake in a formatted amount — they speak in percentages, counts, category names and month labels so they read correctly in any currency. Raw amounts ride only on `tiles`, which the frontend formats via `useFormatAmount()`. Each tile carries `{ key, label, value, format: 'currency'|'percent'|'number', tone, baseline?, count? }`.
 
-Materiality and the low base effect: tiles no longer carry a bare `delta` percentage. They carry the raw `baseline` (last month's figure, the prior net-worth reading, the mover's previous total) and the recap publishes a `materialityFloor` — `helpers/materiality.js`, 2% of the larger of this month's and last month's spend. The frontend (`lib/materiality.js#describeChange`) renders the change in currency, shows the before figure beside it, and only adds a percentage when the baseline is positive and itself clears the floor — a percentage off a negative baseline (a shrinking debt) would carry the opposite sign to the money beside it, so it is withheld and only the money is shown; a change under the floor gets no badge at all, so "unchanged" costs no ink. The same floor gates `topMover`, which now picks the biggest **money** move rather than the biggest ratio — a category going from a near-zero baseline to an ordinary purchase is not the month's headline. A mover carried by a single transaction reports `count: 1`, and both the narrative and the tile say so instead of quoting a ratio. A tile whose natural base is not the month's spend carries its own `floor` (the net-worth tile is judged against net worth, since a month of spend is a rounding error against it) and the frontend reads `tile.floor ?? materialityFloor`.
+Materiality and the low base effect: tiles no longer carry a bare `delta` percentage. They carry the raw `baseline` (last month's figure, the prior net-worth reading, the mover's previous total) and the recap publishes a `materialityFloor` — `helpers/materiality.ts`, 2% of the larger of this month's and last month's spend. The frontend (`lib/materiality.js#describeChange`) renders the change in currency, shows the before figure beside it, and only adds a percentage when the baseline is positive and itself clears the floor — a percentage off a negative baseline (a shrinking debt) would carry the opposite sign to the money beside it, so it is withheld and only the money is shown; a change under the floor gets no badge at all, so "unchanged" costs no ink. The same floor gates `topMover`, which now picks the biggest **money** move rather than the biggest ratio — a category going from a near-zero baseline to an ordinary purchase is not the month's headline. A mover carried by a single transaction reports `count: 1`, and both the narrative and the tile say so instead of quoting a ratio. A tile whose natural base is not the month's spend carries its own `floor` (the net-worth tile is judged against net worth, since a month of spend is a rounding error against it) and the frontend reads `tile.floor ?? materialityFloor`.
 
 Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`. On the frontend it renders only in the dashboard's month-turn slot (`components/MonthTurnRecap.js`), for days 1 to 7 of the month on the viewer's own calendar; `lib/monthTurn.test.js` pins the boundaries in zones ahead of and behind UTC.
 
@@ -1106,7 +1106,7 @@ A forward-looking "safe to spend before your next income". Pure math, fully in-p
 
 The `getRunway` controller supplies the balance, the income history (9 months), the upcoming recurring bills, and a discretionary run-rate computed as last-30-day expense minus the recurring monthly share (so bills are not double-counted). It caches per `tz` (invalidated by `cache.invalidateUser`).
 
-Recurring price rises: `detectRecurring` has always produced `price_up` alerts (a charge whose latest amount is well above the median of the prior ones) and nothing rendered them. `computeRunway` now passes them through as `priceChanges[] = { merchant, from, to }` — money only, no percentage, no advice — filtered by `materialPriceChanges` to rises that clear 2% of the user's recurring monthly total (`helpers/materiality.js`). `components/CashFlowCard.js` lists them under the bills. This is a multi-month, multi-observation signal, which is exactly why it should outrank single-month ratios.
+Recurring price rises: `detectRecurring` has always produced `price_up` alerts (a charge whose latest amount is well above the median of the prior ones) and nothing rendered them. `computeRunway` now passes them through as `priceChanges[] = { merchant, from, to }` — money only, no percentage, no advice — filtered by `materialPriceChanges` to rises that clear 2% of the user's recurring monthly total (`helpers/materiality.ts`). `components/CashFlowCard.js` lists them under the bills. This is a multi-month, multi-observation signal, which is exactly why it should outrank single-month ratios.
 
 Graceful degradation: when income cadence can't be read (variable / gig income — fewer than 3 events or an irregular schedule), it falls back to `mode:'rolling'` — a plain rolling runway with no payday horizon. Framed as a guide, not a guarantee (`note` is always returned). Covered by `test/ml.runway.test.js` (pure) and `test/runway.integration.test.js`.
 
@@ -1118,7 +1118,7 @@ Graceful degradation: when income cadence can't be read (variable / gig income �
 
 `computeRunway` runs this walk for both the runway (120 days) and the `projection` it returns (90 days), so the card's "Balance runs out" and the curve can never disagree. Honesty rules: a bill whose due date passed without a charge is reported in `projection.overdueBills` and that instance is not projected (its later cycles are); a bill more than one full cycle late is treated as ended; when income cadence is irregular no income is assumed at all (`incomeAssumed: false`), so the line is the balance if nothing comes in. The card lists every assumption: the pace, the income and dates, and each bill with its dates. Covered by `test/ml.projection.test.js`.
 
-### Seasonal Radar (`helpers/seasonalRadar.js`)
+### Seasonal Radar (`helpers/seasonalRadar.ts`)
 
 Learns a user's recurring seasonal spending spikes from their **own monthly `Snapshot` history**, with an in-process Hijri/Ramadan calendar as a cold-start prior for the Ramadan / Lebaran / THR season (the biggest recurring spike for Indonesian users). **No external API and no network** — Hijri dates are a bundled static table (`RAMADAN_SEASON`, the Gregorian month(s) each year's fasting-and-Lebaran spend lands in) and the personal signal is learned entirely from which calendar months the user historically overspends.
 
@@ -1710,7 +1710,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 - **An unregistered `redirect_uri` is never redirected to.** A bad `client_id` or `redirect_uri` renders an error page instead — redirecting an unverified URI is exactly how open-redirect phishing starts. Every *other* error does redirect, per spec.
 - **A replayed authorization code burns every token minted from it.** A second use means the first exchange may have been intercepted, so the whole grant is revoked rather than merely refused.
 - **Refresh tokens rotate.** The presented token is revoked before the replacement is issued, so a stolen copy is good for one use at most.
-- **The consent form carries an HMAC bound to the session, client and PKCE challenge.** In production the session cookie is `SameSite=none`, so a cross-site form could otherwise POST an approval using the victim's cookie. `helpers/oauth.js#consentToken` closes that.
+- **The consent form carries an HMAC bound to the session, client and PKCE challenge.** In production the session cookie is `SameSite=none`, so a cross-site form could otherwise POST an approval using the victim's cookie. `helpers/oauth.ts#consentToken` closes that.
 - **`express.urlencoded` is mounted on the `/oauth` router only.** The app is JSON-only on purpose (see Input sanitization), but the token endpoint is form-encoded by specification and the consent screen is a real HTML form. Scoping the parser to one router keeps the global guarantee intact.
 - **No JSON-RPC batching.** Arrays are rejected outright. The protocol version this server advertises removed batching, and accepting it let one request inside the 100kb body limit fan out into hundreds of full-ledger exports — measured at ~80MB of response and 171MB of heap from 100 batched calls, while counting as a single hit against the rate limiter.
 - **Access and refresh tokens share a `pairId`.** Revoking either takes the other with it (RFC 7009 §2.1), so a disconnect is immediate rather than leaving the access token alive for its remaining hour.
@@ -1777,7 +1777,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 | Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.js#topMover` |
 | The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak, `MLInsight` |
 
-`buildComparison` and `buildBadge` reuse `helpers/materiality.js` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
+`buildComparison` and `buildBadge` reuse `helpers/materiality.ts` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
 
 **Subject lines** front-load the figure, because a phone client truncates around 30-35 characters: `You kept IDR 3.015.100 in August`, `You overspent by IDR 3.000.000 in August`, `Nothing recorded in August`. `subjectMonthOf` drops the year when the report month falls in the current year and keeps it otherwise, so a backfilled month is never ambiguous. The rest of the preview line is the template's hidden preheader.
 
@@ -1928,7 +1928,7 @@ nothing is indistinguishable from a broken feature. See the
 its own. Amount-driven nudges (category overspend, spending over income, surplus
 sweep, seasonal set-aside) ship raw `figures` and let the frontend format them,
 and they only fire when the amount clears the materiality floor in
-`helpers/materiality.js` (2% of the larger of this month's spend and the 3-month
+`helpers/materiality.ts` (2% of the larger of this month's spend and the 3-month
 average). A category whose month rests on one transaction is reported as a
 one-off `info` nudge, not a `warning` to trim.
 
@@ -1959,7 +1959,7 @@ formats it in the user's currency (the server never embeds a currency figure).
 The same `allocate` endpoint backs the windfall planner with `source: 'windfall'`
 and `sourceKey` = the large income transaction's id (see the Windfall section).
 
-**Windfall planner (`GET /api/recommendations/windfall`).** `helpers/windfall.js`
+**Windfall planner (`GET /api/recommendations/windfall`).** `helpers/windfall.ts`
 `detectWindfall()` finds the largest income in the last 45 days and calls it a
 windfall when it is ≥ 1.8× the median of the user's income over the last 365 days
 (median is robust — a single windfall barely moves it). The endpoint returns the
@@ -1973,7 +1973,7 @@ itself once any `Allocation` exists for that transaction id. Emergency fund and
 debt payoff are not special-cased — they are just goals; there is no debt-account
 model, so a debt-payoff target is a user-created goal.
 
-**Zakat estimator (`GET /api/recommendations/zakat`).** `helpers/zakat.js`
+**Zakat estimator (`GET /api/recommendations/zakat`).** `helpers/zakat.ts`
 `estimateZakat()` returns 2.5% of a zakatable base = liquid assets
 (`cash + emergency_fund + investment + receivable` holding types) − short-term debts
 (`credit_card + bnpl + payable + loan`), with illiquid personal-use assets
@@ -1982,7 +1982,7 @@ transactions in categories grouped `social` (zakat / donation / sharing). Nisab 
 an optional `?nisab=` input — below it, `zakatDue` is 0 (`meetsNisab: false`). It is
 an **estimate, not a fatwa** (no haul tracking); the FE labels it as such and lets
 any user hide the tool. The zakatable-asset and deductible-liability type lists live
-in `helpers/zakat.js` and are keyed to the `NetWorth` holding `type` enum.
+in `helpers/zakat.ts` and are keyed to the `NetWorth` holding `type` enum.
 
 The **Seasonal Radar look-ahead** nudge follows the same suppression contract:
 Seasonal Radar's `lookAhead()` pre-warns before a personal seasonal spike
@@ -2022,7 +2022,7 @@ Mongoose's `max` is a Number and Date validator; on a String it is silently igno
 
 `maxlength` only runs on `save()` and on an update passing `runValidators`. Every update path here uses `findOneAndUpdate`, so a cap that must hold on an edit is checked in the handler as well, not only on the schema.
 
-`User.password` carries no cap: the stored value is a bcrypt hash, and the 8-char minimum on the plaintext is enforced where the plaintext exists (`helpers/validator.js` for register, `controllers/auth.js` for change-password and reset).
+`User.password` carries no cap: the stored value is a bcrypt hash, and the 8-char minimum on the plaintext is enforced where the plaintext exists (`helpers/validator.ts` for register, `controllers/auth.js` for change-password and reset).
 
 ### Rate limiting
 
@@ -2132,9 +2132,9 @@ Covered by `lib/insightFeed.test.js`.
 
 Writing a budget updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed — prevents one-off month overrides from silently becoming the global default.
 
-**Every reader goes through `helpers/resolveBudget.js#resolveMonthlyBudget(userId, yearMonth)`.** Both steps live in that one function, because three of the four read sites once implemented step 1 alone: `getTransactions` had the fallback while the health score's budget pillar, the budget-win banner and the ML payload did not. The visible symptom was the dashboard showing a budget bar for a month in which Insights printed "set a monthly budget to include this", and `computeFinancialHealth` renormalizing over three pillars so the score looked fine. A `yearMonth` of `null` skips step 1 and returns the preference alone.
+**Every reader goes through `helpers/resolveBudget.ts#resolveMonthlyBudget(userId, yearMonth)`.** Both steps live in that one function, because three of the four read sites once implemented step 1 alone: `getTransactions` had the fallback while the health score's budget pillar, the budget-win banner and the ML payload did not. The visible symptom was the dashboard showing a budget bar for a month in which Insights printed "set a monthly budget to include this", and `computeFinancialHealth` renormalizing over three pillars so the score looked fine. A `yearMonth` of `null` skips step 1 and returns the preference alone.
 
-**A budget caps spending, so no budget comparison counts savings-group outflow.** `getTransactions#monthlyExpense`, `computeHealth#budgetPaceRatio`, `getGamificationSummary#budgetWin` and `getRecommendation` all drop categories in `group: 'savings'` via `helpers/savingsCategories.js`. `monthlyExpense` is therefore non-savings spend, not total outflow. The aggregation groups on `{ type, category }` rather than `type` alone so the exclusion costs no extra query.
+**A budget caps spending, so no budget comparison counts savings-group outflow.** `getTransactions#monthlyExpense`, `computeHealth#budgetPaceRatio`, `getGamificationSummary#budgetWin` and `getRecommendation` all drop categories in `group: 'savings'` via `helpers/savingsCategories.ts`. `monthlyExpense` is therefore non-savings spend, not total outflow. The aggregation groups on `{ type, category }` rather than `type` alone so the exclusion costs no extra query.
 
 Covered by `test/budgetResolution.integration.test.js`.
 
@@ -2166,7 +2166,7 @@ The Analytics filter bar (category / group / type / amount range) recomputes the
 
 ### Top merchants card
 
-`components/TopMerchants.js` sits at the bottom of the Monthly and Yearly tabs and fetches its own period from `GET /api/transaction/merchants`. Unlike the calendar and the filter bar this one is **not** derived client-side: merchant identity is `helpers/merchantKey.js`, and a second implementation in the browser is exactly the divergence the shared helper exists to prevent.
+`components/TopMerchants.js` sits at the bottom of the Monthly and Yearly tabs and fetches its own period from `GET /api/transaction/merchants`. Unlike the calendar and the filter bar this one is **not** derived client-side: merchant identity is `helpers/merchantKey.ts`, and a second implementation in the browser is exactly the divergence the shared helper exists to prevent.
 
 - The card is **hidden while filters are active**. Its numbers come from the server's grouping of the whole period, so showing them under filter chips would repeat the mistake the `(filtered)` suffix and the suppressed savings rate were added to avoid.
 - Each row carries the `txIds` the server grouped, so tapping one opens the shared `TransactionDrilldownModal` off the period set the page already caches — no per-merchant request, and the client never re-derives a key the backend owns.
