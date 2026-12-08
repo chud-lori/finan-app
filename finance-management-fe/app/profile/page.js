@@ -521,28 +521,31 @@ const isBlankRow = (r) => !r.label.trim() && !parseNum(r.amount);
 function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, onAdd }) {
   const { currency } = useCurrency();
   return (
-    <div className="space-y-2">
+    <div className="space-y-3 sm:space-y-2">
       {rows.map((r, i) => (
-        // Three controls cannot share a phone line without one of them clipping, so each gets its own
-        // line under sm and `order` keeps the remove button next to the name it removes.
-        <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
-          <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
-            onChange={e => onEdit(r.key, 'label', e.target.value)}
-            maxLength={60}
-            className="order-1 sm:order-none flex-1 sm:w-auto min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+        // Three controls cannot share a phone line without one of them clipping, so each stacks under
+        // sm. The card groups them, because an even gap between every box reads as one long list.
+        <div key={r.key} className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-2.5 sm:flex sm:flex-nowrap sm:items-center sm:gap-2 sm:space-y-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+          {/* `sm:contents` drops this wrapper on desktop so the row stays one flex line */}
+          <div className="flex items-center gap-2 sm:contents">
+            <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
+              onChange={e => onEdit(r.key, 'label', e.target.value)}
+              maxLength={60}
+              className="flex-1 sm:w-auto min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+            <button type="button" onClick={() => onRemove(r.key)} aria-label="Remove row"
+              className="shrink-0 h-9 w-9 flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 text-lg leading-none transition-colors hover:text-red-500 hover:border-red-200 focus:outline-none focus:ring-2 focus:ring-teal-500 sm:order-last sm:h-auto sm:w-auto sm:border-0 sm:bg-transparent sm:text-gray-400">×</button>
+          </div>
           {/* pr-7 keeps the option text clear of the native dropdown chevron */}
           <select value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
-            className="order-3 sm:order-none w-full sm:w-32 sm:flex-none min-w-0 pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
+            className="w-full sm:w-32 sm:flex-none min-w-0 pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
             {types.map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
           </select>
-          <div className="order-4 sm:order-none relative w-full sm:w-36 sm:flex-none min-w-0">
+          <div className="relative w-full sm:w-36 sm:flex-none min-w-0">
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none max-w-[2.5rem] truncate">{currency}</span>
             <input type="text" inputMode="numeric" placeholder="0" value={r.amount}
               onChange={e => onEdit(r.key, 'amount', fmtInput(e.target.value))}
               className="w-full pl-11 pr-2 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
-          <button type="button" onClick={() => onRemove(r.key)} aria-label="Remove row"
-            className="order-2 sm:order-none text-gray-300 hover:text-red-400 transition-colors text-lg leading-none shrink-0">×</button>
         </div>
       ))}
       <button type="button" onClick={onAdd}
