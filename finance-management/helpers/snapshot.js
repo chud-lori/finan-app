@@ -1,8 +1,14 @@
+// @ts-check
 const moment     = require('moment-timezone');
 const Transaction = require('../models/transaction.model');
 const Snapshot    = require('../models/snapshot.model');
 const logger      = require('./logger');
 
+/**
+ * @param {string|import('mongoose').Types.ObjectId} userId
+ * @param {string} yearMonth
+ * @param {string} [tz]
+ */
 async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
     try {
         const start = moment.tz(yearMonth, 'YYYY-MM', tz).startOf('month').toDate();
@@ -15,6 +21,7 @@ async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
 
         let income = 0;
         let expense = 0;
+        /** @type {Record<string, { total: number, count: number }>} */
         const catMap = {};
 
         txns.forEach(t => {
@@ -37,13 +44,18 @@ async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
             { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
             { upsert: true, new: true }
         );
-    } catch (err) {
+    } catch (/** @type {any} */ err) {
         // Never crash the caller — snapshots are advisory, not canonical
         logger.error(`Snapshot refresh failed for user=${userId} month=${yearMonth}: ${err.message}`);
     }
 }
 
 // Additions only (countDelta >= 1); deletes and bulk ops must use refreshSnapshot.
+/**
+ * @param {string|import('mongoose').Types.ObjectId} userId
+ * @param {string} yearMonth
+ * @param {{ incomeDelta?: number, expenseDelta?: number, category?: string|null, tz?: string }} delta
+ */
 async function applySnapshotDelta(userId, yearMonth, { incomeDelta = 0, expenseDelta = 0, category = null, tz = 'UTC' }) {
     try {
         await Snapshot.findOneAndUpdate(
@@ -73,7 +85,7 @@ async function applySnapshotDelta(userId, yearMonth, { incomeDelta = 0, expenseD
                 }
             }
         }
-    } catch (err) {
+    } catch (/** @type {any} */ err) {
         logger.error(`Snapshot delta failed user=${userId} month=${yearMonth}: ${err.message}`);
         refreshSnapshot(userId, yearMonth, tz);
     }

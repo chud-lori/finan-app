@@ -1,7 +1,37 @@
+// @ts-check
 import { capitalizeFirst as cap } from './format';
+
+/**
+ * The analytics payloads this module reads, narrowed to the fields it touches.
+ * @typedef {(amount: number) => string} FormatAmount
+ * @typedef {{ category: string, total: number, count: number, pct: number, prevTotal: number,
+ *   windowKind: string, windowTotal: number, baseline: number|null, baselineMonths: number|null,
+ *   delta: number|null, lumpy: boolean, volatility: string }} ExplainCategory
+ * @typedef {{ totalOutcome?: number, summary?: string, topCategories?: ExplainCategory[],
+ *   rolling?: { days?: number, currentTotal?: number, priorTotal?: number } }} Explain
+ * @typedef {{ id?: string, category?: string|null, amount?: number|null, description?: string }} Alert
+ * @typedef {{ status: string, balance: number, dailyBurnRate: number, daysToZero: number|null }} TimeToZero
+ * `over_budget`, `variance` and `pct_of_budget` are set only for a user who has a budget.
+ * @typedef {{ available?: boolean, forecast?: number, budget?: number|null, trend?: string,
+ *   over_budget?: boolean, variance?: number, pct_of_budget?: number }} Forecast
+ * @typedef {{ unavailable?: boolean, anomalies?: Alert[], forecast?: Forecast }} MlInsight
+ * @typedef {{ count?: number, anomalies?: Alert[] }} AnomalyReport
+ * One recurring alert; `expected` rides on a `missing`, `from`/`to`/`pct` on a `price_up`.
+ * @typedef {{ type: string, merchant: string, category?: string, expected?: number,
+ *   from?: number, to?: number, pct?: number }} RecurringAlert
+ * @typedef {{ count: number, monthlyTotal: number, alerts: RecurringAlert[] }} Recurring
+ * @typedef {{ value: number|null, kind: string, periods: number|null, txCount: number|null }} InsightBaseline
+ * One feed row. Every branch below fills all of it; `key` is stamped on by `add`.
+ * @typedef {{ kind: string, subject: string, level: string, icon: string, text: string,
+ *   amountAtStake: number, baseline: InsightBaseline, anchor: string, cta: string,
+ *   key?: string }} Insight
+ * @typedef {{ amount: number, rising: boolean, pct: number, badge: string, against: string,
+ *   range: string, pctSuffix: string, baseline: InsightBaseline }} ChangeDetail
+ */
 
 export const MATERIALITY_FLOOR = {
   shareOfSpend: 0.02,
+  /** @param {Explain|null|undefined} explain @returns {number} */
   denominator(explain) {
     return Math.max(
       explain?.rolling?.currentTotal ?? 0,
@@ -9,6 +39,7 @@ export const MATERIALITY_FLOOR = {
       explain?.totalOutcome ?? 0,
     );
   },
+  /** @param {Explain|null|undefined} explain @returns {number} */
   of(explain) {
     return this.denominator(explain) * this.shareOfSpend;
   },
@@ -17,29 +48,40 @@ export const MATERIALITY_FLOOR = {
 export const FEED_SIZE = 5;
 export const ONE_OFF_MIN_PCT_OF_MONTH = 10;
 
+/** @type {Record<string, number>} */
 const SEVERITY_ORDER = { danger: 0, warn: 1, good: 2, info: 3 };
 const STABLE_BASELINE_CLASSES = new Set(['fixed', 'semi']);
 const ALERT_EXPLAINS_SHARE = 0.5;
 
+/** @param {{ kind?: string|null, subject?: string|null }|null|undefined} insight */
 export const insightKey = (insight) =>
   `${insight?.kind ?? 'unknown'}:${String(insight?.subject ?? '').toLowerCase()}`;
 
+/** @param {AnomalyReport|null|undefined} anomaly @param {MlInsight|null|undefined} ml @returns {Alert[]} */
 export const listedAlerts = (anomaly, ml) =>
   (ml && !ml.unavailable ? ml.anomalies : anomaly?.anomalies) ?? [];
 
+/** @param {string|null|undefined} category @param {Alert[]|null|undefined} alerts @returns {Alert|null} */
 export const biggestAlertIn = (category, alerts) =>
   (alerts ?? [])
     .filter(a => (a.category ?? '').toLowerCase() === (category ?? '').toLowerCase())
-    .reduce((biggest, a) => (biggest && (biggest.amount ?? 0) >= (a.amount ?? 0) ? biggest : a), null);
+    .reduce((biggest, a) => (biggest && (biggest.amount ?? 0) >= (a.amount ?? 0) ? biggest : a), /** @type {Alert|null} */ (null));
 
+/** @param {ExplainCategory|null|undefined} category @returns {number} */
 const windowTotalOf = (category) => category?.windowTotal ?? category?.total ?? 0;
 
+/** @param {ExplainCategory|null|undefined} category @returns {number} */
 export const moneyAtStake = (category) => {
   const baseline = category?.baseline;
   if (baseline == null || baseline <= 0) return 0;
   return Math.abs(Math.round(windowTotalOf(category) - baseline));
 };
 
+/**
+ * @param {ExplainCategory|null|undefined} category
+ * @param {FormatAmount} formatAmount
+ * @returns {ChangeDetail|null}
+ */
 export function formatChange(category, formatAmount) {
   const baseline = category?.baseline;
   if (category?.delta == null || baseline == null || baseline <= 0) return null;
@@ -65,9 +107,11 @@ export function formatChange(category, formatAmount) {
   };
 }
 
+/** @param {number} amount @param {number} floor */
 const materialityBand = (amount, floor) =>
   floor > 0 && amount > 0 ? Math.floor(Math.log10(amount / floor)) : 0;
 
+/** @param {Insight[]|null|undefined} insights @param {number} floor @param {number} [limit] @returns {Insight[]} */
 export const selectTopInsights = (insights, floor, limit = FEED_SIZE) =>
   (insights ?? [])
     .filter(i => Number.isFinite(i.amountAtStake) && i.amountAtStake >= floor)
@@ -77,12 +121,15 @@ export const selectTopInsights = (insights, floor, limit = FEED_SIZE) =>
       b.amountAtStake - a.amountAtStake)
     .slice(0, limit);
 
+/** @param {TimeToZero|null|undefined} ttz @returns {number} */
 const monthlyBurn = (ttz) =>
   Math.max(Math.abs(ttz?.balance ?? 0), (ttz?.dailyBurnRate ?? 0) * 30);
 
+/** @param {ExplainCategory} category @param {ChangeDetail} change */
 const changeLine = (category, change) =>
   `${cap(category.category)} ${change.badge} ${change.against}: ${change.range}${change.pctSuffix}`;
 
+/** @param {ExplainCategory} category @param {string} kind @returns {InsightBaseline} */
 const categoryBaseline = (category, kind) => ({
   value: category.prevTotal ?? null,
   kind,
@@ -90,23 +137,34 @@ const categoryBaseline = (category, kind) => ({
   txCount: category.count ?? null,
 });
 
+/**
+ * @param {Explain|null|undefined} explain
+ * @param {TimeToZero|null|undefined} ttz
+ * @param {AnomalyReport|null|undefined} anomaly
+ * @param {MlInsight|null|undefined} ml
+ * @param {Recurring|null|undefined} recurring
+ * @param {FormatAmount} formatAmount
+ * @returns {Insight[]}
+ */
 export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount) {
+  /** @type {Insight[]} */
   const insights = [];
   const daysElapsed = new Date().getDate();
   const alerts = listedAlerts(anomaly, ml);
+  /** @param {Insight} insight */
   const add = (insight) => insights.push({ ...insight, key: insightKey(insight) });
 
   const miss = recurring?.alerts?.find(a => a.type === 'missing');
   if (miss) {
     add({
       kind: 'recurring-missing', subject: miss.merchant, level: 'warn', icon: '⏰',
-      amountAtStake: miss.expected ?? recurring.monthlyTotal ?? 0,
+      amountAtStake: miss.expected ?? recurring?.monthlyTotal ?? 0,
       baseline: { value: miss.expected ?? null, kind: 'recurring-charge', periods: 1, txCount: null },
-      text: `${cap(miss.merchant)} usually charges about ${formatAmount(miss.expected)} around now but nothing has posted — check it didn't fail`,
+      text: `${cap(miss.merchant)} usually charges about ${formatAmount(/** @type {number} */ (miss.expected))} around now but nothing has posted — check it didn't fail`,
       anchor: 'recurring', cta: 'See recurring',
     });
   }
-  if (recurring?.count > 0) {
+  if (recurring && recurring.count > 0) {
     add({
       kind: 'recurring-total', subject: 'subscriptions', level: 'info', icon: '🔁',
       amountAtStake: recurring.monthlyTotal ?? 0,
@@ -129,13 +187,14 @@ export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount
       add({ ...runway, level: 'danger', icon: '🔥', text: `Your balance is already at zero — stop all discretionary spending immediately` });
     } else if (ttz.status === 'warning') {
       add({ ...runway, level: 'warn', icon: '⚡', text: `Balance runway is ${ttz.daysToZero} days at ${formatAmount(ttz.dailyBurnRate)} a day — consider cutting back` });
-    } else if (ttz.status === 'safe' && ttz.daysToZero > 90) {
+    } else if (ttz.status === 'safe' && /** @type {number} */ (ttz.daysToZero) > 90) {
       add({ ...runway, level: 'good', icon: '✅', cta: 'See details', text: `Your balance can last ${ttz.daysToZero} days at current pace — you're in solid shape` });
     }
   }
 
   if (ml?.forecast?.available) {
-    const f = ml.forecast;
+    // `available` is the payload's own promise that the forecast numbers are there.
+    const f = /** @type {Required<Forecast>} */ (ml.forecast);
     const forecast = {
       kind: 'forecast', subject: 'month',
       baseline: { value: f.budget ?? null, kind: 'budget', periods: 1, txCount: null },
@@ -185,18 +244,19 @@ export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount
     }
 
     const alreadyInSpendingAlerts = change && alert && (alert.amount ?? 0) >= ALERT_EXPLAINS_SHARE * change.amount;
+    // `change` exists only where `delta` is a number, which the nullable field cannot prove.
     if (change && !alreadyInSpendingAlerts) {
       const move = {
         kind: 'category-change', subject: c.category, amountAtStake: change.amount,
         baseline: change.baseline, anchor: 'where-its-going', cta: 'See breakdown',
       };
       if (fixed) {
-        if (Math.abs(c.delta) >= 10) add({ ...move, level: 'info', icon: '🏠', text: `${changeLine(c, change)} — new baseline?` });
-      } else if (c.delta >= 40) {
+        if (Math.abs(/** @type {number} */ (c.delta)) >= 10) add({ ...move, level: 'info', icon: '🏠', text: `${changeLine(c, change)} — new baseline?` });
+      } else if (/** @type {number} */ (c.delta) >= 40) {
         add({ ...move, level: 'danger', icon: '📈', text: `${changeLine(c, change)} — a place you can trim` });
-      } else if (c.delta >= 25) {
+      } else if (/** @type {number} */ (c.delta) >= 25) {
         add({ ...move, level: 'warn', icon: '📈', text: `${changeLine(c, change)} — worth watching` });
-      } else if (c.delta <= -25) {
+      } else if (/** @type {number} */ (c.delta) <= -25) {
         add({ ...move, level: 'good', icon: '📉', text: `${changeLine(c, change)} — great progress` });
       }
     }
@@ -219,7 +279,7 @@ export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount
         anchor: 'where-its-going', cta: 'See breakdown',
       });
     }
-    if (!fixed && c.pct >= 20 && c.pct < 35 && (!change || Math.abs(c.delta) < 25)) {
+    if (!fixed && c.pct >= 20 && c.pct < 35 && (!change || Math.abs(/** @type {number} */ (c.delta)) < 25)) {
       add({
         kind: 'category-top-expense', subject: c.category, level: 'info', icon: '📊',
         amountAtStake: c.total, baseline: categoryBaseline(c, 'month-total'),

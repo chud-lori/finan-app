@@ -39,6 +39,8 @@ jobs:
         with:
           bun-version: '1.3'
       - run: bun install --frozen-lockfile
+      # The opt-in type check only covers files listed in tsconfig.typecheck.json.
+      - run: bun run typecheck
       - run: bun run test
       - name: npm audit (high)
         run: |
@@ -70,6 +72,7 @@ jobs:
           cache-dependency-path: finance-management-fe/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
       - run: npm run test
       # Gates on what ships. braces reaches us only through eslint-config-next and
       # its advisory covers every published version, so no bump can clear it.

@@ -1,11 +1,18 @@
+// @ts-check
 // Best-effort: any failure returns partial or empty results rather than throwing.
 const logger = require('./logger');
 const Category = require('../models/category.model');
 const nativeMl = require('../services/ml');
 
+/**
+ * @param {string[]} names
+ * @param {string|import('mongoose').Types.ObjectId|null} [userId]
+ * @returns {Promise<Record<string, { group: string, confidence: number }>>}
+ */
 const classifyCategories = async (names, userId = null) => {
     if (!names || names.length === 0) return {};
 
+    /** @type {Record<string, string>} */
     let overrides = {}; // lowercase name → group
     if (userId) {
         try {
@@ -20,7 +27,9 @@ const classifyCategories = async (names, userId = null) => {
     }
 
     // User overrides win before the classifier runs: exact → substring → shared token.
+    /** @type {Record<string, { group: string, confidence: number }>} */
     const preClassified = {};
+    /** @type {string[]} */
     const toClassify = [];
 
     for (const name of names) {
@@ -65,7 +74,7 @@ const classifyCategories = async (names, userId = null) => {
             results.map(r => [r.category, { group: r.group, confidence: r.confidence }])
         );
         return { ...preClassified, ...mlResults };
-    } catch (err) {
+    } catch (/** @type {any} */ err) {
         logger.warn(`Category classifier failed: ${err.message}`);
         return preClassified;
     }

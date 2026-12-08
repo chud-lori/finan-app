@@ -1,8 +1,10 @@
+// @ts-check
 // Client-side only — the backend keeps no export audit row, so another device just re-nudges.
 
 const STALE_DAYS = 60;
 const DAY_MS = 86_400_000;
 
+/** @param {string} [username] @returns {string} */
 const key = (username) => `last_export_at_${username || 'u'}`;
 
 const currentUsername = () => {
@@ -20,12 +22,15 @@ export const getLastExportAt = () => {
   }
 };
 
+/** @param {number} [now] @returns {number} */
 export const markExportedNow = (now = Date.now()) => {
   try { localStorage.setItem(key(currentUsername()), String(now)); } catch {}
   return now;
 };
 
 // `stale` = never exported, or over 60 days.
+/** @param {number|null|undefined} ts @param {number} [now]
+ *  @returns {{ text: string, days: number|null, stale: boolean }} */
 export const describeLastBackup = (ts, now = Date.now()) => {
   if (!Number.isFinite(ts) || ts == null || ts <= 0) {
     return { text: "You've never exported a backup", days: null, stale: true };

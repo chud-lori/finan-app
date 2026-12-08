@@ -1,6 +1,13 @@
+// @ts-check
 // Where a date picker panel sits. The panel is portalled to the body, because a card with
 // overflow-hidden clips an absolutely positioned child at its own edge, so the viewport is
 // the only thing left that can cut it off.
+
+/**
+ * @typedef {{ top: number, left: number, bottom: number }} AnchorRect
+ * @typedef {{ width: number, height: number }} ViewportSize
+ * @typedef {{ left: number, top?: number, bottom?: number }} PanelPosition
+ */
 
 export const PANEL_WIDTH = 300;
 export const PANEL_GAP = 6;
@@ -8,6 +15,7 @@ export const VIEWPORT_MARGIN = 8;
 
 // panelHeight only picks the side. An upward panel is anchored by its bottom, so a wrong
 // guess can never place it off screen.
+/** @param {AnchorRect} rect @param {ViewportSize} viewport @param {number} panelHeight @returns {PanelPosition} */
 export function pickerPlacement(rect, viewport, panelHeight) {
   const roomBelow = viewport.height - rect.bottom;
   const openUp = roomBelow < panelHeight && rect.top > roomBelow;
