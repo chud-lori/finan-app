@@ -842,6 +842,15 @@ const stripPreamble = (text) => {
     return headerAt > 0 ? lines.slice(headerAt).join('\n') : text;
 };
 
+// A failed row costs one message, so an all-invalid file would otherwise return one per row.
+const MAX_REPORTED_ERRORS = 100;
+
+// `failed` still counts every bad row; only the message list is bounded.
+const pushError = (results, message) => {
+    if (results.errors.length < MAX_REPORTED_ERRORS) results.errors.push(message);
+    else results.errorsOmitted = (results.errorsOmitted || 0) + 1;
+};
+
 const parseCsvBuffer = (buffer) => {
     return new Promise((resolve, reject) => {
         const rows = [];
@@ -902,7 +911,7 @@ const importCsv = async (req, res, next) => {
 
         for (const file of files) {
             const rows = await parseCsvBuffer(file.buffer);
-            const results = { filename: file.originalname, total: rows.length, success: 0, failed: 0, errors: [] };
+            const results = { filename: file.originalname, total: rows.length, success: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
@@ -922,14 +931,14 @@ const importCsv = async (req, res, next) => {
 
                     if (!description) {
                         results.failed++;
-                        results.errors.push(`Row ${rowNum}: description is empty`);
+                        pushError(results, `Row ${rowNum}: description is empty`);
                         continue;
                     }
 
                     const amount = parseAmount(amountRaw);
                     if (isNaN(amount) || amount <= 0) {
                         results.failed++;
-                        results.errors.push(`Row ${rowNum}: invalid amount "${amountRaw}"`);
+                        pushError(results, `Row ${rowNum}: invalid amount "${amountRaw}"`);
                         continue;
                     }
 
@@ -965,7 +974,7 @@ const importCsv = async (req, res, next) => {
                     }
                     if (!transactionTime) {
                         results.failed++;
-                        results.errors.push(`Row ${rowNum}: invalid time "${timeRaw}"`);
+                        pushError(results, `Row ${rowNum}: invalid time "${timeRaw}"`);
                         continue;
                     }
 
@@ -990,7 +999,7 @@ const importCsv = async (req, res, next) => {
                     if (!affectedMonths.has(ym)) affectedMonths.set(ym, timezone);
                 } catch (rowErr) {
                     results.failed++;
-                    results.errors.push(`Row ${rowNum}: ${rowErr.message}`);
+                    pushError(results, `Row ${rowNum}: ${rowErr.message}`);
                 }
             }
 

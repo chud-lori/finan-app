@@ -17,6 +17,10 @@ const { sendPasswordResetEmail, sendVerificationEmail } = require('../helpers/ma
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
 const limiter = require('../middleware/rateLimit');
+
+// Compared against when no user matches, so an unknown identifier costs the same bcrypt time as a
+// wrong password. The value never authenticates anything: it is a hash of random bytes.
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(require('crypto').randomBytes(32).toString('hex'), 10);
 const {
     RegisterRequestDTO,
     LoginRequestDTO,
@@ -178,7 +182,12 @@ const loginUser = async (req, res, next) => {
       return res.status(401).json(BaseResponseDTO.error('Invalid credentials'));
     };
 
-    if (!user) return invalid();
+    if (!user) {
+        // Spend the same bcrypt time as a real comparison: returning early made an unknown
+        // identifier answer an order of magnitude faster than a wrong password.
+        await bcrypt.compare(loginDTO.password, DUMMY_PASSWORD_HASH);
+        return invalid();
+    }
 
     // Deliberate enumeration exception: without it the user has no signal to use the Google button.
     if (!user.password) {
@@ -590,6 +599,9 @@ const resendVerification = async (req, res) => {
   try {
     const rawEmail = (req.body.email || '').trim().toLowerCase();
     if (!rawEmail) return res.status(400).json(BaseResponseDTO.error('Email is required'));
+
+    // Per-email throttle, checked before the existence lookup so it can't leak account presence.
+    if (!limiter.check(`resend-verify:${rawEmail}`, 1, 10 * 60 * 1000)) return OK();
 
     const user = await User.findOne({ email: rawEmail });
     if (!user || user.emailVerified !== false) return OK();
