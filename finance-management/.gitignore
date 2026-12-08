@@ -1,6 +1,8 @@
 # Logs
 logs/*.json
 *.log
+# winston-daily-rotate-file appends an index and gzips, so the rotations miss *.log
+*.log.*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
