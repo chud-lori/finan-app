@@ -12,14 +12,14 @@
     "types": ["node"]
   },
   "files": [
-    "dtos/base.dto.js",
-    "dtos/allocation.dto.js",
-    "dtos/auth.dto.js",
-    "dtos/goal.dto.js",
-    "dtos/insightDismissal.dto.js",
-    "dtos/netWorth.dto.js",
-    "dtos/project.dto.js",
-    "dtos/transaction.dto.js",
+    "dtos/base.dto.ts",
+    "dtos/allocation.dto.ts",
+    "dtos/auth.dto.ts",
+    "dtos/goal.dto.ts",
+    "dtos/insightDismissal.dto.ts",
+    "dtos/netWorth.dto.ts",
+    "dtos/project.dto.ts",
+    "dtos/transaction.dto.ts",
 
     "helpers/validTz.js",
     "helpers/merchantKey.js",
