@@ -1,3 +1,4 @@
+// @ts-check
 // Recurring-charge / subscription detection. Pure in-process math — no model,
 // no external service, nothing leaves the database.
 //
@@ -42,6 +43,7 @@ const MONTHLY_DAYS = 26;        // canonical cadence length at/above which a cha
 // Cadence buckets: [minDays, maxDays, label, canonicalDays]. Canonical days use
 // the true average-month length (30.44) as the unit so a plain monthly charge
 // normalizes to exactly its own amount.
+/** @type {Array<[number, number, string|null, number]>} */
 const CADENCES = [
   [1, 2, 'daily', 1],
   [3, 5, 'every few days', 4],
@@ -70,9 +72,11 @@ const BLOCKED_CATEGORY_TERMS = [
   'sharing', 'share', 'treat', 'treats',
 ];
 
+/** @param {string} s @returns {string} */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const BLOCKED_CATEGORY_RE = new RegExp(`\\b(${BLOCKED_CATEGORY_TERMS.map(escapeRe).join('|')})\\b`);
 
+/** @param {unknown} category @returns {string} */
 const normalizeCategory = (category) => String(category || '')
   .toLowerCase()
   .replace(/[^a-z\s]/g, ' ')
@@ -81,23 +85,28 @@ const normalizeCategory = (category) => String(category || '')
 
 // Blocklist, not allowlist — an unknown or user-invented category is allowed
 // through so a mis-tagged bill is still detected.
+/** @param {unknown} category @returns {boolean} */
 const isBlockedCategory = (category) => {
   const norm = normalizeCategory(category);
   if (!norm) return false;
   return BLOCKED_CATEGORY_RE.test(norm);
 };
 
+/** @param {number[]} xs @returns {number} */
 const median = (xs) => {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
+/** @param {number[]} xs @returns {number} */
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+/** @param {number[]} xs @param {number} m @returns {number} */
 const mad = (xs, m) => median(xs.map((x) => Math.abs(x - m)));
 // Coefficient of variation, stddev/mean. Deliberately not the MAD-based robust
 // variant here: a single price hike inside an otherwise fixed series should
 // register as drift, and MAD would hide it.
+/** @param {number[]} xs @returns {number} */
 const cv = (xs) => {
   const mu = mean(xs);
   if (!(mu > 0)) return 1;
@@ -105,7 +114,8 @@ const cv = (xs) => {
   return Math.sqrt(variance) / mu;
 };
 
-const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
+/** @param {string} a @param {string} b @returns {number} */
+const daysBetween = (a, b) => Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86400000);
 
 // The buckets are not contiguous: 17-25 days falls between biweekly and monthly,
 // and there are five more such gaps. A measured rhythm there is still a real
@@ -113,6 +123,7 @@ const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000)
 // label, rather than being dropped from the card with no explanation.
 const CADENCE_MIN_DAYS = 1;
 const CADENCE_MAX_DAYS = 380;
+/** @param {number} gapDays @returns {[number, number, string|null, number]|null} */
 const cadenceFor = (gapDays) => {
   const named = CADENCES.find(([lo, hi]) => gapDays >= lo && gapDays <= hi);
   if (named) return named;
@@ -120,6 +131,7 @@ const cadenceFor = (gapDays) => {
   return [gapDays, gapDays, null, gapDays];
 };
 
+/** @param {string} isoDate @param {number} n @returns {string} */
 const addDays = (isoDate, n) => {
   const d = new Date(isoDate + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -129,7 +141,9 @@ const addDays = (isoDate, n) => {
 // What a bill used to cost, which is the figure that decides a cancellation.
 // Consecutive charges within the tolerance collapse into one level, so a steady
 // bill yields a single level and only a real step adds another.
+/** @param {import('./types').MlTransaction[]} sorted @returns {Array<Record<string, any>>} */
 const priceLevels = (sorted) => {
+  /** @type {Array<Record<string, any>>} */
   const levels = [];
   for (const tx of sorted) {
     const amount = Number(tx.amount);
@@ -148,6 +162,7 @@ const priceLevels = (sorted) => {
 
 // The category the group mostly sits in — one stray re-tag shouldn't decide
 // whether a twelve-month bill counts as a subscription.
+/** @param {import('./types').MlTransaction[]} txs @returns {string} */
 const dominantCategory = (txs) => {
   const counts = new Map();
   for (const t of txs) {
@@ -163,10 +178,12 @@ const dominantCategory = (txs) => {
 };
 
 /**
- * @param {Array<{id, amount, category, date:'YYYY-MM-DD', description, type}>} transactions
- * @param {{ asOf?: 'YYYY-MM-DD' }} [opts]  asOf = "today" for due/overdue math.
- * @returns {{ recurring: Array, monthlyTotal: number, count: number, alerts: Array,
- *             frequent: Array, frequentMonthlyTotal: number }}
+ * @param {import('./types').MlTransaction[]} transactions
+ * @param {{ asOf?: string, utilityCategories?: Set<string>|string[]|null }} [opts]
+ *   asOf is "today" for due/overdue math.
+ * @returns {{ recurring: Array<import('./types').RecurringEntry & Record<string, any>>, monthlyTotal: number, count: number,
+ *   alerts: Array<Record<string, any>>, frequent: Array<Record<string, any>>,
+ *   frequentMonthlyTotal: number }}
  */
 const detectRecurring = (transactions, opts = {}) => {
   const empty = {
@@ -182,26 +199,33 @@ const detectRecurring = (transactions, opts = {}) => {
   const utilitySet = opts.utilityCategories instanceof Set
     ? opts.utilityCategories
     : new Set(opts.utilityCategories || []);
+  /** @param {unknown} category */
   const isUtilityCategory = (category) => utilitySet.has(String(category || '').toLowerCase().trim());
 
   // Bucket expenses by (merchant key). Category rides along for display.
+  /** @type {Map<string, import('./types').MlTransaction[]>} */
   const groups = new Map();
   for (const tx of transactions) {
     if ((tx.type || 'expense') !== 'expense') continue;
     const key = merchantKey(tx.description);
     if (!key) continue;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(tx);
+    const bucket = groups.get(key) || [];
+    bucket.push(tx);
+    groups.set(key, bucket);
   }
 
+  /** @type {Array<import('./types').RecurringEntry & Record<string, any>>} */
   const recurring = [];
+  /** @type {Array<Record<string, any>>} */
   const frequent = [];
+  /** @type {Array<Record<string, any>>} */
   const alerts = [];
 
   for (const [key, txs] of groups) {
     if (txs.length < MIN_OCCURRENCES) continue;
 
     const sorted = [...txs].sort((a, b) => (a.date < b.date ? -1 : 1));
+    /** @type {number[]} */
     const gaps = [];
     for (let i = 1; i < sorted.length; i++) gaps.push(daysBetween(sorted[i - 1].date, sorted[i].date));
     if (gaps.length < MIN_OCCURRENCES - 1) continue;

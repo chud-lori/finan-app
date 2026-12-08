@@ -1,9 +1,14 @@
+// @ts-check
 const MIN_DAYS = 4;
 const TREND_MIN_DAYS = 6;
 
 // A month is a recurring bill paid once plus everyday spending repeated daily.
 // Projecting the two together is what made rent paid on the 2nd read as a rate
 // and bill the user for it every remaining day of the month.
+/**
+ * @param {{ daily_totals?: import('./types').DailyTotal[], current_day: number,
+ *   days_in_month: number, budget?: number|null, fixed_paid?: number, due_later?: number }} input
+ */
 const forecastMonthSpend = ({
   daily_totals,
   current_day,
@@ -20,8 +25,10 @@ const forecastMonthSpend = ({
     };
   }
 
+  /** @type {Record<number, number>} */
   const spendByDay = {};
   for (const d of daily_totals) spendByDay[d.day] = d.amount;
+  /** @type {number[]} */
   const series = [];
   for (let day = 1; day <= current_day; day++) series.push(spendByDay[day] || 0);
 
@@ -49,6 +56,7 @@ const forecastMonthSpend = ({
   let trendLabel = 'too early to call a direction';
   if (current_day >= TREND_MIN_DAYS) {
     const split = Math.floor(current_day / 2);
+    /** @param {number[]} xs */
     const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
     const earlier = mean(series.slice(0, split));
     const later = mean(series.slice(split));
@@ -60,6 +68,7 @@ const forecastMonthSpend = ({
     else                               { trend = 'steady';       trendLabel = 'spending is steady'; }
   }
 
+  /** @type {Record<string, any>} */
   const result = {
     available:     true,
     forecast:      Math.round(forecast),

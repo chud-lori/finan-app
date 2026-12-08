@@ -1576,6 +1576,15 @@ Currently opted in:
 | `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
 | `finance-management/dtos/*.js` | The request-validation and response-shaping boundary, all 8 files |
+| `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
+| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth` |
+
+`services/ml/types.d.ts` holds the shapes those modules pass between each other
+(`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
+type-only, so nothing requires it at runtime, and its snake_case keys are the
+response contract the controllers and frontend read. `MlTransaction.category`
+and `.date` are **required** there because `category` and `time` are
+`required: true` on the Transaction schema.
 
 Two deliberate limits:
 

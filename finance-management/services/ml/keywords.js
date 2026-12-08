@@ -1,3 +1,4 @@
+// @ts-check
 // Bilingual (EN/ID) keyword taxonomy.
 module.exports = {
   essential: [

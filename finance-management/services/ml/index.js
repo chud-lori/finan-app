@@ -1,4 +1,4 @@
-
+// @ts-check
 const { classifyBatch } = require('./classifier');
 const { detectAnomalies } = require('./anomaly');
 const { forecastMonthSpend } = require('./forecast');
@@ -6,17 +6,24 @@ const { detectRecurring } = require('./recurring');
 
 // Recurring charges already posted this month are set aside from the forecast's
 // daily pace; the ones still due are added back once.
+/** @param {import('./types').RecurringEntry[]} entries @param {string} asOf */
 const splitRecurringForMonth = (entries, asOf) => {
   const month = asOf.slice(0, 7);
   let fixedPaid = 0;
   let dueLater = 0;
   for (const r of entries) {
     if (String(r.lastDate || '').startsWith(month)) fixedPaid += r.typicalAmount;
-    if (String(r.nextDue || '').startsWith(month) && r.nextDue >= asOf) dueLater += r.typicalAmount;
+    if (String(r.nextDue || '').startsWith(month) && (r.nextDue || '') >= asOf) dueLater += r.typicalAmount;
   }
   return { fixedPaid, dueLater };
 };
 
+/**
+ * @param {{ transactions?: import('./types').MlTransaction[],
+ *   daily_totals?: import('./types').DailyTotal[], current_day: number, days_in_month: number,
+ *   budget?: number|null, seasonal?: import('./types').SeasonalContext|null,
+ *   as_of?: string|null, utility_categories?: string[]|null }} input
+ */
 const analyze = ({
   transactions,
   daily_totals,

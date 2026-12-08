@@ -1,3 +1,4 @@
+// @ts-check
 // Baseline is leave-one-out median/MAD: a mean/stddev including the point caps its own z-score.
 
 const { classifyVolatility, LUMPY_TX_PER_MONTH } = require('../../helpers/spendingVolatility');
@@ -15,15 +16,21 @@ const CLASS_TUNING = {
 
 const MAD_SCALE = 0.6745; // makes MAD a consistent estimator of sigma for normal data
 
+/** @param {number[]} xs @returns {number} */
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
+/** @param {number[]} xs @param {number} med @returns {number} */
 const mad = (xs, med) => median(xs.map((x) => Math.abs(x - med)));
 
 // `category_avg` is really the median — the key name is part of the response contract.
+/**
+ * @param {import('./types').MlTransaction} tx @param {number} multiple @param {number} score
+ * @param {number} categoryTypical @param {string} category @param {number} baselineCount
+ */
 const buildResult = (tx, multiple, score, categoryTypical, category, baselineCount) => {
   let severity;
   if (multiple >= 3 || score >= 0.7) severity = 'high';
@@ -49,8 +56,13 @@ const buildResult = (tx, multiple, score, categoryTypical, category, baselineCou
   };
 };
 
+/** @param {number} x @returns {number} */
 const clip01 = (x) => Math.max(0, Math.min(1, x));
 
+/**
+ * @param {import('./types').MlTransaction[]} transactions
+ * @param {{ seasonal?: import('./types').SeasonalContext|null }} [opts]
+ */
 const detectAnomalies = (transactions, opts = {}) => {
   if (!Array.isArray(transactions) || transactions.length === 0) return [];
 
@@ -59,14 +71,17 @@ const detectAnomalies = (transactions, opts = {}) => {
     : { active: false, multiplier: 1 };
 
   // Savings-group outflow is money retained, not spent — it must never enter a baseline or be flagged.
+  /** @type {Map<string, import('./types').MlTransaction[]>} */
   const byCategory = new Map();
   for (const tx of transactions) {
     if ((tx.type || 'expense') !== 'expense') continue;
     if (tx.is_savings) continue;
-    if (!byCategory.has(tx.category)) byCategory.set(tx.category, []);
-    byCategory.get(tx.category).push(tx);
+    const bucket = byCategory.get(tx.category) || [];
+    bucket.push(tx);
+    byCategory.set(tx.category, bucket);
   }
 
+  /** @type {Array<Record<string, any>>} */
   const results = [];
   for (const [category, txs] of byCategory) {
     const current = txs.filter((t) => t.is_current_month);
@@ -74,6 +89,7 @@ const detectAnomalies = (transactions, opts = {}) => {
     if (txs.length < MIN_BASELINE + 1) continue;
 
     // Prior months only: including the current one lets the spike being judged soften its own gate.
+    /** @type {Record<string, number>} */
     const monthly = {};
     let priorCount = 0;
     for (const t of txs) {

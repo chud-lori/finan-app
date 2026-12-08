@@ -1,7 +1,10 @@
+// @ts-check
 // Coefficient of variation, not absolute size, so a coffee habit and rent are judged on relative swing.
 
+/** @param {number[]} xs @returns {number} */
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
+/** @param {number[]} xs @param {number} m @returns {number} */
 const sampleStd = (xs, m) => {
   if (xs.length < 2) return 0;
   const s = xs.reduce((acc, x) => acc + (x - m) ** 2, 0);
@@ -14,8 +17,13 @@ const CV_FLEXIBLE          = 0.35; // CV at or above → amounts swing
 const MAX_FIXED_TX_PER_MONTH = 1.5; // a committed charge posts ~once/month; food is many
 const LUMPY_TX_PER_MONTH     = 2;   // few, big, irregular hits a month → inherently lumpy
 
+/**
+ * @param {Array<number|null|undefined>} [monthlyTotals]
+ * @param {number|null} [txPerMonth]
+ * @returns {{ volatility: 'fixed'|'semi'|'flexible'|'unknown', cv: number|null }}
+ */
 const classifyVolatility = (monthlyTotals, txPerMonth) => {
-  const series = (monthlyTotals || []).filter(x => Number.isFinite(x) && x > 0);
+  const series = /** @type {number[]} */ ((monthlyTotals || []).filter(x => Number.isFinite(x) && Number(x) > 0));
   if (series.length < MIN_MONTHS) return { volatility: 'unknown', cv: null };
 
   const m = mean(series);
@@ -23,6 +31,7 @@ const classifyVolatility = (monthlyTotals, txPerMonth) => {
 
   const cv = sampleStd(series, m) / m;
 
+  /** @type {'fixed'|'semi'|'flexible'} */
   let volatility;
   if (cv <= CV_FIXED && (txPerMonth == null || txPerMonth <= MAX_FIXED_TX_PER_MONTH)) {
     volatility = 'fixed';

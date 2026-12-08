@@ -79,6 +79,16 @@ describe('services/ml/recap — buildRecap', () => {
       expect(nw.floor).to.equal(1_100_000); // judged against net worth, not against a month of spend
     });
 
+    it('quotes no net-worth change when this month has no reading, even with a prior one', () => {
+      const r = buildRecap({
+        month: '2026-07', monthLabel: 'July 2026',
+        current: baseCurrent, prior: basePrior,
+        netWorth: { current: null, prior: 50_000_000 },
+      });
+      expect(r.narrative.join(' ')).to.not.match(/net worth (grew|slipped)/i);
+      expect(r.tiles.find((t) => t.key === 'netWorth')).to.equal(undefined);
+    });
+
     it('reads a shrinking debt as an improvement even though no percentage can be quoted', () => {
       const r = buildRecap({
         month: '2026-07', monthLabel: 'July 2026',
