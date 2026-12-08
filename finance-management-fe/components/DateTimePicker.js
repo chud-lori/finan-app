@@ -6,8 +6,10 @@ import 'react-day-picker/style.css';
 
 export default function DateTimePicker({ value, onChange, timezone, dateOnly = false }) {
   const [open, setOpen]       = useState(false);
+  const [openUp, setOpenUp]   = useState(false);
   const [timeStr, setTimeStr] = useState(() => value ? format(value, 'HH:mm') : format(new Date(), 'HH:mm'));
   const containerRef          = useRef(null);
+  const buttonRef             = useRef(null);
 
   useEffect(() => {
     const handler = (e) => {
@@ -24,6 +26,18 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
   const displayLabel = value && isValid(value)
     ? format(value, dateOnly ? 'dd MMM yyyy' : 'dd MMM yyyy, HH:mm')
     : (dateOnly ? 'Pick a date…' : 'Pick date & time…');
+
+  // The panel used to open upward unconditionally, which clipped the calendar on any
+  // form near the top of the page. Flip up only when below is too tight and above is roomier.
+  const toggleOpen = () => {
+    if (!open && buttonRef.current) {
+      const panelHeight = dateOnly ? 360 : 450;
+      const rect = buttonRef.current.getBoundingClientRect();
+      const roomBelow = window.innerHeight - rect.bottom;
+      setOpenUp(roomBelow < panelHeight && rect.top > roomBelow);
+    }
+    setOpen(v => !v);
+  };
 
   const handleDaySelect = (day) => {
     if (!day) return;
@@ -49,8 +63,9 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen(v => !v)}
+        onClick={toggleOpen}
         className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-gray-300 text-base bg-white hover:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-left"
       >
         <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -62,7 +77,12 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
       </button>
 
       {open && (
-        <div className="absolute z-30 bottom-full mb-1.5 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden" style={{ minWidth: 300 }}>
+        <div
+          className={`absolute z-30 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden ${
+            openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+          }`}
+          style={{ minWidth: 300 }}
+        >
           <div className="rdp-themed p-2">
             <DayPicker
               mode="single"
