@@ -850,13 +850,14 @@ const getRecap = async (req, res) => {
         const cached = cache.get(userId, 'recap', cacheParams);
         if (cached) return res.status(200).json(cached);
 
-        const [curSnap, priorSnap, nwCur, nwPrior, user, mlDoc] = await Promise.all([
+        const [curSnap, priorSnap, nwCur, nwPrior, user, mlDoc, savingsNames] = await Promise.all([
             Snapshot.findOne({ user: userId, yearMonth: targetYm }).lean(),
             Snapshot.findOne({ user: userId, yearMonth: priorYm }).lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: targetYm }).select('netWorth').lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: priorYm }).select('netWorth').lean(),
             User.findById(userId).select('streakDays longestStreak').lean(),
             MLInsight.findOne({ user: userId, yearMonth: targetYm }).select('anomalyCount').lean(),
+            getSavingsCategoryNames(userId),
         ]);
 
         // Financial Health is a current-standing score, reused from gamification.
@@ -866,12 +867,22 @@ const getRecap = async (req, res) => {
             logger.warn(`Recap health compute failed for ${userId}: ${e.message}`);
         }
 
-        const toSnapInput = (s) => s ? {
-            income:  s.income  || 0,
-            expense: s.expense || 0,
-            txCount: s.txCount || 0,
-            byCategory: (s.byCategory || []).map(c => ({ category: c.category, total: c.total, count: c.count })),
-        } : null;
+        // Savings-group outflow is retained, not spent, so it comes out of both the
+        // spend total and the category rows. Subtracting the savings rows rather than
+        // re-summing the rest keeps the total right on a snapshot with no byCategory.
+        const isSavingsRow = (c) => savingsNames.has((c.category || '').toLowerCase());
+        const toSnapInput = (s) => {
+            if (!s) return null;
+            const rows = s.byCategory || [];
+            const savingsTotal = rows.filter(isSavingsRow).reduce((sum, c) => sum + (c.total || 0), 0);
+            return {
+                income:  s.income || 0,
+                expense: Math.max((s.expense || 0) - savingsTotal, 0),
+                txCount: s.txCount || 0,
+                byCategory: rows.filter(c => !isSavingsRow(c))
+                    .map(c => ({ category: c.category, total: c.total, count: c.count })),
+            };
+        };
 
         const recap = buildRecap({
             month:      targetYm,
@@ -939,7 +950,7 @@ const getYearOverYear = async (req, res) => {
 
         // byCategory is an exact decomposition of expense, so savings-group outflow
         // comes out of it here instead of re-reading the ledger.
-        const nonSavingsRows = (snap) => (snap.byCategory || []).filter((c) => !savingsNames.has(c.category));
+        const nonSavingsRows = (snap) => (snap.byCategory || []).filter((c) => !savingsNames.has((c.category || '').toLowerCase()));
         const spendOf = (snap) => Math.round(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
 
         const spend     = spendOf(curSnap);
