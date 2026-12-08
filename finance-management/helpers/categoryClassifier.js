@@ -22,7 +22,9 @@ const classifyCategories = async (names, userId = null) => {
                 group: { $nin: ['other'] },
             }).select('name group').lean();
             overrides = Object.fromEntries(overriddenCats.map(c => [c.name.toLowerCase(), c.group]));
-        } catch {
+        } catch (/** @type {any} */ err) {
+            // Degrading to no overrides is deliberate; being invisible about it was not.
+            logger.warn(`Category override lookup failed for user ${userId}: ${err.message}`);
         }
     }
 

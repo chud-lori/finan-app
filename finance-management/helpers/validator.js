@@ -6,7 +6,7 @@ const { body, validationResult } = require('express-validator');
 const loginValidatorRules = () => {
     return [
         // accept either 'identifier' (new) or legacy 'username'
-        body().custom((_, { req }) => {
+        body('identifier').custom((_, { req }) => {
             if (!req.body.identifier && !req.body.username) {
                 throw new Error('Username or email is required');
             }

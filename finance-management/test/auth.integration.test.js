@@ -181,6 +181,18 @@ describe('Auth Integration Tests', () => {
             expect(res).to.have.status(422);
             expect(res.body).to.have.property('status', 0);
         });
+
+        it('keys the missing-identifier error on a field the client can show', async () => {
+            const res = await chai.request(server)
+                .post('/api/auth/login')
+                .send({
+                    password: ''
+                });
+
+            expect(res).to.have.status(422);
+            expect(res.body.errors).to.deep.include({ identifier: 'Username or email is required' });
+            expect(res.body.errors.every(e => Object.keys(e)[0] !== '')).to.equal(true);
+        });
     });
 
     describe('GET /api/auth/check', () => {
