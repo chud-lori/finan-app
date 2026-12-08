@@ -1,18 +1,31 @@
+// @ts-check
 // Narrative lines must stay currency-free; raw amounts ride only on `tiles`, which the FE formats.
 
 const { materialityFloor, isMaterial } = require('../../helpers/materiality');
 
+/** @param {number} n @returns {number} */
 const round = (n) => Math.round(n);
 
+/** @param {number|null|undefined} cur @param {number|null|undefined} prev @returns {number|null} */
 const pctChange = (cur, prev) => {
+  // No current reading is not a fall to zero: without both ends there is no change to quote.
+  if (cur == null || prev == null) return null;
   if (!(prev > 0)) return null;
   return round(((cur - prev) / prev) * 100);
 };
 
+/** @param {string|null|undefined} s */
 const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : s);
 
+/**
+ * @typedef {{ category: string, total: number, count?: number|null }} CategoryTotal
+ * @param {CategoryTotal[]|null} [curByCat]
+ * @param {CategoryTotal[]|null} [priorByCat]
+ * @param {number} [floor]
+ */
 const topMover = (curByCat, priorByCat, floor = 0) => {
-  const prior = new Map((priorByCat || []).map((c) => [c.category, c.total]));
+  const prior = new Map((priorByCat || []).map((/** @type {CategoryTotal} */ c) => [c.category, c.total]));
+  /** @type {{ category: string, change: number, from: number, to: number, count: number|null, pct: number|null }|null} */
   let best = null;
   for (const c of curByCat || []) {
     const prev = prior.get(c.category) || 0;
@@ -32,6 +45,15 @@ const topMover = (curByCat, priorByCat, floor = 0) => {
   return best;
 };
 
+/**
+ * @typedef {{ key: string, label: string, value: number, format: string, tone: string,
+ *   text?: string|null, baseline?: number|null, count?: number|null, floor?: number,
+ *   max?: number, unit?: string }} RecapTile
+ * @param {{ month?: string|null, monthLabel?: string, current?: any, prior?: any,
+ *   netWorth?: { current?: number|null, prior?: number|null },
+ *   streak?: { current?: number, longest?: number },
+ *   health?: { score?: number|null }|null, anomalyCount?: number|null }} [input]
+ */
 const buildRecap = (input = {}) => {
   const { month = null, monthLabel = '', current, prior } = input;
   const netWorth = input.netWorth || { current: null, prior: null };
@@ -69,6 +91,7 @@ const buildRecap = (input = {}) => {
 
   const nwDelta = pctChange(netWorth.current, netWorth.prior);
 
+  /** @type {string[]} */
   const narrative = [];
   const label = monthLabel || month || 'this month';
 
@@ -104,14 +127,14 @@ const buildRecap = (input = {}) => {
       : `${cap(mover.category)} was your biggest increase over the month before.`);
   }
 
-  if (streak.current > 1) {
+  if ((streak.current || 0) > 1) {
     narrative.push(`You kept a ${streak.current}-day logging streak going.`);
   }
 
   if (nwDelta != null) {
     if (nwDelta > 0) narrative.push(`Your net worth grew ${nwDelta}% across the month.`);
     else if (nwDelta < 0) narrative.push(`Your net worth slipped ${Math.abs(nwDelta)}% across the month.`);
-  } else if ((netWorth.prior == null || netWorth.prior === 0) && netWorth.current > 0) {
+  } else if ((netWorth.prior == null || netWorth.prior === 0) && (netWorth.current || 0) > 0) {
     narrative.push(`You started tracking your net worth — future recaps will show how it moves.`);
   }
 
@@ -121,6 +144,7 @@ const buildRecap = (input = {}) => {
 
   narrative.push(`Altogether you logged ${current.txCount || 0} transaction${(current.txCount || 0) === 1 ? '' : 's'} in ${label}.`);
 
+  /** @type {RecapTile[]} */
   const tiles = [
     { key: 'net', label: net >= 0 ? 'Net saved' : 'Net shortfall', value: net, format: 'currency', tone: net >= 0 ? 'positive' : 'negative' },
     { key: 'income', label: 'Income', value: income, format: 'currency', tone: 'neutral' },

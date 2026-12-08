@@ -19,6 +19,23 @@
     "dtos/insightDismissal.dto.js",
     "dtos/netWorth.dto.js",
     "dtos/project.dto.js",
-    "dtos/transaction.dto.js"
+    "dtos/transaction.dto.js",
+
+    "helpers/validTz.js",
+    "helpers/merchantKey.js",
+    "helpers/materiality.js",
+    "helpers/spendingVolatility.js",
+    "helpers/financialHealth.js",
+
+    "services/ml/index.js",
+    "services/ml/keywords.js",
+    "services/ml/classifier.js",
+    "services/ml/anomaly.js",
+    "services/ml/forecast.js",
+    "services/ml/recurring.js",
+    "services/ml/merchants.js",
+    "services/ml/projection.js",
+    "services/ml/recap.js",
+    "services/ml/runway.js"
   ]
 }
