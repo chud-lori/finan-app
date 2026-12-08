@@ -1719,7 +1719,7 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
-| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day |
+| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included |
 | GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
 | POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
@@ -1735,8 +1735,12 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 | `Amount` | amount | strips `Rp`, commas, dots |
 | `Type` | type | anything not `income` treated as `expense` |
 | `Category` | category | created if not exists |
-| `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss` |
+| `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
 | `Timezone` | transaction_timezone | IANA, defaults to `Asia/Jakarta` |
+| `Currency` | currency | three-letter code; falls back to the user's `Preference.currency` |
+
+A title block above the header is skipped: the parser scans for the first line holding at least two known
+column names, so the preamble `GET /api/profile/export` writes does not become the header row.
 
 ### Goals
 

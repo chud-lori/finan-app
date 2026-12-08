@@ -827,10 +827,23 @@ const getSuggestedCategories = async (req, res, next) => {
     }
 }
 
+// Our own export opens with a title block, and csv-parser takes line 1 as the header,
+// so the real header has to be found before parsing or every column key is wrong.
+const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
+
+const stripPreamble = (text) => {
+    const lines = text.split(/\r?\n/);
+    const headerAt = lines.findIndex((line) => {
+        const cells = line.toLowerCase().split(',').map((c) => c.replace(/"/g, '').trim());
+        return HEADER_HINTS.filter((h) => cells.includes(h)).length >= 2;
+    });
+    return headerAt > 0 ? lines.slice(headerAt).join('\n') : text;
+};
+
 const parseCsvBuffer = (buffer) => {
     return new Promise((resolve, reject) => {
         const rows = [];
-        Readable.from(buffer.toString('utf8'))
+        Readable.from(stripPreamble(buffer.toString('utf8')))
             .pipe(csv())
             .on('data', (row) => rows.push(row))
             .on('end', () => resolve(rows))
@@ -874,6 +887,9 @@ const importCsv = async (req, res, next) => {
         // Fallback timezone: user's current browser timezone (sent with the request),
         // then UTC. Used when a CSV row has no Timezone column.
         const fallbackTz = validTz(req.body.userTimezone);
+        // A row with no usable Currency inherits the user's preference rather than a fixed code.
+        const prefs = await Preference.findOne({ user: user.id }).lean();
+        const fallbackCurrency = (prefs?.currency || 'IDR').toLowerCase();
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
 
@@ -895,8 +911,9 @@ const importCsv = async (req, res, next) => {
                     const categoryRaw = (row['Category'] || row['category'] || '').trim();
                     const amountRaw = row['Amount'] || row['amount'] || '0';
                     const typeRaw = (row['Type'] || row['type'] || '').trim().toLowerCase();
-                    const timeRaw = (row['Timestamp'] || row['Date'] || row['Time'] || row['time'] || '').trim();
+                    const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
                     const rowTzRaw = (row['Timezone'] || row['timezone'] || '').trim();
+                    const rowCurrencyRaw = (row['Currency'] || row['currency'] || '').trim().toLowerCase();
                     // Use per-row timezone if valid, otherwise fall back to user's current timezone.
                     // Checked against moment.tz.zone directly: validTz returns 'UTC' for a bad zone, never a falsy value.
                     const timezone = (rowTzRaw && moment.tz.zone(rowTzRaw)) ? rowTzRaw : fallbackTz;
@@ -956,7 +973,7 @@ const importCsv = async (req, res, next) => {
                         amount,
                         category: categoryDoc.name,
                         type,
-                        currency: 'idr',
+                        currency: /^[a-z]{3}$/.test(rowCurrencyRaw) ? rowCurrencyRaw : fallbackCurrency,
                         time: transactionTime.toDate(),
                         transaction_timezone: timezone,
                     });
