@@ -396,42 +396,36 @@ export default function DashboardPage() {
 
           {/* Stats */}
           {loading && !data.transactions.length ? <SkeletonStatCards /> : (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
               <StatCard label="Balance" value={formatAmount(data.balance?.amount ?? 0)} icon="💰"
-                tip="Your all-time net balance — total income ever received minus total expenses ever recorded. Not limited to this month." />
+                tip="Your all-time net balance: total income ever received minus total expenses ever recorded. Not limited to this month." />
               <StatCard label="Income this month" value={formatAmount(income)} icon="📈"
                 tip="Total income transactions recorded in the selected month." />
               <BudgetCard expense={expense} budget={budget} month={month} onSaved={load} />
             </div>
           )}
 
-          {/* Mobile-only shortcuts to the pages the bottom bar has no room for. */}
-          <div className="sm:hidden mb-6">
+          {/* Shortcuts to the pages the bottom bar has no room for. Hidden at md, where the desktop nav carries them. */}
+          <div className="md:hidden grid grid-cols-2 gap-3 mb-6">
             <Link href="/projects"
-              className="flex items-center gap-3 p-4 mb-3 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm active:bg-gray-50 dark:active:bg-slate-800 transition-colors">
-              <span className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 flex items-center justify-center shrink-0">
+              className="flex items-center gap-2.5 p-3 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm active:bg-gray-50 dark:active:bg-slate-800 transition-colors">
+              <span className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/40 flex items-center justify-center shrink-0">
                 <svg className="w-5 h-5 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-8.995-1.745M16 6V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v1m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                 </svg>
               </span>
-              <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">Projects</p>
-                <p className="text-xs text-gray-400 dark:text-slate-500">What a trip or a renovation actually cost</p>
-              </div>
+              <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">Projects</p>
             </Link>
             <Link href="/recommendation"
-              className="flex items-center gap-3 p-4 bg-white rounded-2xl border border-gray-200 shadow-sm active:bg-gray-50 transition-colors">
-              <span className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/40 flex items-center justify-center shrink-0">
+              className="flex items-center gap-2.5 p-3 bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm active:bg-gray-50 dark:active:bg-slate-800 transition-colors">
+              <span className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/40 flex items-center justify-center shrink-0">
                 <svg className="w-5 h-5 text-teal-600 dark:text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                     d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
                 </svg>
               </span>
-              <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">Planner</p>
-                <p className="text-xs text-gray-400">FIRE, debt payoff, budgeting & 11 tools</p>
-              </div>
+              <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">Planner</p>
             </Link>
           </div>
 
@@ -805,15 +799,15 @@ export default function DashboardPage() {
 
 function StatCard({ label, value, icon, tip }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500">{label}</span>
+    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5">
+      <div className="flex items-center justify-between mb-2 sm:mb-3">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs sm:text-sm text-gray-500 truncate">{label}</span>
           {tip && <Tooltip text={tip} fixed />}
         </div>
-        <span className="text-xl">{icon}</span>
+        <span className="text-base sm:text-xl shrink-0">{icon}</span>
       </div>
-      <div className="text-xl font-bold text-gray-900">{value}</div>
+      <div className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">{value}</div>
     </div>
   );
 }
@@ -863,10 +857,10 @@ function BudgetCard({ expense, budget, month, onSaved }) {
   const remaining = budget - expense;
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
+    <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500">Budget</span>
+          <span className="text-xs sm:text-sm text-gray-500">Budget</span>
           <Tooltip text="Per-month spending budget. Each month is tracked independently. Saving a new amount also updates the default for future months." fixed />
         </div>
         <button onClick={startEdit} title="Edit budget for this month" className="text-gray-400 hover:text-teal-600 transition-colors">
@@ -927,7 +921,7 @@ function BudgetCard({ expense, budget, month, onSaved }) {
           {over ? (
             <p className="text-xs font-medium text-rose-600">{formatAmount(expense - budget)} over budget</p>
           ) : pct >= 80 ? (
-            <p className="text-xs font-medium text-amber-600">{formatAmount(remaining)} remaining — watch it</p>
+            <p className="text-xs font-medium text-amber-600">{formatAmount(remaining)} remaining, watch it</p>
           ) : (
             <p className="text-xs text-gray-400">{formatAmount(remaining)} remaining</p>
           )}
