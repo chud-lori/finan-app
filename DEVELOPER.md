@@ -438,7 +438,7 @@ GET /api/transaction/ml-insights
         └─ Return { anomalies, anomaly_count, forecast }
 
 POST /api/transaction/ml-insights/refresh
-        Same flow but with txCountSnapshot check bypassed (?force=true equivalent)
+        Same flow, but always reruns the analyzer: no txCountSnapshot check
 ```
 
 **Graceful degradation:** Native ML is synchronous and never throws on well-formed input — the empty-payload paths return `{ anomalies: [], forecast: { available: false, reason: ... } }` directly.
