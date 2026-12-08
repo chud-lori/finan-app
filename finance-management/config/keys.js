@@ -1,7 +1,9 @@
 require("dotenv").config();
 
 // Crash at startup rather than run with a missing security secret.
-const REQUIRED_IN_PRODUCTION = ['SECRET_TOKEN', 'DB_URI'];
+// GOOGLE_CLIENT_ID is required: google-auth-library skips the audience check entirely when the
+// audience is undefined, so an unset value accepts a token minted for any other OAuth client.
+const REQUIRED_IN_PRODUCTION = ['SECRET_TOKEN', 'DB_URI', 'GOOGLE_CLIENT_ID'];
 if (process.env.NODE_ENV === 'production') {
   for (const key of REQUIRED_IN_PRODUCTION) {
     if (!process.env[key]) {
