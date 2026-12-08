@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -12,6 +12,8 @@ import {
   importCsv,
   getGamificationSummary,
   getNetWorth,
+  getNetWorthHistory,
+  saveNetWorth,
   listAllCategories,
   renameCategoryApi,
   deleteCategoryApi,
@@ -23,6 +25,7 @@ import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
+import NetWorthTrendChart from '@/components/charts/NetWorthTrendChart';
 
 
 const TIMEZONES = [
@@ -476,6 +479,266 @@ function HealthStrip({ health }) {
   );
 }
 
+// Every save upserts one snapshot for the current month: one point per month, not one per edit.
+const ASSET_TYPES = [
+  { val: 'cash',           label: 'Cash & savings' },
+  { val: 'emergency_fund', label: 'Emergency fund' },
+  { val: 'investment',     label: 'Investment' },
+  { val: 'property',   label: 'Property' },
+  { val: 'vehicle',    label: 'Vehicle' },
+  { val: 'receivable', label: 'Owed to me' },
+  { val: 'other',      label: 'Other' },
+];
+const LIABILITY_TYPES = [
+  { val: 'loan',        label: 'Loan' },
+  { val: 'mortgage',    label: 'Mortgage' },
+  { val: 'credit_card', label: 'Credit card' },
+  { val: 'bnpl',        label: 'BNPL / paylater' },
+  { val: 'payable',     label: 'I owe' },
+  { val: 'other',       label: 'Other' },
+];
+
+const monthLabel = (ym) => {
+  const [y, m] = String(ym).split('-').map(Number);
+  if (!y || !m) return ym;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+};
+const parseNum = (v) => Number(String(v).replace(/[^0-9]/g, ''));
+const fmtInput = (v) => {
+  const d = String(v).replace(/[^0-9]/g, '');
+  return d ? Number(d).toLocaleString('id-ID') : '';
+};
+
+let nwRowSeq = 0;
+const nwKey = () => `nw${++nwRowSeq}`;
+const toEditorRow = (r) => ({ key: nwKey(), label: r.label ?? '', amount: r.amount ? fmtInput(String(r.amount)) : '', type: r.type ?? 'other' });
+const blankRow = (type) => ({ key: nwKey(), label: '', amount: '', type });
+const rowsTotal = (rows) => rows.reduce((s, r) => s + parseNum(r.amount), 0);
+// Only fully-blank rows are dropped silently; a half-filled row is a validation error.
+const isBlankRow = (r) => !r.label.trim() && !parseNum(r.amount);
+
+// Module-level on purpose: a nested component definition remounts every keystroke and drops focus.
+function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, onAdd }) {
+  const { currency } = useCurrency();
+  return (
+    <div className="space-y-2">
+      {rows.map((r, i) => (
+        // Three controls on one phone row squeeze the name input to a few characters, so wrap under sm.
+        <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
+          <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
+            onChange={e => onEdit(r.key, 'label', e.target.value)}
+            maxLength={60}
+            className="w-full sm:w-auto sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+          {/* pr-7 keeps the option text clear of the native dropdown chevron */}
+          <select value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
+            className="flex-1 sm:flex-none sm:w-32 min-w-0 shrink pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
+            {types.map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
+          </select>
+          <div className="relative flex-1 sm:flex-none sm:w-36 min-w-0">
+            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none max-w-[2.5rem] truncate">{currency}</span>
+            <input type="text" inputMode="numeric" placeholder="0" value={r.amount}
+              onChange={e => onEdit(r.key, 'amount', fmtInput(e.target.value))}
+              className="w-full pl-11 pr-2 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+          </div>
+          <button type="button" onClick={() => onRemove(r.key)} aria-label="Remove row"
+            className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none shrink-0">×</button>
+        </div>
+      ))}
+      <button type="button" onClick={onAdd}
+        className={`text-xs font-medium ${accent}`}>+ Add row</button>
+    </div>
+  );
+}
+
+// Net worth is declared profile data, so the editor lives beside the stat it feeds. Holdings come
+// from the page's own getNetWorth call; a save replaces both arrays and the server re-derives totals.
+function NetWorthCard({ netWorth, status, onSaved }) {
+  const { formatAmount } = useCurrency();
+  const [assets,      setAssets]      = useState([blankRow('cash')]);
+  const [liabilities, setLiabilities] = useState([blankRow('loan')]);
+  const [history,     setHistory]     = useState([]);
+  const [saving,      setSaving]      = useState(false);
+  const [error,       setError]       = useState('');
+  const [notice,      setNotice]      = useState('');
+
+  useEffect(() => {
+    const a = (netWorth?.assets      ?? []).map(toEditorRow);
+    const l = (netWorth?.liabilities ?? []).map(toEditorRow);
+    setAssets(a.length ? a : [blankRow('cash')]);
+    setLiabilities(l.length ? l : [blankRow('loan')]);
+  }, [netWorth]);
+
+  const loadHistory = useCallback(() => (
+    getNetWorthHistory(24)
+      .then(res => setHistory(res.data?.history ?? []))
+      .catch(() => {})
+  ), []);
+
+  useEffect(() => { loadHistory(); }, [loadHistory]);
+
+  const editRow   = (setter) => (key, field, val) => setter(rows => rows.map(r => r.key === key ? { ...r, [field]: val } : r));
+  const removeRow = (setter, fallbackType) => (key) => setter(rows => {
+    const next = rows.filter(r => r.key !== key);
+    return next.length ? next : [blankRow(fallbackType)];
+  });
+
+  const totalAssets      = rowsTotal(assets);
+  const totalLiabilities = rowsTotal(liabilities);
+  const netTotal         = totalAssets - totalLiabilities;
+  // A seeded payload is the backend's draft off the ledger Balance, never a saved figure.
+  const seeded     = Boolean(netWorth?.seeded);
+  const lastSaved  = seeded ? null : (netWorth?.updatedAt ?? null);
+  const unencumbered = totalAssets > 0 ? Math.min(Math.round((Math.max(netTotal, 0) / totalAssets) * 100), 100) : 0;
+
+  const handleSave = async () => {
+    // A failed read leaves the editor holding defaults, and saving is a full replace,
+    // so one save would write those defaults over real holdings.
+    if (status === 'error') return;
+    setError(''); setNotice('');
+    const half = [...assets, ...liabilities].find(r => !isBlankRow(r) && !r.label.trim());
+    if (half) { setError('Every row needs a name before it can be saved.'); return; }
+
+    const pack = (rows) => rows.filter(r => !isBlankRow(r))
+      .map(r => ({ label: r.label.trim(), amount: parseNum(r.amount), type: r.type }));
+
+    setSaving(true);
+    try {
+      const res = await saveNetWorth(pack(assets), pack(liabilities));
+      onSaved(res.data);
+      await loadHistory();
+      setNotice(`Saved. ${monthLabel(res.data?.snapshotMonth)} recorded on your trend.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const chartData = history.map(h => ({
+    name: monthLabel(h.yearMonth),
+    netWorth: h.netWorth,
+    assets: h.assets,
+    liabilities: h.liabilities,
+  }));
+  const prev   = history.length > 1 ? history[history.length - 2] : null;
+  const latest = history.length > 0 ? history[history.length - 1] : null;
+  const change = prev && latest ? latest.netWorth - prev.netWorth : null;
+
+  if (status === 'loading') {
+    return (
+      <Card title="Net Worth" subtitle="What you own against what you owe">
+        <div className="space-y-3">
+          <div className="h-20 bg-gray-100 rounded-xl animate-pulse" />
+          <div className="h-24 bg-gray-100 rounded-xl animate-pulse" />
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card title="Net Worth" subtitle="What you own against what you owe, recorded once a month">
+      <div className="space-y-4">
+        {status === 'error' && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm">
+            Your saved holdings could not be loaded, so saving is turned off to protect them. Reload the page to edit your net worth.
+          </div>
+        )}
+
+        {/* Live headline, so the figure answers while you are still typing. */}
+        <div className={`rounded-xl border p-4 text-center ${netTotal >= 0 ? 'border-teal-200 bg-teal-50' : 'border-rose-200 bg-rose-50'}`}>
+          <p className="text-xs font-medium text-gray-500 mb-1">Net worth</p>
+          <p className={`text-2xl font-black tabular-nums ${netTotal >= 0 ? 'text-teal-700' : 'text-rose-700'}`}>
+            {netTotal < 0 && '−'}{formatAmount(Math.abs(netTotal))}
+          </p>
+          <p className="text-xs text-gray-500 mt-1.5 tabular-nums">
+            {formatAmount(totalAssets)} owned − {formatAmount(totalLiabilities)} owed
+          </p>
+          {change !== null && (
+            <p className={`text-xs mt-1 font-medium ${change >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+              {change >= 0 ? '+' : '−'}{formatAmount(Math.abs(change))} vs {monthLabel(prev.yearMonth)}
+            </p>
+          )}
+          {lastSaved && (
+            <p className="text-xs text-gray-400 mt-1">Last saved {new Date(lastSaved).toLocaleDateString()}</p>
+          )}
+        </div>
+
+        {chartData.length >= 2 ? (
+          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+            <p className="text-xs font-semibold text-gray-500 mb-2">Monthly trend</p>
+            <NetWorthTrendChart data={chartData} height={200} />
+          </div>
+        ) : (
+          <div className="rounded-xl bg-gray-50 border border-gray-100 p-3">
+            <p className="text-xs text-gray-500">
+              {chartData.length === 1
+                ? 'One month recorded. Save again next month and the trend line appears.'
+                : 'Save your holdings to start the trend. One point is recorded per month.'}
+            </p>
+          </div>
+        )}
+
+        {seeded && (
+          <div className="rounded-xl bg-teal-50 border border-teal-200 p-3">
+            <p className="text-xs text-teal-700">
+              We pre-filled your tracked cash balance to get you started. Add the rest of what you own and owe, then save.
+            </p>
+          </div>
+        )}
+
+        {error  && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+        {notice && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">{notice}</div>}
+
+        <div className="space-y-5">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-sm font-semibold text-emerald-700">Assets (what you own)</p>
+              <span className="text-sm font-bold text-emerald-700 tabular-nums">{formatAmount(totalAssets)}</span>
+            </div>
+            <HoldingRows rows={assets} types={ASSET_TYPES} namePlaceholder="Asset"
+              accent="text-emerald-600 hover:text-emerald-700"
+              onEdit={editRow(setAssets)} onRemove={removeRow(setAssets, 'cash')}
+              onAdd={() => setAssets(r => [...r, blankRow('cash')])} />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-sm font-semibold text-rose-600">Liabilities (what you owe)</p>
+              <span className="text-sm font-bold text-rose-600 tabular-nums">{formatAmount(totalLiabilities)}</span>
+            </div>
+            <HoldingRows rows={liabilities} types={LIABILITY_TYPES} namePlaceholder="Liability"
+              accent="text-rose-500 hover:text-rose-600"
+              onEdit={editRow(setLiabilities)} onRemove={removeRow(setLiabilities, 'loan')}
+              onAdd={() => setLiabilities(r => [...r, blankRow('loan')])} />
+          </div>
+
+          <button type="button" onClick={handleSave} disabled={saving || status === 'error'}
+            className="w-full py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
+            {saving && <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+            Save &amp; record this month
+          </button>
+        </div>
+
+        {totalAssets > 0 && (
+          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
+            <div className="mb-2 flex justify-between text-xs text-gray-500">
+              <span>Asset coverage ratio</span>
+              <span>{totalLiabilities > 0 ? `${(totalAssets / totalLiabilities).toFixed(1)}×` : '∞'}</span>
+            </div>
+            <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+              <div className={`h-2 rounded-full transition-all ${netTotal >= 0 ? 'bg-teal-500' : 'bg-rose-500'}`}
+                style={{ width: `${unencumbered}%` }} />
+            </div>
+            <p className="text-xs text-gray-400 mt-1.5">
+              {netTotal >= 0 ? `${unencumbered}% of assets are unencumbered` : 'Liabilities exceed assets'}
+            </p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export default function ProfilePage() {
   const formatAmount = useFormatAmount();
   const { refreshCurrency } = useCurrency();
@@ -517,6 +780,8 @@ export default function ProfilePage() {
   const [health,   setHealth]   = useState(null);
   const [streak,   setStreak]   = useState(null);
   const [netWorth, setNetWorth] = useState(null);
+  // 'loading' until the first read settles: an empty payload and an unarrived one look alike.
+  const [netWorthLoad, setNetWorthLoad] = useState('loading'); // loading | ready | error
 
   // localStorage only — the backend keeps no export audit trail.
   const [lastExportAt, setLastExportAt] = useState(undefined); // undefined = not yet read
@@ -541,8 +806,8 @@ export default function ProfilePage() {
       .catch(() => {});
 
     getNetWorth()
-      .then(res => setNetWorth(res.data || null))
-      .catch(() => {});
+      .then(res => { setNetWorth(res.data || null); setNetWorthLoad('ready'); })
+      .catch(() => setNetWorthLoad('error'));
   }, []);
 
   const savePrefs = async () => {
@@ -863,6 +1128,9 @@ export default function ProfilePage() {
                   </div>
                 )}
               </Card>
+
+              {/* Net Worth: the stat above is read-only, this is where it is declared. */}
+              <NetWorthCard netWorth={netWorth} status={netWorthLoad} onSaved={setNetWorth} />
 
               {/* Preferences */}
               <Card title="Preferences" subtitle="Currency, timezone & formatting">
