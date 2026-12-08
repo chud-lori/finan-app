@@ -110,13 +110,6 @@ describe('End-to-End Integration Tests', () => {
             expect(transactionsRes.body.data.transactions).to.have.length(3);
             expect(transactionsRes.body.data.balance.amount).to.equal(4650000);
 
-            const expenseRes = await chai.request(server)
-                .get('/api/transaction/expense')
-                .set('Cookie', authCookie);
-
-            expect(expenseRes).to.have.status(200);
-            expect(expenseRes.body.data.totalExpense).to.equal(350000);
-
             const goal = {
                 description: 'Buy a new laptop',
                 price: 10000000

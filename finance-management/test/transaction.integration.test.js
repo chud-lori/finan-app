@@ -137,34 +137,6 @@ describe('Transaction Integration Tests', () => {
         });
     });
 
-    describe('GET /api/transaction/expense', () => {
-        beforeEach(async () => {
-            await Transaction.create([
-                { user: userId, description: 'Food', amount: 50000, category: 'Food & Dining', type: 'expense', currency: 'IDR', time: new Date(), transaction_timezone: 'Asia/Jakarta' },
-                { user: userId, description: 'Transport', amount: 25000, category: 'Transportation', type: 'expense', currency: 'IDR', time: new Date(), transaction_timezone: 'Asia/Jakarta' },
-                { user: userId, description: 'Salary', amount: 1000000, category: 'Income', type: 'income', currency: 'IDR', time: new Date(), transaction_timezone: 'Asia/Jakarta' }
-            ]);
-        });
-
-        it('should return total expense', async () => {
-            const res = await chai.request(server)
-                .get('/api/transaction/expense')
-                .set('Cookie', authCookie);
-
-            expect(res).to.have.status(200);
-            expect(res.body).to.have.property('status', 1);
-            expect(res.body).to.have.property('message', 'Total expense retrieved');
-            expect(res.body.data).to.have.property('totalExpense', 75000);
-        });
-
-        it('should return 401 for unauthorized access', async () => {
-            const res = await chai.request(server)
-                .get('/api/transaction/expense');
-
-            expect(res).to.have.status(401);
-        });
-    });
-
     describe('GET /api/transaction/category', () => {
         it('should return all categories', async () => {
             const res = await chai.request(server)

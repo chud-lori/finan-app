@@ -58,7 +58,9 @@ const getAnalytics = async (req, res) => {
 
         const [periodTxns, allTxns, cats] = await Promise.all([
             Transaction.find({ user: userId, time: { $gte: periodStart, $lte: periodEnd } }).lean(),
-            Transaction.find({ user: userId }).lean(),
+            // Whole ledger, because the yearly totals and the year list below are all-time. Only
+            // these four fields are read from it, and the payload is what dominates the cost.
+            Transaction.find({ user: userId }).select('time transaction_timezone type amount').lean(),
             // Semantic group per category, so the Money Flow view gets its middle
             // layer out of this payload instead of a second round trip.
             Category.find({ user: userId }).select('name group').lean(),
