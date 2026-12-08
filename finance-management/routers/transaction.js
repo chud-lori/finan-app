@@ -116,8 +116,11 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *       - **Amount** — numeric or formatted like "Rp1,000,000"
  *       - **Type — "income" or "expense"
  *       - **Category** — must match an existing category name
- *       - **Timestamp**, **Date**, or **Time** — date/time in common formats (M/D/YYYY H:mm:ss, YYYY-MM-DD HH:mm:ss, ISO 8601, etc.)
+ *       - **Date & Time**, **Timestamp**, **Date**, or **Time** — date/time in common formats (M/D/YYYY H:mm:ss, YYYY-MM-DD HH:mm:ss, ISO 8601, etc.)
  *       - **Timezone** (optional) — IANA timezone identifier, defaults to Asia/Jakarta
+ *       - **Currency** (optional): three-letter code; falls back to the user's saved preference
+ *
+ *       A title block above the header row is skipped, so this app's own export can be re-imported.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
