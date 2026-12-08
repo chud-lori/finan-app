@@ -523,25 +523,26 @@ function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, o
   return (
     <div className="space-y-2">
       {rows.map((r, i) => (
-        // Three controls on one phone row squeeze the name input to a few characters, so wrap under sm.
+        // Three controls cannot share a phone line without one of them clipping, so each gets its own
+        // line under sm and `order` keeps the remove button next to the name it removes.
         <div key={r.key} className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
           <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
             onChange={e => onEdit(r.key, 'label', e.target.value)}
             maxLength={60}
-            className="w-full sm:w-auto sm:flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+            className="order-1 sm:order-none flex-1 sm:w-auto min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           {/* pr-7 keeps the option text clear of the native dropdown chevron */}
           <select value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
-            className="flex-1 sm:flex-none sm:w-32 min-w-0 shrink pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
+            className="order-3 sm:order-none w-full sm:w-32 sm:flex-none min-w-0 pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
             {types.map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
           </select>
-          <div className="relative flex-1 sm:flex-none sm:w-36 min-w-0">
+          <div className="order-4 sm:order-none relative w-full sm:w-36 sm:flex-none min-w-0">
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none max-w-[2.5rem] truncate">{currency}</span>
             <input type="text" inputMode="numeric" placeholder="0" value={r.amount}
               onChange={e => onEdit(r.key, 'amount', fmtInput(e.target.value))}
               className="w-full pl-11 pr-2 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
           <button type="button" onClick={() => onRemove(r.key)} aria-label="Remove row"
-            className="text-gray-300 hover:text-red-400 transition-colors text-lg leading-none shrink-0">×</button>
+            className="order-2 sm:order-none text-gray-300 hover:text-red-400 transition-colors text-lg leading-none shrink-0">×</button>
         </div>
       ))}
       <button type="button" onClick={onAdd}
