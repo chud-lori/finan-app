@@ -1,3 +1,14 @@
+// @ts-check
+
+/**
+ * Shapes crossing the wire. The backend answers with BaseResponseDTO
+ * (finance-management/dtos/base.dto.js), so status is 1 for success and 0 for failure.
+ * @typedef {{ status: number, message: string, data?: any, error?: any, code?: string }} ApiResponse
+ * @typedef {Error & { code?: string }} ApiError
+ * @typedef {{ month?: string, category?: string, search?: string, sortBy?: string,
+ *   order?: string, page?: number, limit?: number, type?: string }} TransactionQuery
+ */
+
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 const browserTz = () => {
@@ -6,6 +17,7 @@ const browserTz = () => {
 
 // All authenticated requests use HttpOnly cookie (set by backend on login).
 // credentials: 'include' tells the browser to send the cookie cross-origin.
+/** @param {string} url @param {RequestInit} [opts] @returns {Promise<ApiResponse>} */
 const apiFetch = (url, opts = {}) => {
   const { headers, ...rest } = opts;
   return fetch(`${BASE_URL}${url}`, {
@@ -15,6 +27,7 @@ const apiFetch = (url, opts = {}) => {
   }).then(handleResponse);
 };
 
+/** @param {Response} res @returns {Promise<ApiResponse>} */
 const handleResponse = async (res) => {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
@@ -40,6 +53,7 @@ const handleResponse = async (res) => {
         }
       }
     }
+    /** @type {ApiError} */
     const err = new Error(data.message || `Request failed: ${res.status}`);
     err.code = data.code;
     throw err;
@@ -49,6 +63,7 @@ const handleResponse = async (res) => {
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
 
+/** @param {Record<string, any>} body */
 export const register = (body) =>
   fetch(`${BASE_URL}/api/auth/register`, {
     method: 'POST',
@@ -57,6 +72,7 @@ export const register = (body) =>
     body: JSON.stringify(body),
   }).then(handleResponse);
 
+/** @param {string} identifier @param {string} password */
 export const login = (identifier, password) =>
   fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
@@ -65,6 +81,7 @@ export const login = (identifier, password) =>
     body: JSON.stringify({ identifier, password }),
   }).then(handleResponse);
 
+/** @param {string} credential */
 export const verifyGoogleToken = (credential) =>
   fetch(`${BASE_URL}/api/auth/google/verify`, {
     method: 'POST',
@@ -85,20 +102,24 @@ export const logoutAllDevices = () =>
 export const getSessions = () =>
   apiFetch('/api/auth/sessions');
 
+/** @param {string} id */
 export const revokeSession = (id) =>
   apiFetch(`/api/auth/sessions/${id}`, { method: 'DELETE' });
 
 export const getConnectors = () =>
   apiFetch('/api/auth/connectors');
 
+/** @param {string} clientId */
 export const revokeConnector = (clientId) =>
   apiFetch(`/api/auth/connectors/${encodeURIComponent(clientId)}`, { method: 'DELETE' });
 
+/** @param {string} token */
 export const verifyEmail = (token) =>
   fetch(`${BASE_URL}/api/auth/verify-email/${encodeURIComponent(token)}`, {
     credentials: 'include',
   }).then(handleResponse);
 
+/** @param {string} email */
 export const resendVerification = (email) =>
   fetch(`${BASE_URL}/api/auth/resend-verification`, {
     method: 'POST',
@@ -110,9 +131,11 @@ export const resendVerification = (email) =>
 export const deleteAccount = () =>
   apiFetch('/api/auth/account', { method: 'DELETE' });
 
+/** @param {Record<string, any>} body */
 export const changePassword = (body) =>
   apiFetch('/api/auth/password', { method: 'PATCH', body: JSON.stringify(body) });
 
+/** @param {string} email */
 export const forgotPassword = (email) =>
   fetch(`${BASE_URL}/api/auth/forgot-password`, {
     method: 'POST',
@@ -120,6 +143,7 @@ export const forgotPassword = (email) =>
     body: JSON.stringify({ email }),
   }).then(handleResponse);
 
+/** @param {string} token @param {string} newPassword */
 export const resetPassword = (token, newPassword) =>
   fetch(`${BASE_URL}/api/auth/reset-password`, {
     method: 'POST',
@@ -129,6 +153,7 @@ export const resetPassword = (token, newPassword) =>
 
 // ── Transactions ──────────────────────────────────────────────────────────────
 
+/** @param {TransactionQuery} [params] */
 export const getTransactions = (params = {}) => {
   const qs = new URLSearchParams();
   if (params.month)    qs.set('month',    params.month);
@@ -136,8 +161,8 @@ export const getTransactions = (params = {}) => {
   if (params.search)   qs.set('search',   params.search);
   if (params.sortBy)   qs.set('sortBy',   params.sortBy);
   if (params.order)    qs.set('order',    params.order);
-  if (params.page)     qs.set('page',     params.page);
-  if (params.limit)    qs.set('limit',    params.limit);
+  if (params.page)     qs.set('page',     String(params.page));
+  if (params.limit)    qs.set('limit',    String(params.limit));
   qs.set('tz', browserTz());
   // Backend route is GET /api/transaction/:type? where type ∈ {income, expense}.
   // Anything else is treated as "all" and the path stays bare.
@@ -145,27 +170,34 @@ export const getTransactions = (params = {}) => {
   return apiFetch(`/api/transaction${typePath}${qs.toString() ? `?${qs}` : ''}`);
 };
 
+/** @param {Record<string, any>} body */
 export const addTransaction = (body) =>
   apiFetch('/api/transaction', { method: 'POST', body: JSON.stringify(body) });
 
+/** @param {string} id */
 export const deleteTransaction = (id) =>
   apiFetch(`/api/transaction/${id}`, { method: 'DELETE' });
 
+/** @param {string} id @param {Record<string, any>} patch */
 export const updateTransaction = (id, patch) =>
   apiFetch(`/api/transaction/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 
+/** @param {string} start @param {string} end */
 export const getRangeTransactions = (start, end) =>
   apiFetch(`/api/transaction/range/${start}/${end}?tz=${encodeURIComponent(browserTz())}`);
 
+/** @param {number} monthly @param {number} spend */
 export const getRecommendation = (monthly, spend) =>
   apiFetch(`/api/transaction/recommendation/${monthly}/${spend}?tz=${encodeURIComponent(browserTz())}`);
 
+/** @param {string|null} [type] */
 export const getCategorySuggestions = (type = null) => {
-  const qs = new URLSearchParams({ hour: new Date().getHours() });
+  const qs = new URLSearchParams({ hour: String(new Date().getHours()) });
   if (type) qs.set('type', type);
   return apiFetch(`/api/transaction/category/suggestions?${qs}`);
 };
 
+/** @param {string|null} [type] @param {{ recent?: boolean }} [opts] */
 export const getCategories = (type = null, { recent = false } = {}) => {
   const qs = new URLSearchParams();
   if (type) qs.set('type', type);
@@ -174,27 +206,30 @@ export const getCategories = (type = null, { recent = false } = {}) => {
   return apiFetch(`/api/transaction/category${q ? `?${q}` : ''}`);
 };
 
+/** @param {number|string} year @param {number|string|null} [month] */
 export const getAnalytics = (year, month = null) => {
-  const qs = new URLSearchParams({ year, tz: browserTz() });
-  if (month) qs.set('month', month);
+  const qs = new URLSearchParams({ year: String(year), tz: browserTz() });
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/transaction/analytics?${qs}`);
 };
 
 // Top merchants for a period. Merchants are derived from description text on
 // read, so the period is the only thing to pass.
+/** @param {number|string} year @param {number|string|null} [month] @param {number|null} [limit] */
 export const getMerchants = (year, month = null, limit = null) => {
-  const qs = new URLSearchParams({ year, tz: browserTz() });
-  if (month) qs.set('month', month);
-  if (limit) qs.set('limit', limit);
+  const qs = new URLSearchParams({ year: String(year), tz: browserTz() });
+  if (month) qs.set('month', String(month));
+  if (limit) qs.set('limit', String(limit));
   return apiFetch(`/api/transaction/merchants?${qs}`);
 };
 
 export const getAnomalies = () =>
   apiFetch(`/api/transaction/anomalies?tz=${encodeURIComponent(browserTz())}`);
 
+/** @param {string|null} [month] */
 export const getExplainability = (month = null) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (month) qs.set('month', month);
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/transaction/explain?${qs}`);
 };
 
@@ -206,9 +241,10 @@ export const getTimeToZero = () =>
 
 // Money Recap — monthly in-app "wrapped". Pass a YYYY-MM month, or omit for the
 // most recent complete month.
+/** @param {string|null} [month] */
 export const getRecap = (month = null) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (month) qs.set('month', month);
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/transaction/recap?${qs}`);
 };
 
@@ -218,9 +254,10 @@ export const getRunway = () =>
 
 // Year-over-year — a complete month against the same month last year. Returns
 // available:false when either window has no snapshot, so the card can stay hidden.
+/** @param {string|null} [month] */
 export const getYearOverYear = (month = null) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (month) qs.set('month', month);
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/transaction/year-over-year?${qs}`);
 };
 
@@ -233,6 +270,7 @@ export const refreshMLInsights = () =>
 export const getActiveMonths = () =>
   apiFetch('/api/transaction/active-months');
 
+/** @param {string} yearMonth @param {number} amount @param {boolean} [updateDefault] */
 export const setBudget = (yearMonth, amount, updateDefault = false) =>
   apiFetch(`/api/transaction/budget/${yearMonth}`, {
     method: 'PUT',
@@ -240,6 +278,7 @@ export const setBudget = (yearMonth, amount, updateDefault = false) =>
   });
 
 // FormData upload — no Content-Type header (browser sets multipart boundary)
+/** @param {File|File[]} files */
 export const importCsv = (files) => {
   const form = new FormData();
   const list = Array.isArray(files) ? files : [files];
@@ -254,15 +293,18 @@ export const importCsv = (files) => {
 
 // ── Goals ─────────────────────────────────────────────────────────────────────
 
+/** @param {string} description @param {number} price @param {string} [kind] @param {number} [savedAmount] */
 export const addGoal = (description, price, kind = 'general', savedAmount = 0) =>
   apiFetch('/api/goal/add', { method: 'POST', body: JSON.stringify({ description, price, kind, savedAmount }) });
 
 export const getAllGoals = () =>
   apiFetch('/api/goal/goals');
 
+/** @param {string} id @param {Record<string, any>} patch */
 export const updateGoal = (id, patch) =>
   apiFetch(`/api/goal/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 
+/** @param {string} id */
 export const deleteGoal = (id) =>
   apiFetch(`/api/goal/${id}`, { method: 'DELETE' });
 
@@ -273,12 +315,14 @@ export const getNetWorth = () =>
 
 // Replaces the whole balance sheet — the backend recomputes totals and upserts
 // the current month's snapshot, so tz decides which month the point lands in.
+/** @param {Array<Record<string, any>>} assets @param {Array<Record<string, any>>} liabilities */
 export const saveNetWorth = (assets, liabilities) =>
   apiFetch(`/api/networth?tz=${encodeURIComponent(browserTz())}`, {
     method: 'PUT',
     body: JSON.stringify({ assets, liabilities }),
   });
 
+/** @param {number} [limit] */
 export const getNetWorthHistory = (limit = 12) =>
   apiFetch(`/api/networth/history?limit=${limit}`);
 
@@ -287,13 +331,16 @@ export const getNetWorthHistory = (limit = 12) =>
 export const getProfile = () =>
   apiFetch('/api/profile');
 
+/** @param {Record<string, any>} body */
 export const updateIdentity = (body) =>
   apiFetch('/api/profile/identity', { method: 'PATCH', body: JSON.stringify(body) });
 
+/** @param {Record<string, any>} body */
 export const updatePreferences = (body) =>
   apiFetch('/api/profile/preferences', { method: 'PATCH', body: JSON.stringify(body) });
 
 // Returns a raw Response (CSV blob) — caller handles the blob directly
+/** @param {Record<string, string>} [params] @returns {Promise<Response>} */
 export const exportTransactions = (params = {}) => {
   const qs = new URLSearchParams({ tz: browserTz(), ...params });
   return fetch(`${BASE_URL}/api/profile/export?${qs}`, { credentials: 'include' });
@@ -312,6 +359,7 @@ export const getSmartRecommendations = () =>
 // One-tap allocation of a surplus or windfall into a goal. Atomic per-goal
 // increment server-side; writes the state that suppresses the prompting nudge.
 // body: { source: 'surplus'|'windfall', sourceKey, goalId, amount }
+/** @param {{ source: string, sourceKey?: string, goalId: string, amount: number }} body */
 export const allocateToGoal = (body) =>
   apiFetch('/api/recommendations/allocate', { method: 'POST', body: JSON.stringify(body) });
 
@@ -320,29 +368,33 @@ export const getWindfall = () =>
   apiFetch(`/api/recommendations/windfall?tz=${encodeURIComponent(browserTz())}`);
 
 // Zakat-maal estimate from net-worth holdings + social-group giving YTD.
+/** @param {number|null} [nisab] */
 export const getZakat = (nisab = null) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (nisab) qs.set('nisab', nisab);
+  if (nisab) qs.set('nisab', String(nisab));
   return apiFetch(`/api/recommendations/zakat?${qs}`);
 };
 
 // ── Category groups ───────────────────────────────────────────────────────────
 
+/** @param {string} [month] */
 export const getGroupSummary = (month) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (month) qs.set('month', month);
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/category/group-summary?${qs}`);
 };
 
 // ── Group budgets (envelope-lite soft caps) ───────────────────────────────────
 
+/** @param {string} [month] */
 export const getGroupBudgets = (month) => {
   const qs = new URLSearchParams({ tz: browserTz() });
-  if (month) qs.set('month', month);
+  if (month) qs.set('month', String(month));
   return apiFetch(`/api/group-budget?${qs}`);
 };
 
 // amount <= 0 / null clears the cap
+/** @param {string} group @param {number|null} amount */
 export const setGroupBudget = (group, amount) =>
   apiFetch(`/api/group-budget/${group}`, {
     method: 'PUT',
@@ -352,6 +404,7 @@ export const setGroupBudget = (group, amount) =>
 export const classifyAllCategories = () =>
   apiFetch('/api/category/classify-all', { method: 'POST' });
 
+/** @param {string} categoryId @param {string} group */
 export const setCategoryGroup = (categoryId, group) =>
   apiFetch(`/api/category/${categoryId}/group`, {
     method: 'PATCH',
@@ -362,6 +415,7 @@ export const setCategoryGroup = (categoryId, group) =>
 export const listAllCategories = () =>
   apiFetch('/api/category');
 
+/** @param {string} categoryId @param {string} newName */
 export const renameCategoryApi = (categoryId, newName) =>
   apiFetch(`/api/category/${categoryId}/rename`, {
     method: 'PATCH',
@@ -369,6 +423,7 @@ export const renameCategoryApi = (categoryId, newName) =>
     body: JSON.stringify({ name: newName }),
   });
 
+/** @param {string} categoryId */
 export const deleteCategoryApi = (categoryId) =>
   apiFetch(`/api/category/${categoryId}`, { method: 'DELETE' });
 
@@ -380,12 +435,14 @@ export const repairCategoryTypes = () =>
 export const getInsightDismissals = () =>
   apiFetch('/api/insights/dismissals');
 
+/** @param {{ kind: string, subject: string, reason?: string }} arg */
 export const dismissInsight = ({ kind, subject, reason }) =>
   apiFetch('/api/insights/dismissals', {
     method: 'POST',
     body: JSON.stringify({ kind, subject, reason }),
   });
 
+/** @param {string} id */
 export const restoreInsight = (id) =>
   apiFetch(`/api/insights/dismissals/${id}`, { method: 'DELETE' });
 
@@ -394,18 +451,22 @@ export const restoreInsight = (id) =>
 export const getProjects = () =>
   apiFetch('/api/projects');
 
+/** @param {Record<string, any>} body */
 export const createProject = (body) =>
   apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(body) });
 
+/** @param {string} id @param {Record<string, any>} patch */
 export const updateProject = (id, patch) =>
   apiFetch(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
 
 // Deletes the grouping only — the transactions stay in the ledger.
+/** @param {string} id */
 export const deleteProject = (id) =>
   apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
 
 // Either { transactionIds: [...] } or { from, to } for a trip already spent.
 // tz matters for the range form: without it the server reads the day boundaries as UTC.
+/** @param {string} id @param {Record<string, any>} body */
 export const tagProjectTransactions = (id, body) =>
   apiFetch(`/api/projects/${id}/tag?tz=${encodeURIComponent(browserTz())}`, {
     method: 'POST',

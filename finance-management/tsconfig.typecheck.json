@@ -1,0 +1,24 @@
+{
+  "// opt-in": "checkJs is off on purpose. A file is checked only once it carries // @ts-check, so the roster below grows one reviewed file at a time.",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "target": "es2022",
+    "module": "node16",
+    "moduleResolution": "node16",
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "files": [
+    "dtos/base.dto.js",
+    "dtos/allocation.dto.js",
+    "dtos/auth.dto.js",
+    "dtos/goal.dto.js",
+    "dtos/insightDismissal.dto.js",
+    "dtos/netWorth.dto.js",
+    "dtos/project.dto.js",
+    "dtos/transaction.dto.js"
+  ]
+}

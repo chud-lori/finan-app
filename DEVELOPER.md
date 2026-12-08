@@ -1554,6 +1554,42 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 
+### Type checking (opt-in, per file)
+
+The codebase is JavaScript and stays that way. Rather than convert it, files
+carry `// @ts-check` and JSDoc types, and `tsc` checks only those files:
+
+```bash
+cd finance-management     && bun run typecheck
+cd finance-management-fe  && npm run typecheck
+```
+
+`checkJs` is **off** in both `tsconfig.typecheck.json` files. A file is checked
+only when it both carries `// @ts-check` and appears in that config's `files`
+roster, so adding a file is a deliberate two-line change and an unannotated file
+can never start failing the build by accident.
+
+Currently opted in:
+
+| File | Why it earns the types |
+|------|------------------------|
+| `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
+| `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
+| `finance-management/dtos/*.js` | The request-validation and response-shaping boundary, all 8 files |
+
+Two deliberate limits:
+
+- **The config is named `tsconfig.typecheck.json`, not `tsconfig.json`.** A file
+  called `tsconfig.json` makes Next.js treat the app as a TypeScript project and
+  rewrite it on the next build
+- **Only the annotated file is checked, not its callers.** A wrong argument
+  passed from a component to `api.js` is still not caught. Call-site checking
+  needs those components opted in too
+
+Mongoose is the weak spot: `Model.statics` does not survive into the inferred
+type, so `dtos/insightDismissal.dto.js` casts the model once to read the
+constants off it. Aggregation pipelines return `any[]` for the same reason.
+
 ---
 
 ## API reference

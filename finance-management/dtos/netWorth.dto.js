@@ -1,3 +1,4 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 const { ASSET_TYPES, LIABILITY_TYPES } = require('../models/netWorth.model');
 
@@ -6,11 +7,13 @@ const MAX_LABEL  = 60;
 const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // Same treatment as transaction.dto.js#sanitizeText — a label must never round-trip as markup.
-const sanitizeLabel = (value) =>
+const sanitizeLabel = (/** @type {any} */ value) =>
     String(value).replace(/<[^>]*>/g, '').replace(/\0/g, '').trim().slice(0, MAX_LABEL);
 
 // `rows` is only meaningful when `errors` is empty.
+/** @param {any} input @param {string} field @param {string[]} allowedTypes */
 const parseHoldings = (input, field, allowedTypes) => {
+    /** @type {string[]} */
     const errors = [];
     if (input === undefined) return { rows: undefined, errors };
     if (!Array.isArray(input)) {
@@ -22,6 +25,7 @@ const parseHoldings = (input, field, allowedTypes) => {
         return { rows: [], errors };
     }
 
+    /** @type {Array<Record<string, any>>} */
     const rows = [];
     input.forEach((row, i) => {
         if (!row || typeof row !== 'object' || Array.isArray(row)) {
@@ -45,6 +49,7 @@ const parseHoldings = (input, field, allowedTypes) => {
 };
 
 class UpdateNetWorthRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         const a = parseHoldings(data.assets, 'assets', ASSET_TYPES);
@@ -62,12 +67,14 @@ class UpdateNetWorthRequestDTO extends BaseRequestDTO {
     }
 }
 
+/** @param {Array<Record<string, any>>} rows */
 const sum = (rows) => Math.round((rows || []).reduce((s, r) => s + (r.amount || 0), 0));
 
 class NetWorthResponseDTO {
+    /** @param {Record<string, any>} doc */
     constructor(doc) {
-        const assets      = (doc?.assets      || []).map(r => ({ label: r.label, amount: r.amount, type: r.type }));
-        const liabilities = (doc?.liabilities || []).map(r => ({ label: r.label, amount: r.amount, type: r.type }));
+        const assets      = (doc?.assets      || []).map((/** @type {Record<string, any>} */ r) => ({ label: r.label, amount: r.amount, type: r.type }));
+        const liabilities = (doc?.liabilities || []).map((/** @type {Record<string, any>} */ r) => ({ label: r.label, amount: r.amount, type: r.type }));
         this.assets           = assets;
         this.liabilities      = liabilities;
         this.totalAssets      = sum(assets);
@@ -78,8 +85,9 @@ class NetWorthResponseDTO {
 }
 
 class NetWorthHistoryResponseDTO {
+    /** @param {Array<Record<string, any>>} snapshots */
     constructor(snapshots) {
-        this.history = (snapshots || []).map(s => ({
+        this.history = (snapshots || []).map((/** @type {Record<string, any>} */ s) => ({
             yearMonth:   s.yearMonth,
             assets:      s.assets,
             liabilities: s.liabilities,

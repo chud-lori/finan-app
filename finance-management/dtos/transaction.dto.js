@@ -1,3 +1,4 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 
 // Mirrors the schema caps on Transaction.description and Category.name.
@@ -5,7 +6,7 @@ const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_CATEGORY_LENGTH = 100;
 
 // Strip HTML tags and null bytes from text — prevents stored XSS
-const sanitizeText = (s) => typeof s === 'string'
+const sanitizeText = (/** @type {any} */ s) => typeof s === 'string'
   ? s.replace(/<[^>]*>/g, '').replace(/\0/g, '').trim()
   : s;
 
@@ -13,6 +14,7 @@ const sanitizeText = (s) => typeof s === 'string'
  * Add Transaction Request DTO
  */
 class AddTransactionRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.description = sanitizeText(data.description);
@@ -25,6 +27,7 @@ class AddTransactionRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!this.description || typeof this.description !== 'string') {
             errors.push('Description is required and must be a string');
@@ -59,6 +62,7 @@ class AddTransactionRequestDTO extends BaseRequestDTO {
  * Transaction Response DTO
  */
 class TransactionResponseDTO {
+    /** @param {Record<string, any>} transaction */
     constructor(transaction) {
         this.id = transaction._id;
         this.description = transaction.description;
@@ -77,6 +81,7 @@ class TransactionResponseDTO {
  * Balance Response DTO
  */
 class BalanceResponseDTO {
+    /** @param {Record<string, any>} balance */
     constructor(balance) {
         this.id = balance._id;
         this.amount = balance.amount;
@@ -88,6 +93,7 @@ class BalanceResponseDTO {
  * Add Transaction Response DTO
  */
 class AddTransactionResponseDTO {
+    /** @param {Record<string, any>} transaction @param {Record<string, any>} balance */
     constructor(transaction, balance) {
         this.transaction = new TransactionResponseDTO(transaction);
         this.balance = new BalanceResponseDTO(balance);
@@ -98,8 +104,9 @@ class AddTransactionResponseDTO {
  * Get Transactions Response DTO
  */
 class GetTransactionsResponseDTO {
+    /** @param {Array<Record<string, any>>} transactions @param {Record<string, any>} balance @param {Record<string, any>} [meta] */
     constructor(transactions, balance, meta = {}) {
-        this.transactions = transactions.map(t => new TransactionResponseDTO(t));
+        this.transactions = transactions.map((/** @type {Record<string, any>} */ t) => new TransactionResponseDTO(t));
         this.balance = balance ? new BalanceResponseDTO(balance) : null;
         this.total = meta.total ?? transactions.length;
         this.page = meta.page ?? 1;
@@ -112,10 +119,11 @@ class GetTransactionsResponseDTO {
  * Transaction Summary Response DTO
  */
 class TransactionSummaryResponseDTO {
+    /** @param {Record<string, any>} income @param {Record<string, any>} expense @param {Record<string, any>} transactions */
     constructor(income, expense, transactions) {
         this.income = income;
         this.expense = expense;
-        this.transactions = transactions.map(t => new TransactionResponseDTO(t));
+        this.transactions = transactions.map((/** @type {Record<string, any>} */ t) => new TransactionResponseDTO(t));
     }
 }
 
@@ -123,6 +131,7 @@ class TransactionSummaryResponseDTO {
  * Recommendation Response DTO
  */
 class RecommendationResponseDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         this.actualSpend = data.actualSpend;
         this.projectedTotal = data.projectedTotal;
@@ -150,6 +159,7 @@ class RecommendationResponseDTO {
  * Category Response DTO
  */
 class CategoryResponseDTO {
+    /** @param {Record<string, any>} categories */
     constructor(categories) {
         this.categories = categories;
     }
@@ -159,8 +169,9 @@ class CategoryResponseDTO {
  * Get By Date Response DTO
  */
 class GetByDateResponseDTO {
+    /** @param {Array<Record<string, any>>} transactions */
     constructor(transactions) {
-        this.transactions = transactions.map(t => new TransactionResponseDTO(t));
+        this.transactions = transactions.map((/** @type {Record<string, any>} */ t) => new TransactionResponseDTO(t));
     }
 }
 
@@ -168,6 +179,7 @@ class GetByDateResponseDTO {
  * Delete Transaction Response DTO
  */
 class DeleteTransactionResponseDTO {
+    /** @param {Record<string, any>} transaction */
     constructor(transaction) {
         this.id = transaction._id;
         this.description = transaction.description;
@@ -184,8 +196,9 @@ class DeleteTransactionResponseDTO {
  * Seed Category Response DTO
  */
 class SeedCategoryResponseDTO {
+    /** @param {Array<Record<string, any>>} categories */
     constructor(categories) {
-        this.categories = categories.map(cat => ({ name: cat.name }));
+        this.categories = categories.map((/** @type {Record<string, any>} */ cat) => ({ name: cat.name }));
     }
 }
 
@@ -196,8 +209,9 @@ class SeedCategoryResponseDTO {
  * [a-z ] only, so no user markup survives into it.
  */
 class MerchantsResponseDTO {
+    /** @param {Record<string, any>} result @param {Record<string, any>} meta */
     constructor(result, meta = {}) {
-        this.merchants = (result.merchants || []).map(m => ({
+        this.merchants = (result.merchants || []).map((/** @type {Record<string, any>} */ m) => ({
             key: m.key,
             total: m.total,
             count: m.count,

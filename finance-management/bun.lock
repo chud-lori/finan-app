@@ -32,11 +32,13 @@
         "winston-daily-rotate-file": "^5.0.0",
       },
       "devDependencies": {
+        "@types/node": "^26.6.11",
         "chai": "^4.3.10",
         "chai-http": "^4.3.0",
         "mocha": "^11.7.6",
         "moment": "^2.30.1",
         "mongodb-memory-server": "^10.2.1",
+        "typescript": "6.0.3",
       },
     },
   },
@@ -114,7 +116,7 @@
 
     "@types/json-schema": ["@types/json-schema@7.0.15", "", {}, ""],
 
-    "@types/node": ["@types/node@26.6.5", "", { "dependencies": { "undici-types": "~8.9.0" } }, ""],
+    "@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
 
     "@types/superagent": ["@types/superagent@4.1.13", "", { "dependencies": { "@types/cookiejar": "*", "@types/node": "*" } }, ""],
 
@@ -698,6 +700,8 @@
 
     "type-is": ["type-is@1.6.18", "", { "dependencies": { "media-typer": "0.3.0", "mime-types": "~2.1.24" } }, ""],
 
+    "typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
     "ua-is-frozen": ["ua-is-frozen@0.1.2", "", {}, ""],
 
     "ua-parser-js": ["ua-parser-js@2.0.10", "", { "dependencies": { "detect-europe-js": "^0.1.2", "is-standalone-pwa": "^0.1.1", "ua-is-frozen": "^0.1.2" }, "bin": "script/cli.js" }, ""],
@@ -759,6 +763,8 @@
     "@isaacs/cliui/strip-ansi": ["strip-ansi@7.2.0", "", { "dependencies": { "ansi-regex": "^6.2.2" } }, ""],
 
     "@isaacs/cliui/wrap-ansi": ["wrap-ansi@8.1.0", "", { "dependencies": { "ansi-styles": "^6.1.0", "string-width": "^5.0.1", "strip-ansi": "^7.0.1" } }, ""],
+
+    "@types/superagent/@types/node": ["@types/node@26.6.5", "", { "dependencies": { "undici-types": "~8.9.0" } }, ""],
 
     "basic-auth/safe-buffer": ["safe-buffer@5.1.2", "", {}, ""],
 

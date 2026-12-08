@@ -1,3 +1,4 @@
+// @ts-check
 const moment = require('moment-timezone');
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 const { sanitizeText } = require('./transaction.dto');
@@ -6,9 +7,10 @@ const MAX_NAME   = 100;
 const MAX_BUDGET = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 const MAX_TAG_IDS = 500;
 
-const isDate = (value) => typeof value === 'string' && moment(value, 'YYYY-MM-DD', true).isValid();
+const isDate = (/** @type {any} */ value) => typeof value === 'string' && moment(value, 'YYYY-MM-DD', true).isValid();
 
 class CreateProjectRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.name      = typeof data.name === 'string' ? sanitizeText(data.name) : data.name;
@@ -18,6 +20,7 @@ class CreateProjectRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!this.name || typeof this.name !== 'string') {
             errors.push('name is required and must be a string');
@@ -42,6 +45,7 @@ class CreateProjectRequestDTO extends BaseRequestDTO {
 
 // Every field is optional; `undefined` means "leave it alone" and only `endDate` accepts an explicit null.
 class UpdateProjectRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.name    = typeof data.name === 'string' ? sanitizeText(data.name) : data.name;
@@ -51,6 +55,7 @@ class UpdateProjectRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (this.name !== undefined && (!this.name || typeof this.name !== 'string' || this.name.length > MAX_NAME)) {
             errors.push(`name must be a non-empty string of at most ${MAX_NAME} characters`);
@@ -74,6 +79,7 @@ class UpdateProjectRequestDTO extends BaseRequestDTO {
 
 // Two ways to select rows: an explicit id list from the ledger view, or a date range for tagging retroactively.
 class TagProjectRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.transactionIds = data.transactionIds;
@@ -82,6 +88,7 @@ class TagProjectRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         const byIds   = this.transactionIds !== undefined;
         const byRange = this.from !== undefined || this.to !== undefined;
@@ -111,6 +118,7 @@ class TagProjectRequestDTO extends BaseRequestDTO {
 }
 
 class ProjectResponseDTO {
+    /** @param {Record<string, any>} doc @param {Record<string, any>} totals */
     constructor(doc, totals = {}) {
         const budget = Math.round(doc.budget || 0);
         const spend  = Math.round(totals.spend || 0);

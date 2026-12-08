@@ -1,9 +1,11 @@
+// @ts-check
 const { BaseRequestDTO, BaseResponseDTO } = require('./base.dto');
 
 // The bound controllers/profile.js#updateIdentity already applies, so creation and update agree.
 const MAX_NAME_LENGTH = 100;
 
 class RegisterRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         this.name = data.name;
@@ -14,6 +16,7 @@ class RegisterRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!this.name || typeof this.name !== 'string') {
             errors.push('Name is required and must be a string');
@@ -36,6 +39,7 @@ class RegisterRequestDTO extends BaseRequestDTO {
 }
 
 class LoginRequestDTO extends BaseRequestDTO {
+    /** @param {Record<string, any>} data */
     constructor(data) {
         super(data);
         // 'username' is the legacy field name, still accepted.
@@ -44,6 +48,7 @@ class LoginRequestDTO extends BaseRequestDTO {
     }
 
     validate() {
+        /** @type {string[]} */
         const errors = [];
         if (!this.identifier || typeof this.identifier !== 'string') {
             errors.push('Username or email is required');
@@ -56,6 +61,7 @@ class LoginRequestDTO extends BaseRequestDTO {
 }
 
 class UserResponseDTO {
+    /** @param {Record<string, any>} user */
     constructor(user) {
         this.id = user._id;
         this.name = user.name;
@@ -66,6 +72,7 @@ class UserResponseDTO {
 }
 
 class BalanceResponseDTO {
+    /** @param {Record<string, any>} balance */
     constructor(balance) {
         this.id = balance._id;
         this.amount = balance.amount;
@@ -74,6 +81,7 @@ class BalanceResponseDTO {
 }
 
 class RegisterResponseDTO {
+    /** @param {Record<string, any>} user @param {Record<string, any>} balance */
     constructor(user, balance) {
         this.user = new UserResponseDTO(user);
         this.balance = new BalanceResponseDTO(balance);
@@ -81,6 +89,7 @@ class RegisterResponseDTO {
 }
 
 class LoginResponseDTO {
+    /** @param {string} token @param {Record<string, any>} user */
     constructor(token, user) {
         this.token = token;
         this.token_type = 'bearer';
@@ -92,6 +101,7 @@ class LoginResponseDTO {
 }
 
 class AuthCheckResponseDTO {
+    /** @param {boolean} isAuthorized */
     constructor(isAuthorized) {
         this.authorized = isAuthorized;
     }
