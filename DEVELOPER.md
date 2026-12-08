@@ -71,7 +71,8 @@ finan-app/                          ← monorepo root
 │   ├── Dockerfile
 │   ├── controllers/
 │   │   ├── auth.js                 ← register, login, Google OAuth, sessions, password reset; seeds default categories on new signup
-│   │   ├── transaction.js          ← CRUD, analytics, insights, import/export, ML proxy; lazy category seed on first getCategory call
+│   │   ├── transaction.js          ← CRUD, affordability, import/export; lazy category seed on first getCategory call
+│   │   ├── transactionAnalytics.js ← analytics, anomalies, explainability, recurring, recap, runway, ML insight cache
 │   │   ├── category.js             ← group summary (includes _id), classify-all, group override, list, rename, delete (all mutations by _id)
 │   │   ├── goal.js                 ← savings goals
 │   │   ├── profile.js              ← profile, preferences, CSV export, balance reconcile
@@ -377,8 +378,8 @@ Transaction `type` is only `income | expense` — there is no `transfer`. Invest
 | Metric | Where | Treatment |
 |--------|-------|-----------|
 | Savings rate | `controllers/gamification.js#computeHealth` | `(income − nonSavingsExpense) / income` — savings-group outflow is excluded from the expense figure (also excluded from the emergency-fund avg-expense and budget-pace denominators). |
-| Explainability spend | `controllers/transaction.js#getExplainability` | savings-group txns dropped from `totalOutcome`, top categories and the MoM baseline. |
-| Anomaly baseline (rule) | `controllers/transaction.js#getAnomalies` | savings-group txns removed from the current set, historical baseline and the "first-time category" signal. |
+| Explainability spend | `controllers/transactionAnalytics.js#getExplainability` | savings-group txns dropped from `totalOutcome`, top categories and the MoM baseline. |
+| Anomaly baseline (rule) | `controllers/transactionAnalytics.js#getAnomalies` | savings-group txns removed from the current set, historical baseline and the "first-time category" signal. |
 | Anomaly baseline (ML) | `services/ml/anomaly.js#detectAnomalies` | skips any tx flagged `is_savings`; the flag is set in `_runMLPipeline` and savings-group outflow is also excluded from the forecast's `daily_totals`. |
 | Spending calendar | `finance-management-fe/lib/spendingCalendar.js#buildDailySpend` | savings-group categories (from `GET /api/category/group-summary`) are dropped before the per-day totals, so a payday investment transfer never colours the day as heavy spending. |
 | 50/30/20 | `finance-management-fe/lib/ruleSplit.js#buildRuleSplit` | savings bucket = `savingsGroup + max(income − nonSavingsExpense − savingsGroup, 0)`. |
