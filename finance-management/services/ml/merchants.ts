@@ -1,19 +1,24 @@
-// @ts-check
 // One pass over the period's expenses, nothing stored. Keys strip filler; recurring keys raw.
-const { merchantKey } = require('../../helpers/merchantKey');
+import type { MlTransaction } from './types';
+import { merchantKey } from '../../helpers/merchantKey';
 
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 50;
 const MIN_TXNS = 2; // one purchase is not a spending pattern
 
-/** @typedef {{ key: string, total: number, count: number, txIds: string[], categories: Map<string, number>, lastDate: string|null }} MerchantGroup */
+export interface MerchantGroup {
+  key: string;
+  total: number;
+  count: number;
+  txIds: string[];
+  categories: Map<string, number>;
+  lastDate: string | null;
+}
 
-/** @param {number} part @param {number} whole @returns {number} */
-const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+const pct = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 
-// The category the merchant mostly sits in — one stray re-tag shouldn't rename it.
-/** @param {Map<string, number>} counts @returns {string} */
-const dominantCategory = (counts) => {
+// The category the merchant mostly sits in: one stray re-tag shouldn't rename it.
+const dominantCategory = (counts: Map<string, number>): string => {
   let best = '', bestN = 0;
   for (const [category, n] of counts) {
     if (n > bestN) { best = category; bestN = n; }
@@ -21,11 +26,10 @@ const dominantCategory = (counts) => {
   return best;
 };
 
-/**
- * @param {import('./types').MlTransaction[]} transactions
- * @param {{ limit?: number, savingsCategories?: Set<string>|string[]|null }} [opts]
- */
-const topMerchants = (transactions, opts = {}) => {
+const topMerchants = (
+  transactions: MlTransaction[],
+  opts: { limit?: number, savingsCategories?: Set<string> | string[] | null } = {},
+) => {
   const empty = { merchants: [], oneOff: null, total: 0, merchantCount: 0 };
   if (!Array.isArray(transactions) || transactions.length === 0) return empty;
 
@@ -45,8 +49,7 @@ const topMerchants = (transactions, opts = {}) => {
     !savings.has(String(t.category || '').toLowerCase().trim()));
   if (spend.length === 0) return empty;
 
-  /** @type {Map<string, MerchantGroup>} */
-  const groups = new Map();
+  const groups = new Map<string, MerchantGroup>();
   for (const tx of spend) {
     const key = merchantKey(tx.description, { stripFiller: true }) || 'no description';
     let g = groups.get(key);
@@ -65,10 +68,8 @@ const topMerchants = (transactions, opts = {}) => {
   // Share is of the whole non-savings spend, so a row's % survives cutting the list.
   const total = Math.round(spend.reduce((s, t) => s + Number(t.amount), 0));
 
-  /** @type {MerchantGroup[]} */
-  const repeat = [];
-  /** @type {typeof repeat} */
-  const singles = [];
+  const repeat: MerchantGroup[] = [];
+  const singles: MerchantGroup[] = [];
   for (const g of groups.values()) (g.count >= MIN_TXNS ? repeat : singles).push(g);
 
   repeat.sort((a, b) => b.total - a.total);
@@ -95,4 +96,4 @@ const topMerchants = (transactions, opts = {}) => {
   return { merchants, oneOff, total, merchantCount: repeat.length };
 };
 
-module.exports = { topMerchants, DEFAULT_LIMIT, MAX_LIMIT, MIN_TXNS };
+export { topMerchants, DEFAULT_LIMIT, MAX_LIMIT, MIN_TXNS };

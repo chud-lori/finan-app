@@ -1,28 +1,47 @@
-// @ts-check
 // Balance walked forward one day at a time: the everyday pace every day, each bill on its due date, income on its pay dates.
 
 const DAY_MS = 86400000;
 const CHECKPOINT_DAYS = [30, 60, 90];
 
-/** @param {string} iso @returns {Date} */
-const toDate = (iso) => new Date(iso + 'T00:00:00Z');
-/** @param {string} a @param {string} b @returns {number} */
-const daysBetween = (a, b) => Math.round((toDate(b).getTime() - toDate(a).getTime()) / DAY_MS);
-/** @param {string} iso @param {number} n @returns {string} */
-const addDays = (iso, n) => {
+const toDate = (iso: string): Date => new Date(iso + 'T00:00:00Z');
+const daysBetween = (a: string, b: string): number =>
+  Math.round((toDate(b).getTime() - toDate(a).getTime()) / DAY_MS);
+const addDays = (iso: string, n: number): string => {
   const d = toDate(iso);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
 
+export interface ProjectionBill {
+  merchant?: string;
+  dueDate?: string;
+  amount?: number;
+  intervalDays?: number;
+}
+
+export interface ProjectionIncome {
+  nextDate?: string | null;
+  intervalDays?: number;
+  amount?: number;
+}
+
+export interface ProjectionInput {
+  asOf: string;
+  balance: number;
+  dailyPace: number;
+  bills?: ProjectionBill[];
+  income?: ProjectionIncome | null;
+  horizonDays?: number;
+}
+
 // Dates from `first` stepping by `intervalDays`, kept when they fall in [asOf, asOf + horizon]; no interval means one date.
-/**
- * @param {string|null|undefined} first @param {number|null|undefined} intervalDays
- * @param {string} asOf @param {number} horizon @returns {string[]}
- */
-const occurrences = (first, intervalDays, asOf, horizon) => {
-  /** @type {string[]} */
-  const out = [];
+export const occurrences = (
+  first: string | null | undefined,
+  intervalDays: number | null | undefined,
+  asOf: string,
+  horizon: number,
+): string[] => {
+  const out: string[] = [];
   if (!first) return out;
   const step = Math.round(Number(intervalDays) || 0);
   let date = first;
@@ -34,25 +53,23 @@ const occurrences = (first, intervalDays, asOf, horizon) => {
   return out;
 };
 
-/**
- * @param {{ asOf: string, balance: number, dailyPace: number,
- *   bills?: Array<{ merchant?: string, dueDate?: string, amount?: number, intervalDays?: number }>,
- *   income?: { nextDate?: string|null, intervalDays?: number, amount?: number } | null,
- *   horizonDays?: number }} input
- */
-const projectBalance = ({ asOf, balance, dailyPace, bills = [], income = null, horizonDays = 90 }) => {
+export const projectBalance = ({
+  asOf,
+  balance,
+  dailyPace,
+  bills = [],
+  income = null,
+  horizonDays = 90,
+}: ProjectionInput) => {
   const start = Math.round(Number(balance) || 0);
   const pace = Math.max(0, Math.round(Number(dailyPace) || 0));
-  /** @type {Map<number, number>} */
-  const deltaByDay = new Map();
+  const deltaByDay = new Map<number, number>();
   // Something due today has not moved the balance yet, so it lands in the first step rather than on day 0.
-  /** @param {string} date @returns {number} */
-  const dayOf = (date) => Math.max(1, daysBetween(asOf, date));
-  /** @param {string} date @param {number} amount */
-  const book = (date, amount) => deltaByDay.set(dayOf(date), (deltaByDay.get(dayOf(date)) || 0) + amount);
+  const dayOf = (date: string): number => Math.max(1, daysBetween(asOf, date));
+  const book = (date: string, amount: number) =>
+    deltaByDay.set(dayOf(date), (deltaByDay.get(dayOf(date)) || 0) + amount);
 
-  /** @type {Array<{ merchant?: string, date: string, amount: number }>} */
-  const billEvents = [];
+  const billEvents: Array<{ merchant?: string; date: string; amount: number }> = [];
   for (const b of bills || []) {
     const amount = Math.round(Number(b && b.amount));
     if (!(amount > 0)) continue;
@@ -63,8 +80,7 @@ const projectBalance = ({ asOf, balance, dailyPace, bills = [], income = null, h
   }
   billEvents.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-  /** @type {Array<{ date: string, amount: number }>} */
-  const incomeEvents = [];
+  const incomeEvents: Array<{ date: string; amount: number }> = [];
   const incomeAmount = Math.round(Number(income && income.amount) || 0);
   if (income && incomeAmount > 0) {
     for (const date of occurrences(income.nextDate, income.intervalDays, asOf, horizonDays)) {
@@ -76,8 +92,7 @@ const projectBalance = ({ asOf, balance, dailyPace, bills = [], income = null, h
   const points = [{ date: asOf, balance: start }];
   let running = start;
   let lowest = { day: 0, date: asOf, balance: start };
-  /** @type {{ day: number, date: string }|null} */
-  let runsOut = null;
+  let runsOut: { day: number; date: string } | null = null;
   for (let day = 1; day <= horizonDays; day++) {
     running += (deltaByDay.get(day) || 0) - pace;
     const date = addDays(asOf, day);
@@ -93,4 +108,4 @@ const projectBalance = ({ asOf, balance, dailyPace, bills = [], income = null, h
   return { asOf, horizonDays, startBalance: start, dailyPace: pace, points, checkpoints, bills: billEvents, income: incomeEvents, lowest, runsOut };
 };
 
-module.exports = { projectBalance, occurrences, daysBetween, addDays };
+export { daysBetween, addDays };

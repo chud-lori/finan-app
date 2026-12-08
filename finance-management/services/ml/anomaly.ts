@@ -1,13 +1,19 @@
-// @ts-check
 // Baseline is leave-one-out median/MAD: a mean/stddev including the point caps its own z-score.
 
-const { classifyVolatility, LUMPY_TX_PER_MONTH } = require('../../helpers/spendingVolatility');
+import { classifyVolatility, LUMPY_TX_PER_MONTH } from '../../helpers/spendingVolatility';
+import type { MlTransaction, SeasonalContext } from './types';
 
 const MIN_BASELINE  = 2;
 const MZ_SATURATE   = 14;   // modified z at which the severity bar reads full
 
+interface ClassTuning {
+  minMultiple: number;
+  mz: number;
+  flat: number;
+}
+
 // Spiky categories need a bigger jump than flat ones; `flat` is the MAD===0 fallback multiple.
-const CLASS_TUNING = {
+const CLASS_TUNING: Record<string, ClassTuning> = {
   fixed:    { minMultiple: 1.3, mz: 3.5, flat: 1.8 },
   semi:     { minMultiple: 1.5, mz: 3.5, flat: 2.0 },
   flexible: { minMultiple: 3.0, mz: 5.0, flat: 3.0 },
@@ -16,23 +22,24 @@ const CLASS_TUNING = {
 
 const MAD_SCALE = 0.6745; // makes MAD a consistent estimator of sigma for normal data
 
-/** @param {number[]} xs @returns {number} */
-const median = (xs) => {
+const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
-/** @param {number[]} xs @param {number} med @returns {number} */
-const mad = (xs, med) => median(xs.map((x) => Math.abs(x - med)));
+const mad = (xs: number[], med: number): number => median(xs.map((x) => Math.abs(x - med)));
 
-// `category_avg` is really the median — the key name is part of the response contract.
-/**
- * @param {import('./types').MlTransaction} tx @param {number} multiple @param {number} score
- * @param {number} categoryTypical @param {string} category @param {number} baselineCount
- */
-const buildResult = (tx, multiple, score, categoryTypical, category, baselineCount) => {
-  let severity;
+// `category_avg` is really the median: the key name is part of the response contract.
+const buildResult = (
+  tx: MlTransaction,
+  multiple: number,
+  score: number,
+  categoryTypical: number,
+  category: string,
+  baselineCount: number,
+) => {
+  let severity: 'high' | 'medium' | 'low';
   if (multiple >= 3 || score >= 0.7) severity = 'high';
   else if (multiple >= 1.8) severity = 'medium';
   else severity = 'low';
@@ -56,23 +63,20 @@ const buildResult = (tx, multiple, score, categoryTypical, category, baselineCou
   };
 };
 
-/** @param {number} x @returns {number} */
-const clip01 = (x) => Math.max(0, Math.min(1, x));
+const clip01 = (x: number): number => Math.max(0, Math.min(1, x));
 
-/**
- * @param {import('./types').MlTransaction[]} transactions
- * @param {{ seasonal?: import('./types').SeasonalContext|null }} [opts]
- */
-const detectAnomalies = (transactions, opts = {}) => {
+export const detectAnomalies = (
+  transactions: MlTransaction[],
+  opts: { seasonal?: SeasonalContext | null } = {},
+) => {
   if (!Array.isArray(transactions) || transactions.length === 0) return [];
 
   const seasonal = opts.seasonal && opts.seasonal.active
     ? { active: true, multiplier: opts.seasonal.multiplier || 1 }
     : { active: false, multiplier: 1 };
 
-  // Savings-group outflow is money retained, not spent — it must never enter a baseline or be flagged.
-  /** @type {Map<string, import('./types').MlTransaction[]>} */
-  const byCategory = new Map();
+  // Savings-group outflow is money retained, not spent: it must never enter a baseline or be flagged.
+  const byCategory = new Map<string, MlTransaction[]>();
   for (const tx of transactions) {
     if ((tx.type || 'expense') !== 'expense') continue;
     if (tx.is_savings) continue;
@@ -81,16 +85,14 @@ const detectAnomalies = (transactions, opts = {}) => {
     byCategory.set(tx.category, bucket);
   }
 
-  /** @type {Array<Record<string, any>>} */
-  const results = [];
+  const results: Array<Record<string, any>> = [];
   for (const [category, txs] of byCategory) {
     const current = txs.filter((t) => t.is_current_month);
     if (current.length === 0) continue;
     if (txs.length < MIN_BASELINE + 1) continue;
 
     // Prior months only: including the current one lets the spike being judged soften its own gate.
-    /** @type {Record<string, number>} */
-    const monthly = {};
+    const monthly: Record<string, number> = {};
     let priorCount = 0;
     for (const t of txs) {
       if (t.is_current_month) continue;
@@ -101,7 +103,7 @@ const detectAnomalies = (transactions, opts = {}) => {
     const txPerMonth = monthKeys.length > 0 ? priorCount / monthKeys.length : null;
     const { volatility } = classifyVolatility(monthKeys.map((k) => monthly[k]), txPerMonth);
 
-    // Lumpy categories get the flexible gate, but never demote 'fixed' — its small jumps are the real signal.
+    // Lumpy categories get the flexible gate, but never demote 'fixed': its small jumps are the real signal.
     const grp = txs.find((t) => t.group)?.group;
     const lumpy = volatility !== 'fixed' &&
       (grp === 'social' || grp === 'discretionary' ||
@@ -126,7 +128,7 @@ const detectAnomalies = (transactions, opts = {}) => {
 
       const amount   = Number(tx.amount);
       const multiple = amount / med;
-      // Only over-spending is interesting — an unusually cheap coffee is not an alert.
+      // Only over-spending is interesting: an unusually cheap coffee is not an alert.
       if (multiple < tune.minMultiple) continue;
 
       const dev = mad(others, med);
@@ -149,5 +151,3 @@ const detectAnomalies = (transactions, opts = {}) => {
   results.sort((a, b) => b.score - a.score);
   return results.slice(0, 10);
 };
-
-module.exports = { detectAnomalies };

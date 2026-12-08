@@ -40,15 +40,15 @@
     "helpers/windfall.js",
     "helpers/logger.js",
 
-    "services/ml/index.js",
-    "services/ml/keywords.js",
-    "services/ml/classifier.js",
-    "services/ml/anomaly.js",
-    "services/ml/forecast.js",
-    "services/ml/recurring.js",
-    "services/ml/merchants.js",
-    "services/ml/projection.js",
-    "services/ml/recap.js",
-    "services/ml/runway.js"
+    "services/ml/index.ts",
+    "services/ml/keywords.ts",
+    "services/ml/classifier.ts",
+    "services/ml/anomaly.ts",
+    "services/ml/forecast.ts",
+    "services/ml/recurring.ts",
+    "services/ml/merchants.ts",
+    "services/ml/projection.ts",
+    "services/ml/recap.ts",
+    "services/ml/runway.ts"
   ]
 }

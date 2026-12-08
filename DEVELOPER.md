@@ -349,7 +349,7 @@ categoryClassifier.js
         │
         └─ 5. If still unmatched → services/ml.classifyBatch() (in-process)
                     │
-                    ├─ services/ml/classifier.js
+                    ├─ services/ml/classifier.ts
                     │    ├─ Exact keyword match     → confidence 1.0
                     │    ├─ Substring keyword match → confidence 0.9
                     │    └─ TF-IDF char-ngram cosine similarity → confidence if > 0.25
@@ -380,7 +380,7 @@ Transaction `type` is only `income | expense` — there is no `transfer`. Invest
 | Savings rate | `controllers/gamification.js#computeHealth` | `(income − nonSavingsExpense) / income` — savings-group outflow is excluded from the expense figure (also excluded from the emergency-fund avg-expense and budget-pace denominators). |
 | Explainability spend | `controllers/transactionAnalytics.js#getExplainability` | savings-group txns dropped from `totalOutcome`, top categories and the MoM baseline. |
 | Anomaly baseline (rule) | `controllers/transactionAnalytics.js#getAnomalies` | savings-group txns removed from the current set, historical baseline and the "first-time category" signal. |
-| Anomaly baseline (ML) | `services/ml/anomaly.js#detectAnomalies` | skips any tx flagged `is_savings`; the flag is set in `_runMLPipeline` and savings-group outflow is also excluded from the forecast's `daily_totals`. |
+| Anomaly baseline (ML) | `services/ml/anomaly.ts#detectAnomalies` | skips any tx flagged `is_savings`; the flag is set in `_runMLPipeline` and savings-group outflow is also excluded from the forecast's `daily_totals`. |
 | Spending calendar | `finance-management-fe/lib/spendingCalendar.js#buildDailySpend` | savings-group categories (from `GET /api/category/group-summary`) are dropped before the per-day totals, so a payday investment transfer never colours the day as heavy spending. |
 | 50/30/20 | `finance-management-fe/lib/ruleSplit.js#buildRuleSplit` | savings bucket = `savingsGroup + max(income − nonSavingsExpense − savingsGroup, 0)`. |
 | Profile financial identity | `controllers/profile.js#getProfile` | `avgMonthlyExpense`, `avgSavingsRate`, `topCategory` and `spendingStyle` all computed on non-savings expense — see below. |
@@ -905,7 +905,7 @@ Collection: emailverifications
 
 All smart insights and category classification run in-process inside the backend via zero-dependency JS modules.
 
-### Classifier (`services/ml/classifier.js`)
+### Classifier (`services/ml/classifier.ts`)
 
 Three-pass strategy with confidence rounded to 3 decimals:
 
@@ -922,7 +922,7 @@ The TF-IDF corpus + IDF + L2-normalised keyword vectors are precomputed once at 
 
 ---
 
-### Anomaly detection (`services/ml/anomaly.js`)
+### Anomaly detection (`services/ml/anomaly.ts`)
 
 Per-category outlier detector. Each current-month transaction is scored against a **leave-one-out** baseline — the other transactions in the same category — using the median and MAD (median absolute deviation), via the Iglewicz–Hoaglin modified z-score `M = 0.6745 · (x − median) / MAD` with the conventional 3.5 cutoff. User-visible severity is driven by `multiple = amount / median` plus that score, and each result carries `baseline_count` so the UI can state what the comparison was made against.
 
@@ -944,7 +944,7 @@ Guards: only over-spending is reported, and a baseline with no spread at all (`M
 
 The rule-based fallback `getAnomalies` applies the same idea to its mean-ratio test: flag threshold is `{ fixed: 1.5, semi: 2, flexible: 4, unknown: 3 }`×.
 
-**Lumpy-category gate (gotcha#566).** The volatility class is derived from *monthly totals*, but the score runs on a *single transaction*. Low-frequency lumpy categories — social "traktir"/gifts, one big irregular hit a month — read as tame or `unknown`, so a normal 2–3× treat cried wolf. Both detectors now promote a category to the **flexible** bar when either structured lumpiness signal holds: (1) its semantic `group` is `social` or `discretionary` (expected-lumpy by nature), or (2) it posts ≤ 2 transactions per active month. The promotion never touches a genuinely flat `fixed` category, whose small jumps are the real signal. `unknown` was also raised 2→3× so sparse history no longer fires at a low bar. `services/ml/anomaly.js` reads the group off `tx.group` (attached by `_runMLPipeline` from the category → group map); `getAnomalies` loads it directly.
+**Lumpy-category gate (gotcha#566).** The volatility class is derived from *monthly totals*, but the score runs on a *single transaction*. Low-frequency lumpy categories — social "traktir"/gifts, one big irregular hit a month — read as tame or `unknown`, so a normal 2–3× treat cried wolf. Both detectors now promote a category to the **flexible** bar when either structured lumpiness signal holds: (1) its semantic `group` is `social` or `discretionary` (expected-lumpy by nature), or (2) it posts ≤ 2 transactions per active month. The promotion never touches a genuinely flat `fixed` category, whose small jumps are the real signal. `unknown` was also raised 2→3× so sparse history no longer fires at a low bar. `services/ml/anomaly.ts` reads the group off `tx.group` (attached by `_runMLPipeline` from the category → group map); `getAnomalies` loads it directly.
 
 **Seasonal suppression (Seasonal Radar).** During a month the user habitually overspends (Ramadan/Lebaran/holidays — see below), every gate is widened by a multiplier so an expected festive spike is not flagged, while a genuine blow-out still clears the raised bar. `detectAnomalies(transactions, { seasonal: { active, multiplier } })`; `getAnomalies` multiplies its ratio gate by the same factor and reframes the message ("…a lot even for Ramadan / Lebaran season").
 
@@ -977,7 +977,7 @@ Thresholds are tunable defaults, **not** tuned on production data. Unit-tested i
 
 Residual, accepted: a rolling window is phase-sensitive for sparse categories — one posting 3–4 transactions a month can hold n or n±1 events depending on the day, i.e. up to ~±33%. That is bounded and small next to the unbounded `1/fraction` blow-up it replaces, and the categories where it bites hardest are the ones the lumpy gate already silences.
 
-`LUMPY_TX_PER_MONTH` (= 2) is exported from `helpers/spendingVolatility.js` and imported by `getAnomalies`, `getExplainability` and `services/ml/anomaly.js` — **one definition of "lumpy" for the whole app**. Three copies of the same threshold is how a detector and its explanation drift apart.
+`LUMPY_TX_PER_MONTH` (= 2) is exported from `helpers/spendingVolatility.js` and imported by `getAnomalies`, `getExplainability` and `services/ml/anomaly.ts` — **one definition of "lumpy" for the whole app**. Three copies of the same threshold is how a detector and its explanation drift apart.
 
 Each `topCategories` entry carries `volatility`, `cv`, `lumpy`, `windowKind`, `windowTotal` (the current window's spend — **this is what `delta` and the money-at-stake figure are measured on**, not the calendar-month `total` shown beside it), `baseline` (the prior window, `null` when there is none) and `baselineMonths`. The response root also carries `rolling: { days, currentTotal, priorTotal }` — whole-user spend in each window, which is what the frontend's materiality floor takes its share of. The frontend `buildInsights` branches on `volatility`: it suppresses the "high dependency" warning for fixed costs (stating them neutrally), treats a fixed-cost change as an informational "new baseline?" at a low threshold, and reserves the actionable "you can trim this" / "great progress" framing for flexible categories at higher thresholds. A lumpy category that is a meaningful share of the month on a *single* transaction gets a plain informational line ("all from one purchase — a one-off, not a new habit") instead of an alert. The fields are additive, so cached pre-upgrade payloads degrade to the prior behaviour. Covered by `test/explain.integration.test.js`.
 
@@ -1013,7 +1013,7 @@ Returns top 10 results sorted by anomaly score, each with `severity` (high/mediu
 
 ---
 
-### Forecast (`services/ml/forecast.js`)
+### Forecast (`services/ml/forecast.ts`)
 
 A month is a recurring bill paid once plus everyday spending repeated daily, so the two are projected separately:
 
@@ -1023,7 +1023,7 @@ pace      = variable / current_day
 result    = max(spent_so_far + pace * days_left + due_later, spent_so_far)
 ```
 
-`fixed_paid` and `due_later` come from `services/ml/recurring.js`, split by `services/ml/index.js#splitRecurringForMonth`: a detected charge whose `lastDate` is in this month is set aside from the pace, and one whose `nextDue` still falls inside this month is added back once. Savings-group transactions are filtered out before the detector runs, so a transfer cannot enter the forecast through it.
+`fixed_paid` and `due_later` come from `services/ml/recurring.ts`, split by `services/ml/index.ts#splitRecurringForMonth`: a detected charge whose `lastDate` is in this month is set aside from the pace, and one whose `nextDue` still falls inside this month is added back once. Savings-group transactions are filtered out before the detector runs, so a transfer cannot enter the forecast through it.
 
 It replaced a least-squares fit on cumulative spend, which read a bill paid early in the month as a daily rate and charged it for every remaining day: rent paid on the 2nd projected a month-end total several times the real one.
 
@@ -1041,7 +1041,7 @@ Requires ≥ 4 days of data. Returns `{ available: false, reason, days_tracked }
 
 ---
 
-### Recurring detection (`services/ml/recurring.js`)
+### Recurring detection (`services/ml/recurring.ts`)
 
 Groups expenses by the shared merchant key (`helpers/merchantKey.js` — see Merchant analytics below), then reads the median gap between consecutive charges to pick a cadence bucket (daily → yearly).
 
@@ -1063,7 +1063,7 @@ Stable sub-monthly repeats (a weekly gym pass, a near-daily coffee) are surfaced
 
 `recurring[]` rows also carry `priceHistory[]`: consecutive charges within 2% collapse into one level, so a steady bill yields nothing and only a real step produces `[{ amount, since, until, count }, …]` (most recent 4 levels). It is empty for a bill whose price never moved, because a one-element list is not history. This is what the `price_up` alert cannot say — that alert compares latest against typical and forgets, while the levels are what decide a cancellation.
 
-**`cadence` is a bucket name, not a schedule — never render it raw.** The label comes from the *median* gap, so "biweekly" means the typical gap was 12–16 days, not that the charge lands every two weeks; half the gaps can sit well outside the bucket. The word is also ambiguous: in English "biweekly" reads as both *every two weeks* and *twice a week*, and "bimonthly" the same. `frequent[]` rows therefore carry `intervalDays` (the rounded median gap, as `recurring[]` already did), and the UI renders it through `lib/format.js#cadenceLabel`, which prints the measured gap (`every ~16 days`) when `intervalDays` is present and otherwise spells out the two ambiguous buckets. Keep `cadence` itself unchanged as the machine-readable value — `app/insights/page.js` branches on `cadence !== 'monthly'` and the detector tests assert the exact strings. `services/ml/runway.js` has its own `cadenceLabel(gap)` with equivalent ranges; it does **not** import `CADENCES`, so the two drift independently.
+**`cadence` is a bucket name, not a schedule — never render it raw.** The label comes from the *median* gap, so "biweekly" means the typical gap was 12–16 days, not that the charge lands every two weeks; half the gaps can sit well outside the bucket. The word is also ambiguous: in English "biweekly" reads as both *every two weeks* and *twice a week*, and "bimonthly" the same. `frequent[]` rows therefore carry `intervalDays` (the rounded median gap, as `recurring[]` already did), and the UI renders it through `lib/format.js#cadenceLabel`, which prints the measured gap (`every ~16 days`) when `intervalDays` is present and otherwise spells out the two ambiguous buckets. Keep `cadence` itself unchanged as the machine-readable value — `app/insights/page.js` branches on `cadence !== 'monthly'` and the detector tests assert the exact strings. `services/ml/runway.ts` has its own `cadenceLabel(gap)` with equivalent ranges; it does **not** import `CADENCES`, so the two drift independently.
 
 The buckets are **not contiguous**: 17-25 days sits between `biweekly [12,16]` and `monthly [26,35]`, with five more such gaps. A median landing in one used to be dropped from the card with no explanation, which looked like the spend had stopped. `cadenceFor` now returns a synthetic bucket for those, carrying the measured median as its own canonical length and **`label: null`** — so `monthlyEquivalent` stays mathematically right instead of being normalized against the nearest named bucket. A row with `cadence: null` therefore has only `intervalDays` to display it; `lib/format.js#billCadenceLabel` handles that for bills (bucket name when there is one, measured days when there is not), while `frequent[]` rows keep preferring measured days. Gaps outside 1-380 days are still dropped.
 
@@ -1071,11 +1071,11 @@ Grouping is unchanged by this gate — this is a classification step, not a clus
 
 **API:** `detectRecurring(transactions, { asOf, utilityCategories })` → `{ recurring[], monthlyTotal, count, alerts[], frequent[], frequentMonthlyTotal }`. `utilityCategories` is an optional Set of exact lowercased category names that earn the looser amount gate. Also exports `merchantKey()` (re-exported from `helpers/merchantKey.js`) and `isBlockedCategory()`.
 
-### Merchant analytics (`services/ml/merchants.js` + `helpers/merchantKey.js`)
+### Merchant analytics (`services/ml/merchants.ts` + `helpers/merchantKey.js`)
 
 Answers "how much at this particular place", using the merchant dimension recurring detection already computed but never exposed.
 
-**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.js` into `helpers/merchantKey.js` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop digits → drop punctuation → drop corpus filler → keep the first 3 tokens. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
+**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.ts` into `helpers/merchantKey.js` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop digits → drop punctuation → drop corpus filler → keep the first 3 tokens. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
 
 **Document-frequency stopwords.** Before keying, tokens the user writes on more than 30% of the period's descriptions are stripped — those are verbs and filler (`beli`, `bayar`, `ke`, `di`, `top up`), not merchant names, and they were splitting one merchant across two rows. The list is *derived from the data*, never hardcoded: the user writes EN and ID interchangeably and a maintained list would rot. Two guards:
 
@@ -1090,7 +1090,7 @@ Answers "how much at this particular place", using the merchant dimension recurr
 
 **API:** `topMerchants(transactions, { limit, savingsCategories })` → `{ merchants[], oneOff, total, merchantCount }`. Each merchant carries `{ key, total, count, share, avg, category, lastDate, txIds }`; `txIds` is what the frontend drills down on, so the client never re-derives a key the server owns. Covered by `test/ml.merchants.test.js` (pure) and `test/merchants.integration.test.js`.
 
-### Money Recap (`services/ml/recap.js`)
+### Money Recap (`services/ml/recap.ts`)
 
 A rule-based, fully in-process monthly "wrapped" — no LLM, nothing leaves the box. `buildRecap(input)` is a pure function that stitches a plain-language `narrative[]` and a set of stat `tiles[]` out of signals the app already computes: the monthly `Snapshot` (this month vs the one before), the Financial Health score (`computeHealth`, reused from `controllers/gamification.js`), the logging streak, the net-worth reading (`NetWorthSnapshot`), the ML anomaly count (`MLInsight`) and the per-category top mover.
 
@@ -1100,9 +1100,9 @@ Materiality and the low base effect: tiles no longer carry a bare `delta` percen
 
 Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`. On the frontend it renders only in the dashboard's month-turn slot (`components/MonthTurnRecap.js`), for days 1 to 7 of the month on the viewer's own calendar; `lib/monthTurn.test.js` pins the boundaries in zones ahead of and behind UTC.
 
-### Payday Runway (`services/ml/runway.js`)
+### Payday Runway (`services/ml/runway.ts`)
 
-A forward-looking "safe to spend before your next income". Pure math, fully in-process. `detectIncomeCadence(incomeEvents, asOf)` reads the income rhythm (weekly / biweekly / monthly) from the median gap between income transactions and projects the next pay date; `computeRunway(input)` walks the balance forward day by day — subtracting a discretionary daily run-rate, subtracting recurring bills on their due dates (from `services/ml/recurring.js` `nextDue` + `typicalAmount`), and adding projected income on pay dates — to answer two questions: how much is safe to spend before the next payday, and the day the balance would go negative (the runway).
+A forward-looking "safe to spend before your next income". Pure math, fully in-process. `detectIncomeCadence(incomeEvents, asOf)` reads the income rhythm (weekly / biweekly / monthly) from the median gap between income transactions and projects the next pay date; `computeRunway(input)` walks the balance forward day by day — subtracting a discretionary daily run-rate, subtracting recurring bills on their due dates (from `services/ml/recurring.ts` `nextDue` + `typicalAmount`), and adding projected income on pay dates — to answer two questions: how much is safe to spend before the next payday, and the day the balance would go negative (the runway).
 
 The `getRunway` controller supplies the balance, the income history (9 months), the upcoming recurring bills, and a discretionary run-rate computed as last-30-day expense minus the recurring monthly share (so bills are not double-counted). It caches per `tz` (invalidated by `cache.invalidateUser`).
 
@@ -1112,7 +1112,7 @@ Graceful degradation: when income cadence can't be read (variable / gig income �
 
 ---
 
-### Balance projection (`services/ml/projection.js`)
+### Balance projection (`services/ml/projection.ts`)
 
 `projectBalance({ asOf, balance, dailyPace, bills, income, horizonDays })` walks the balance forward one day at a time: the everyday pace comes off every day, each recurring bill comes off on its due date and repeats on its own interval (`intervalDays` from `detectRecurring`), and income is added on its cadence dates. Day 0 is the current balance; anything due today lands in the first step. It returns one point per day, checkpoints at 30/60/90 days, the bill and income events it used, the lowest point and the first day below zero.
 
@@ -1126,7 +1126,7 @@ Learns a user's recurring seasonal spending spikes from their **own monthly `Sna
 - `seasonalContext(snapshots, year, monthNum, excludeYm)` → `{ isSeasonal, ratio, multiplier, source, label }`. Learned spikes win (`source: 'history'`, or `'both'` when the month is also on the Hijri calendar) with the gate multiplier = the observed ratio clamped to `[1.25, 2.0]`; a Hijri-only month (`source: 'hijri'`) gets a modest fixed 1.4× prior. Consumed by both anomaly detectors for the suppression above.
 - `lookAhead(snapshots, { year, month }, horizon = 2)` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. Powers the recommendation nudge below.
 
-Two consumers: **anomaly suppression** (`getAnomalies` + `services/ml/anomaly.js`) and the **look-ahead set-aside nudge** in `controllers/recommendation.js`. Covered by `test/seasonalRadar.test.js` and the seasonal cases in `test/ml.anomaly.test.js`.
+Two consumers: **anomaly suppression** (`getAnomalies` + `services/ml/anomaly.ts`) and the **look-ahead set-aside nudge** in `controllers/recommendation.js`. Covered by `test/seasonalRadar.test.js` and the seasonal cases in `test/ml.anomaly.test.js`.
 
 ---
 
@@ -1556,18 +1556,53 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 
 ### Type checking (opt-in, per file)
 
-The codebase is JavaScript and stays that way. Rather than convert it, files
-carry `// @ts-check` and JSDoc types, and `tsc` checks only those files:
+The codebase is being converted to TypeScript gradually, one domain at a time.
+`finance-management/services/ml/` is fully `.ts`. Everything not yet converted
+carries `// @ts-check` and JSDoc types instead, and `tsc` checks only the files
+on the roster:
 
 ```bash
 cd finance-management     && bun run typecheck
 cd finance-management-fe  && npm run typecheck
 ```
 
-`checkJs` is **off** in both `tsconfig.typecheck.json` files. A file is checked
-only when it both carries `// @ts-check` and appears in that config's `files`
-roster, so adding a file is a deliberate two-line change and an unannotated file
-can never start failing the build by accident.
+`checkJs` is **off** in both `tsconfig.typecheck.json` files. A `.js` file is
+checked only when it both carries `// @ts-check` and appears in that config's
+`files` roster, so adding one is a deliberate two-line change and an unannotated
+file can never start failing the build by accident. A `.ts` file is checked by
+virtue of being on the roster.
+
+**Converting a file is a translation, not a rename.** JSDoc type annotations are
+ignored in a `.ts` file; TypeScript reads them only in `.js`. Renaming a fully
+annotated file therefore makes every type vanish and floods `tsc` with
+`TS7006: implicitly has an 'any' type`. Each annotation has to be rewritten as
+real TS syntax, which is cheaper than typing from scratch only because the types
+are already decided.
+
+Conversion rules, settled while converting `services/ml`:
+
+- Drop `// @ts-check`. It is a `.js`-only directive.
+- Use `export const` per declaration, never `module.exports =` and never
+  `export =`. This package has no `type` field, so it is CommonJS, and both
+  `tsc` and Bun emit `exports.x`. Extensionless `require()` from the remaining
+  `.js` consumers keeps working with no call-site change, including directory
+  resolution of `require('../services/ml')` to `index.ts`.
+- Promote a JSDoc `@typedef` to an `interface`, exported only when a caller
+  names or builds that shape.
+- Bun runs `.ts` natively, in dev and in `oven/bun:1-alpine`, so no build step
+  was added. Mocha is the one exception: plain `bun x mocha` cannot resolve a
+  `.ts` module and dies with `MODULE_NOT_FOUND`, so every `test*` script in
+  `finance-management/package.json` uses `bun --bun x mocha`.
+- Prove a conversion is behaviour-neutral rather than asserting it. Extract the
+  pre-change file with `git show HEAD:<path>` into a scratch tree that mirrors
+  the directory depth so its relative requires still resolve, feed both versions
+  the same inputs, and compare. Then perturb a constant in a copy and confirm
+  the harness reports mismatches: a differential that reports zero without a
+  passing negative control proves nothing.
+
+To run a single mocha file, pass `--no-config --file ./test/setup.js`. The
+`spec` glob in `.mocharc.json` is merged with positional arguments rather than
+overridden by them, so naming one test file otherwise runs the whole suite.
 
 CI runs both commands, so a roster file that stops type-checking fails the build.
 
@@ -1729,7 +1764,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 | Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.js#topMover` |
 | The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak, `MLInsight` |
 
-`buildComparison` and `buildBadge` reuse `helpers/materiality.js` and `services/ml/recap.js#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
+`buildComparison` and `buildBadge` reuse `helpers/materiality.js` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
 
 **Subject lines** front-load the figure, because a phone client truncates around 30-35 characters: `You kept IDR 3.015.100 in August`, `You overspent by IDR 3.000.000 in August`, `Nothing recorded in August`. `subjectMonthOf` drops the year when the report month falls in the current year and keeps it otherwise, so a backfilled month is never ambiguous. The rest of the preview line is the template's hidden preheader.
 
@@ -2135,7 +2170,7 @@ Recorded from the Insights ADR (issue #91). Each card on Insights answers one qu
 
 - **Runway removed.** Its balance ÷ 30-day burn figure was a weaker copy of the cash-flow card's "Balance runs out". `GET /api/transaction/time-to-zero` stays: the insight feed still reads it for its runway line, and removing the endpoint is a separate decision.
 - **Month Forecast and Payday Runway are one card** (`components/CashFlowCard.js`). It leads with safe-to-spend before the next income and shows the arithmetic behind it (balance, bills before payday, pace × days), then the 90-day balance projection, then month-end spend against budget with its own breakdown. Every headline on it must reproduce from the numbers on screen (`lib/cashFlow.js`, `lib/cashFlow.test.js`).
-- **Project the balance, not just the spend.** `services/ml/projection.js` composes what already existed: recurring bills with their intervals, income cadence and the everyday pace. The card states every assumption, names a bill that is overdue instead of projecting it, and assumes no income when income is irregular.
+- **Project the balance, not just the spend.** `services/ml/projection.ts` composes what already existed: recurring bills with their intervals, income cadence and the everyday pace. The card states every assumption, names a bill that is overdue instead of projecting it, and assumes no income when income is irregular.
 - **Money Recap left Insights.** A monthly artifact does not hold permanent space on a page opened weekly. It shows on the dashboard for the first 7 days of a month in the viewer's own timezone (`components/MonthTurnRecap.js`, `lib/monthTurn.js`), and the monthly email already carries the same readings. The cost is discoverability: someone without the email who does not open the app in that first week will not see the recap. Measure that rather than assume it away.
 
 ## CI/CD pipeline

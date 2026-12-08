@@ -1,56 +1,54 @@
-// @ts-check
 // Unreadable income cadence (variable / gig) degrades to a rolling-30-day runway with no payday horizon.
 
-const { materialityFloor, isMaterial } = require('../../helpers/materiality');
-const { projectBalance } = require('./projection');
+import { materialityFloor, isMaterial } from '../../helpers/materiality';
+import { projectBalance } from './projection';
 
 const DAY_MS = 86400000;
 const DEFAULT_HORIZON = 120; // days to simulate forward
 
-/** @param {number[]} xs @returns {number} */
-const median = (xs) => {
+const median = (xs: number[]): number => {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-/** @param {number[]} xs @param {number} m @returns {number} */
-const mad = (xs, m) => median(xs.map((x) => Math.abs(x - m)));
+const mad = (xs: number[], m: number): number => median(xs.map((x) => Math.abs(x - m)));
 
-/** @param {string} iso @returns {Date} */
-const toDate = (iso) => new Date(iso + 'T00:00:00Z');
-/** @param {string} a @param {string} b @returns {number} */
-const daysBetween = (a, b) => Math.round((toDate(b).getTime() - toDate(a).getTime()) / DAY_MS);
-/** @param {string} iso @param {number} n @returns {string} */
-const addDays = (iso, n) => {
+const toDate = (iso: string): Date => new Date(iso + 'T00:00:00Z');
+const daysBetween = (a: string, b: string): number => Math.round((toDate(b).getTime() - toDate(a).getTime()) / DAY_MS);
+const addDays = (iso: string, n: number): string => {
   const d = toDate(iso);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
 
-/** @param {number} gap @returns {string} */
-const cadenceLabel = (gap) => {
+const cadenceLabel = (gap: number): string => {
   if (gap >= 6 && gap <= 8) return 'weekly';
   if (gap >= 12 && gap <= 16) return 'biweekly';
   if (gap >= 26 && gap <= 35) return 'monthly';
   return 'irregular';
 };
 
-/**
- * @typedef {{ regular: boolean, cadence: string, medGap?: number, jitter?: number,
- *   typicalIncome?: number, nextIncomeDate?: string|null, lastIncomeDate?: string }} IncomeCadence
- * @param {Array<{ date: string, amount: number }>|null} incomeEvents
- * @param {string} asOf
- * @returns {IncomeCadence}
- */
-const detectIncomeCadence = (incomeEvents, asOf) => {
+interface IncomeCadence {
+  regular: boolean;
+  cadence: string;
+  medGap?: number;
+  jitter?: number;
+  typicalIncome?: number;
+  nextIncomeDate?: string | null;
+  lastIncomeDate?: string;
+}
+
+const detectIncomeCadence = (
+  incomeEvents: Array<{ date: string; amount: number }> | null,
+  asOf: string,
+): IncomeCadence => {
   const evs = (incomeEvents || [])
     .filter((e) => e && e.date && Number(e.amount) > 0)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   if (evs.length < 3) return { regular: false, cadence: 'irregular' };
 
-  /** @type {number[]} */
-  const gaps = [];
+  const gaps: number[] = [];
   for (let i = 1; i < evs.length; i++) gaps.push(daysBetween(evs[i - 1].date, evs[i].date));
   const medGap = median(gaps);
   if (medGap <= 0) return { regular: false, cadence: 'irregular' };
@@ -77,11 +75,10 @@ const detectIncomeCadence = (incomeEvents, asOf) => {
   };
 };
 
-/**
- * @param {Array<{ merchant?: string, from?: number, to?: number }>|null} [changes]
- * @param {number} [recurringMonthlyTotal]
- */
-const materialPriceChanges = (changes, recurringMonthlyTotal) => {
+const materialPriceChanges = (
+  changes?: Array<{ merchant?: string; from?: number; to?: number }> | null,
+  recurringMonthlyTotal?: number,
+) => {
   const floor = materialityFloor(recurringMonthlyTotal);
   return (changes || [])
     .filter((c) => c && Number(c.to) > Number(c.from) && isMaterial(Number(c.to) - Number(c.from), floor))
@@ -91,21 +88,32 @@ const materialPriceChanges = (changes, recurringMonthlyTotal) => {
 
 const PROJECTION_DAYS = 90;
 
-/**
- * @typedef {{ merchant?: string, dueDate?: string, amount?: number, intervalDays?: number }} RunwayBill
- * @param {{ asOf?: string, balance?: number, discretionaryDaily?: number, horizonDays?: number,
- *   bills?: RunwayBill[], priceChanges?: Array<{ merchant?: string, from?: number, to?: number }>|null,
- *   recurringMonthlyTotal?: number, incomeEvents?: Array<{ date: string, amount: number }>|null }} [input]
- */
-const computeRunway = (input = {}) => {
+interface RunwayBill {
+  merchant?: string;
+  dueDate?: string;
+  amount?: number;
+  intervalDays?: number;
+}
+
+interface RunwayInput {
+  asOf?: string;
+  balance?: number;
+  discretionaryDaily?: number;
+  horizonDays?: number;
+  bills?: RunwayBill[];
+  priceChanges?: Array<{ merchant?: string; from?: number; to?: number }> | null;
+  recurringMonthlyTotal?: number;
+  incomeEvents?: Array<{ date: string; amount: number }> | null;
+}
+
+const computeRunway = (input: RunwayInput = {}) => {
   const asOf = input.asOf || new Date().toISOString().slice(0, 10);
   const balance = Number(input.balance) || 0;
   const discretionaryDaily = Math.max(0, Math.round(Number(input.discretionaryDaily) || 0));
   const horizon = input.horizonDays || DEFAULT_HORIZON;
 
   const bills = (input.bills || []).filter((b) => b && b.dueDate && Number(b.amount) > 0);
-  /** @param {RunwayBill} b @returns {number} */
-  const daysLate = (b) => daysBetween(String(b.dueDate), asOf);
+  const daysLate = (b: RunwayBill): number => daysBetween(String(b.dueDate), asOf);
 
   // A charge that has not posted is named, not projected on a date already gone; past one full cycle it reads as ended.
   const overdueBills = bills
@@ -139,19 +147,13 @@ const computeRunway = (input = {}) => {
     overdueBills,
   };
 
-  /** @type {number|null} */
-  let daysUntilIncome = null;
-  /** @type {string|null} */
-  let nextIncomeDate = null;
-  /** @type {number|null} */
-  let expectedIncome = null;
-  /** @type {Array<{ merchant?: string, dueDate: string, amount: number }>} */
-  let billsBeforeIncome = [];
+  let daysUntilIncome: number | null = null;
+  let nextIncomeDate: string | null = null;
+  let expectedIncome: number | null = null;
+  let billsBeforeIncome: Array<{ merchant?: string; dueDate: string; amount: number }> = [];
   let billsTotal = 0;
-  /** @type {number|null} */
-  let safeToSpend = null;
-  /** @type {number|null} */
-  let safeToSpendPerDay = null;
+  let safeToSpend: number | null = null;
+  let safeToSpendPerDay: number | null = null;
 
   if (mode === 'payday') {
     nextIncomeDate = cad.nextIncomeDate ?? null;
@@ -171,8 +173,7 @@ const computeRunway = (input = {}) => {
     safeToSpend = Math.round(balance - billsTotal);
   }
 
-  /** @type {'negative'|'tight'|'healthy'} */
-  let status;
+  let status: 'negative' | 'tight' | 'healthy';
   if (mode === 'payday') {
     if ((safeToSpend ?? 0) < 0) status = 'negative';          // won't reach payday without going under
     else if (runwayDays !== null && runwayDays <= (daysUntilIncome ?? 0)) status = 'tight';
@@ -208,4 +209,4 @@ const computeRunway = (input = {}) => {
   };
 };
 
-module.exports = { computeRunway, detectIncomeCadence, materialPriceChanges };
+export { computeRunway, detectIncomeCadence, materialPriceChanges };

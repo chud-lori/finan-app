@@ -1,6 +1,5 @@
-// @ts-check
 // Bilingual (EN/ID) keyword taxonomy.
-module.exports = {
+export const KEYWORD_RULES = {
   essential: [
     // Food (basic)
     'food', 'groceries', 'grocery', 'supermarket', 'market', 'pasar',
