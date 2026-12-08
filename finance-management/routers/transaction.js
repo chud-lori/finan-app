@@ -15,13 +15,15 @@ const {
     patchTransaction,
     getRecommendation,
     importCsv,
+    getSuggestedCategories,
+} = require('../controllers/transaction');
+const {
     getAnalytics,
     getMerchants,
     getAnomalies,
     getExplainability,
     getRecurring,
     getTimeToZero,
-    getSuggestedCategories,
     getActiveMonths,
     setBudget,
     getMLInsights,
@@ -29,7 +31,7 @@ const {
     getRecap,
     getYearOverYear,
     getRunway,
-} = require('../controllers/transaction');
+} = require('../controllers/transactionAnalytics');
 
 const ALLOWED_CSV_MIMES = new Set(['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel']);
 const upload = multer({
