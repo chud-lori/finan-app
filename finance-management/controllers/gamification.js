@@ -1,12 +1,12 @@
 const moment = require('moment-timezone');
 const User = require('../models/user.model');
 const Goal = require('../models/goal.model');
-const Budget = require('../models/budget.model');
 const Balance = require('../models/balance.model');
 const Transaction = require('../models/transaction.model');
 const logger = require('../helpers/logger');
 const { computeFinancialHealth } = require('../helpers/financialHealth');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { BaseResponseDTO } = require('../dtos/transaction.dto');
 
 const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
@@ -19,12 +19,12 @@ const computeHealth = async (userId, tz) => {
     const sixMonthsAgo = now.clone().subtract(6, 'months').startOf('month').toDate();
     const yearMonth = now.format('YYYY-MM');
 
-    const [trailingTxns, sixMoExpenseTxns, monthExpenseTxns, balanceDoc, budgetDoc, goals, savingsNames] = await Promise.all([
+    const [trailingTxns, sixMoExpenseTxns, monthExpenseTxns, balanceDoc, budgetAmount, goals, savingsNames] = await Promise.all([
         Transaction.find({ user: userId, time: { $gte: threeMonthsAgo, $lt: monthStart } }).select('amount type category').lean(),
         Transaction.find({ user: userId, type: 'expense', time: { $gte: sixMonthsAgo, $lt: monthStart } }).select('amount time category').lean(),
         Transaction.find({ user: userId, type: 'expense', time: { $gte: monthStart } }).select('amount category').lean(),
         Balance.findOne({ user: userId }).select('amount').lean(),
-        Budget.findOne({ user: userId, yearMonth }).lean(),
+        resolveMonthlyBudget(userId, yearMonth),
         Goal.find({ user: userId, achieve: { $ne: 1 } }).select('price savedAmount').lean(),
         getSavingsCategoryNames(userId),
     ]);
@@ -49,9 +49,9 @@ const computeHealth = async (userId, tz) => {
     const emergencyMonths = avgMonthlyExpense && avgMonthlyExpense > 0 ? Math.max(balanceAmt, 0) / avgMonthlyExpense : null;
 
     let budgetPaceRatio = null;
-    if (budgetDoc && budgetDoc.amount > 0) {
+    if (budgetAmount > 0) {
         const spentSoFar = monthExpenseTxns.filter(t => !isSavings(t)).reduce((s, t) => s + t.amount, 0);
-        const expectedByNow = budgetDoc.amount * (now.date() / now.daysInMonth());
+        const expectedByNow = budgetAmount * (now.date() / now.daysInMonth());
         budgetPaceRatio = expectedByNow > 0 ? spentSoFar / expectedByNow : (spentSoFar > 0 ? 2 : 0);
     }
 
@@ -85,24 +85,27 @@ const getGamificationSummary = async (req, res) => {
         const prevStart = moment.tz(prevMonth, 'YYYY-MM', tz).startOf('month').toDate();
         const prevEnd   = moment.tz(prevMonth, 'YYYY-MM', tz).endOf('month').toDate();
 
-        const [budgetDoc, prevTxns] = await Promise.all([
-            Budget.findOne({ user: userId, yearMonth: prevMonth }),
+        const [prevBudget, prevTxns, winSavingsNames] = await Promise.all([
+            resolveMonthlyBudget(userId, prevMonth),
             Transaction.find({
                 user: userId,
                 type: 'expense',
                 time: { $gte: prevStart, $lte: prevEnd },
-            }).select('amount'),
+            }).select('amount category').lean(),
+            getSavingsCategoryNames(userId),
         ]);
 
         let budgetWin = null;
-        if (budgetDoc && budgetDoc.amount > 0) {
-            const spent = prevTxns.reduce((sum, t) => sum + t.amount, 0);
-            if (spent < budgetDoc.amount) {
+        if (prevBudget > 0) {
+            const spent = prevTxns
+                .filter(t => !winSavingsNames.has((t.category || '').toLowerCase()))
+                .reduce((sum, t) => sum + t.amount, 0);
+            if (spent < prevBudget) {
                 budgetWin = {
                     month: prevMonth,
                     spent,
-                    budget: budgetDoc.amount,
-                    saved: budgetDoc.amount - spent,
+                    budget: prevBudget,
+                    saved: prevBudget - spent,
                     won: true,
                 };
             }

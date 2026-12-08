@@ -737,7 +737,7 @@ Collection: budgets
 
 **Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
-When reading, the backend first looks for a `Budget` document; falls back to `Preference.monthlyBudget` if none exists. Writing updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed.
+When reading, the backend first looks for a `Budget` document; falls back to `Preference.monthlyBudget` if none exists. Every reader does this through `helpers/resolveBudget.js#resolveMonthlyBudget`, never by querying `Budget` directly. Writing updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed.
 
 ---
 
@@ -2029,6 +2029,12 @@ Covered by `lib/insightFeed.test.js`.
 2. If none, fall back to `Preference.monthlyBudget`
 
 Writing a budget updates `Preference.monthlyBudget` only when `updateDefault: true` is explicitly passed — prevents one-off month overrides from silently becoming the global default.
+
+**Every reader goes through `helpers/resolveBudget.js#resolveMonthlyBudget(userId, yearMonth)`.** Both steps live in that one function, because three of the four read sites once implemented step 1 alone: `getTransactions` had the fallback while the health score's budget pillar, the budget-win banner and the ML payload did not. The visible symptom was the dashboard showing a budget bar for a month in which Insights printed "set a monthly budget to include this", and `computeFinancialHealth` renormalizing over three pillars so the score looked fine. A `yearMonth` of `null` skips step 1 and returns the preference alone.
+
+**A budget caps spending, so no budget comparison counts savings-group outflow.** `getTransactions#monthlyExpense`, `computeHealth#budgetPaceRatio`, `getGamificationSummary#budgetWin` and `getRecommendation` all drop categories in `group: 'savings'` via `helpers/savingsCategories.js`. `monthlyExpense` is therefore non-savings spend, not total outflow. The aggregation groups on `{ type, category }` rather than `type` alone so the exclusion costs no extra query.
+
+Covered by `test/budgetResolution.integration.test.js`.
 
 ### Category mutations use `_id`, not `:name`
 
