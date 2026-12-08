@@ -12,10 +12,10 @@ const logger = require("../helpers/logger");
 const cache = require('../helpers/cache');
 const { refreshSnapshot, applySnapshotDelta } = require('../helpers/snapshot');
 const Preference = require('../models/preference.model');
-const Budget = require('../models/budget.model');
 const MLInsight = require('../models/mlinsight.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
 const NetWorth = require('../models/netWorth.model');
@@ -286,7 +286,7 @@ const getUserTransaction = async (req, res, next) => {
         const monthFilter = { user: Transaction.base.Types.ObjectId.createFromHexString(req.user.id) };
         if (month) monthFilter.time = filter.time;
 
-        const [total, transactions, balance, monthTotals, prefs, budgetDoc] = await Promise.all([
+        const [total, transactions, balance, monthTotals, savingsNames, monthlyBudget] = await Promise.all([
             Transaction.countDocuments(filter),
             Transaction.find(filter)
                 .sort({ [sortBy]: order })
@@ -296,22 +296,24 @@ const getUserTransaction = async (req, res, next) => {
             Balance.findOne({ user: req.user.id }).exec(),
             Transaction.aggregate([
                 { $match: monthFilter },
-                { $group: { _id: '$type', total: { $sum: '$amount' } } }
+                // Grouped by category as well as type so savings-group outflow can be
+                // dropped below without a second query to resolve the names first.
+                { $group: { _id: { type: '$type', category: '$category' }, total: { $sum: '$amount' } } }
             ]),
-            Preference.findOne({ user: req.user.id }).select('monthlyBudget').lean(),
-            month
-                ? Budget.findOne({ user: req.user.id, yearMonth: month }).select('amount').lean()
-                : Promise.resolve(null),
+            getSavingsCategoryNames(req.user.id),
+            resolveMonthlyBudget(req.user.id, month),
         ]);
 
         if (!balance) {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
         }
 
-        const monthlyIncome  = monthTotals.find(r => r._id === 'income')?.total  ?? 0;
-        const monthlyExpense = monthTotals.find(r => r._id === 'expense')?.total ?? 0;
-        // Per-month budget takes priority; fall back to the global preference default
-        const monthlyBudget = budgetDoc?.amount ?? prefs?.monthlyBudget ?? 0;
+        const sumRows = (rows) => rows.reduce((sum, r) => sum + r.total, 0);
+        const monthlyIncome  = sumRows(monthTotals.filter(r => r._id.type === 'income'));
+        // Savings-group outflow is retained, not spent, so it is not what the budget caps.
+        const monthlyExpense = sumRows(monthTotals.filter(r =>
+            r._id.type === 'expense' && !savingsNames.has((r._id.category || '').toLowerCase())
+        ));
 
         const totalPages = Math.ceil(total / limit) || 1;
         const responseDTO = new GetTransactionsResponseDTO(transactions, balance, { total, page, totalPages, limit });

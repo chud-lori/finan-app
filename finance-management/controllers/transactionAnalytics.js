@@ -13,6 +13,7 @@ const MLInsight = require('../models/mlinsight.model');
 const { classifyVolatility, LUMPY_TX_PER_MONTH } = require('../helpers/spendingVolatility');
 const { seasonalContext } = require('../helpers/seasonalRadar');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { materialityFloor } = require('../helpers/materiality');
 const { getDismissedSubjects } = require('../helpers/insightDismissals');
 const { DEFAULT_UTILITY_CATEGORY_NAMES } = require('../helpers/seedDefaultCategories');
@@ -627,9 +628,9 @@ const _runMLPipeline = async (userId, tz) => {
     const endOfMonth   = moment.tz(yearMonth + '-01', tz).endOf('month').toDate();
     const sixMonthsAgo = moment.tz(tz).subtract(6, 'months').startOf('month').toDate();
 
-    const [transactions, budgetDoc, savingsNames, categories, snapshots] = await Promise.all([
+    const [transactions, budgetAmount, savingsNames, categories, snapshots] = await Promise.all([
         Transaction.find({ user: userId, type: 'expense', time: { $gte: sixMonthsAgo, $lte: endOfMonth } }).lean(),
-        Budget.findOne({ user: userId, yearMonth }).lean(),
+        resolveMonthlyBudget(userId, yearMonth),
         getSavingsCategoryNames(userId),
         // Category group feeds the ML anomaly detector's lumpiness gate (gotcha#566).
         Category.find({ user: userId }).select('name group isUtility').lean(),
@@ -686,7 +687,7 @@ const _runMLPipeline = async (userId, tz) => {
         daily_totals:  Object.entries(dailyMap).map(([day, amount]) => ({ day: parseInt(day, 10), amount })),
         current_day:   now.date(),
         days_in_month: now.daysInMonth(),
-        budget:        budgetDoc?.amount ?? null,
+        budget:        budgetAmount > 0 ? budgetAmount : null,
         seasonal:      { active: season.isSeasonal, multiplier: season.multiplier },
         as_of:         now.format('YYYY-MM-DD'),
         utility_categories: utilityCategories,
