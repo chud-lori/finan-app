@@ -66,7 +66,10 @@ const createSession = async (userId, token, req, res) => {
             name:    deviceName,
             browser,
             os,
-            ip: (req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unknown',
+            // req.ip resolves X-Forwarded-For under `trust proxy`; reading the header
+            // directly takes the client-controlled end, so a caller can choose what
+            // this device list shows.
+            ip: req.ip || 'unknown',
         },
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
     });
