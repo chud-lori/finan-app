@@ -3,6 +3,8 @@ import { KEYWORD_RULES } from './keywords';
 const NGRAM_MIN = 2;
 const NGRAM_MAX = 4;
 const SIM_THRESHOLD = 0.25;
+// Every single letter and 43% of letter pairs sit inside some keyword, so a shorter query is answered by insertion order rather than by its text.
+const MIN_SUBSTRING_QUERY = 4;
 
 // Mirrors sklearn analyzer="char_wb": pad each word with spaces, then n-gram inside the padded word.
 const charWbNgrams = (text: string): string[] => {
@@ -81,7 +83,7 @@ export const classify = (name: unknown): { group: string; confidence: number } =
 
   for (const [group, kws] of Object.entries(KEYWORD_RULES)) {
     for (const kw of kws) {
-      if (kw.includes(norm) || norm.includes(kw)) return { group, confidence: 0.9 };
+      if ((norm.length >= MIN_SUBSTRING_QUERY && kw.includes(norm)) || norm.includes(kw)) return { group, confidence: 0.9 };
     }
   }
 
