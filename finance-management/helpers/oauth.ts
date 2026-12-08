@@ -1,26 +1,24 @@
-// @ts-check
-const crypto = require('crypto');
-const OAuthToken = require('../models/oauthToken.model');
-const { PUBLIC_URL, SECRET_TOKEN } = require('../config/keys');
+import crypto from 'crypto';
+import type { Types } from 'mongoose';
+import OAuthToken from '../models/oauthToken.model';
+import { PUBLIC_URL, SECRET_TOKEN } from '../config/keys';
 
-const ACCESS_TTL_MS  = 60 * 60 * 1000;
-const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const CODE_TTL_MS    = 60 * 1000;
+export const ACCESS_TTL_MS  = 60 * 60 * 1000;
+export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const CODE_TTL_MS    = 60 * 1000;
 
-const ISSUER       = PUBLIC_URL.replace(/\/+$/, '');
-const MCP_RESOURCE = `${ISSUER}/mcp`;
+export const ISSUER       = PUBLIC_URL.replace(/\/+$/, '');
+export const MCP_RESOURCE = `${ISSUER}/mcp`;
 
-const SCOPES = {
+export const SCOPES = {
   'finan:read':  'Read your transactions, categories, goals and insights',
   'finan:write': 'Add transactions on your behalf',
 };
 
-const randomToken = () => crypto.randomBytes(32).toString('hex');
-/** @param {string} raw @returns {string} */
-const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex');
+export const randomToken = () => crypto.randomBytes(32).toString('hex');
+export const hashToken = (raw: string): string => crypto.createHash('sha256').update(raw).digest('hex');
 
-/** @param {unknown} raw @returns {string[]} */
-const parseScope = (raw) => {
+export const parseScope = (raw: unknown): string[] => {
   const requested = String(raw || '').split(/\s+/).filter(Boolean);
   if (!requested.length) return ['finan:read'];
   return requested.filter(scope => scope in SCOPES);
@@ -28,8 +26,7 @@ const parseScope = (raw) => {
 
 // S256 only — OAuth 2.1 drops `plain`, and accepting it would make the
 // challenge worthless against an intercepted code.
-/** @param {string|null|undefined} verifier @param {string|null|undefined} challenge @returns {boolean} */
-const verifyPkce = (verifier, challenge) => {
+export const verifyPkce = (verifier: string | null | undefined, challenge: string | null | undefined): boolean => {
   if (!verifier || !challenge) return false;
   const computed = crypto.createHash('sha256').update(verifier).digest('base64url');
   const expected = Buffer.from(challenge);
@@ -37,11 +34,16 @@ const verifyPkce = (verifier, challenge) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
-/**
- * @param {{ user: import('mongoose').Types.ObjectId|string, clientId: string, scope: string[],
- *   resource: string, authorisedAt?: Date, lastUsedAt?: Date|null }} grant
- */
-const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = new Date(), lastUsedAt = null }) => {
+interface TokenPairGrant {
+  user: Types.ObjectId | string;
+  clientId: string;
+  scope: string[];
+  resource: string;
+  authorisedAt?: Date;
+  lastUsedAt?: Date | null;
+}
+
+export const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = new Date(), lastUsedAt = null }: TokenPairGrant) => {
   const access = randomToken();
   const refresh = randomToken();
   const now = Date.now();
@@ -64,8 +66,7 @@ const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = 
 
 // Audience binding: a token minted for another resource is rejected here, which
 // is what stops a token issued elsewhere being replayed against this server.
-/** @param {string|null|undefined} raw @param {string} [resource] */
-const resolveAccessToken = async (raw, resource = MCP_RESOURCE) => {
+export const resolveAccessToken = async (raw: string | null | undefined, resource = MCP_RESOURCE) => {
   if (!raw) return null;
   const token = await OAuthToken.findOne({ tokenHash: hashToken(raw), type: 'access' }).lean();
   if (!token || token.revokedAt) return null;
@@ -79,19 +80,21 @@ const CONSENT_TTL_MS = 10 * 60 * 1000;
 // The session cookie is SameSite=none in production, so a cross-site form could
 // otherwise POST an approval using the victim's cookie. This binds the form to
 // one session and one set of request parameters.
-/**
- * @typedef {{ sessionHash?: string, clientId?: string, codeChallenge?: string,
- *   scope?: string, redirectUri?: string, resource?: string }} ConsentFields
- */
+interface ConsentFields {
+  sessionHash?: string;
+  clientId?: string;
+  codeChallenge?: string;
+  scope?: string;
+  redirectUri?: string;
+  resource?: string;
+}
 
-/** @param {ConsentFields} fields @returns {string} */
-const consentPayload = ({ sessionHash, clientId, codeChallenge, scope, redirectUri, resource }) =>
+const consentPayload = ({ sessionHash, clientId, codeChallenge, scope, redirectUri, resource }: ConsentFields): string =>
   [sessionHash, clientId, codeChallenge, scope, redirectUri, resource].map(v => String(v || '')).join('|');
 
-/** @param {ConsentFields} fields @param {number} [expiresAt] @returns {string} */
-const consentToken = (fields, expiresAt = Date.now() + CONSENT_TTL_MS) => {
+export const consentToken = (fields: ConsentFields, expiresAt = Date.now() + CONSENT_TTL_MS): string => {
   // SECRET_TOKEN is optional in config/keys and listed in REQUIRED_IN_PRODUCTION, which exits before this runs.
-  const mac = crypto.createHmac('sha256', /** @type {string} */ (SECRET_TOKEN))
+  const mac = crypto.createHmac('sha256', SECRET_TOKEN as string)
     .update(`${consentPayload(fields)}|${expiresAt}`)
     .digest('hex');
   return `${expiresAt}.${mac}`;
@@ -101,8 +104,7 @@ const consentToken = (fields, expiresAt = Date.now() + CONSENT_TTL_MS) => {
 // subset let a valid token be replayed with a wider scope, a different
 // registered redirect_uri, or another resource.
 // `token` is unknown, not string: the body value is coerced with String(), so a non-string cannot throw here.
-/** @param {unknown} token @param {ConsentFields} fields @returns {boolean} */
-const verifyConsentToken = (token, fields) => {
+export const verifyConsentToken = (token: unknown, fields: ConsentFields): boolean => {
   const [rawExpiry, mac] = String(token || '').split('.');
   const expiresAt = Number(rawExpiry);
   if (!mac || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
@@ -111,7 +113,7 @@ const verifyConsentToken = (token, fields) => {
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
-const protectedResourceMetadata = () => ({
+export const protectedResourceMetadata = () => ({
   resource: MCP_RESOURCE,
   authorization_servers: [ISSUER],
   scopes_supported: Object.keys(SCOPES),
@@ -119,7 +121,7 @@ const protectedResourceMetadata = () => ({
   resource_documentation: `${ISSUER}/docs/mcp`,
 });
 
-const authorizationServerMetadata = () => ({
+export const authorizationServerMetadata = () => ({
   issuer: ISSUER,
   authorization_endpoint: `${ISSUER}/oauth/authorize`,
   token_endpoint: `${ISSUER}/oauth/token`,
@@ -131,11 +133,3 @@ const authorizationServerMetadata = () => ({
   code_challenge_methods_supported: ['S256'],
   token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
 });
-
-module.exports = {
-  ACCESS_TTL_MS, REFRESH_TTL_MS, CODE_TTL_MS,
-  ISSUER, MCP_RESOURCE, SCOPES,
-  randomToken, hashToken, parseScope, verifyPkce, consentToken, verifyConsentToken,
-  issueTokenPair, resolveAccessToken,
-  protectedResourceMetadata, authorizationServerMetadata,
-};

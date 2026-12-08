@@ -1,15 +1,10 @@
-// @ts-check
-const moment     = require('moment-timezone');
-const Transaction = require('../models/transaction.model');
-const Snapshot    = require('../models/snapshot.model');
-const logger      = require('./logger');
+import moment from 'moment-timezone';
+import type { Types } from 'mongoose';
+import Transaction from '../models/transaction.model';
+import Snapshot from '../models/snapshot.model';
+import logger from './logger';
 
-/**
- * @param {string|import('mongoose').Types.ObjectId} userId
- * @param {string} yearMonth
- * @param {string} [tz]
- */
-async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
+export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth: string, tz = 'UTC') {
     try {
         const start = moment.tz(yearMonth, 'YYYY-MM', tz).startOf('month').toDate();
         const end   = moment.tz(yearMonth, 'YYYY-MM', tz).endOf('month').toDate();
@@ -21,8 +16,7 @@ async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
 
         let income = 0;
         let expense = 0;
-        /** @type {Record<string, { total: number, count: number }>} */
-        const catMap = {};
+        const catMap: Record<string, { total: number, count: number }> = {};
 
         txns.forEach(t => {
             if (t.type === 'income') income += t.amount;
@@ -44,19 +38,21 @@ async function refreshSnapshot(userId, yearMonth, tz = 'UTC') {
             { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
             { upsert: true, new: true }
         );
-    } catch (/** @type {any} */ err) {
+    } catch (err: any) {
         // Never crash the caller — snapshots are advisory, not canonical
         logger.error(`Snapshot refresh failed for user=${userId} month=${yearMonth}: ${err.message}`);
     }
 }
 
+interface SnapshotDelta {
+    incomeDelta?: number;
+    expenseDelta?: number;
+    category?: string | null;
+    tz?: string;
+}
+
 // Additions only (countDelta >= 1); deletes and bulk ops must use refreshSnapshot.
-/**
- * @param {string|import('mongoose').Types.ObjectId} userId
- * @param {string} yearMonth
- * @param {{ incomeDelta?: number, expenseDelta?: number, category?: string|null, tz?: string }} delta
- */
-async function applySnapshotDelta(userId, yearMonth, { incomeDelta = 0, expenseDelta = 0, category = null, tz = 'UTC' }) {
+export async function applySnapshotDelta(userId: string | Types.ObjectId, yearMonth: string, { incomeDelta = 0, expenseDelta = 0, category = null, tz = 'UTC' }: SnapshotDelta) {
     try {
         await Snapshot.findOneAndUpdate(
             { user: userId, yearMonth },
@@ -85,10 +81,8 @@ async function applySnapshotDelta(userId, yearMonth, { incomeDelta = 0, expenseD
                 }
             }
         }
-    } catch (/** @type {any} */ err) {
+    } catch (err: any) {
         logger.error(`Snapshot delta failed user=${userId} month=${yearMonth}: ${err.message}`);
         refreshSnapshot(userId, yearMonth, tz);
     }
 }
-
-module.exports = { refreshSnapshot, applySnapshotDelta };

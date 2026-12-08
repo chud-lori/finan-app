@@ -1,23 +1,21 @@
-// @ts-check
 // "Usual" is the median, not the mean — one big windfall barely moves a median.
-const WINDFALL_RATIO = 1.8;
-const MIN_BASELINE   = 3; // need a few income points before "unusual" means anything
+export const WINDFALL_RATIO = 1.8;
+export const MIN_BASELINE   = 3; // need a few income points before "unusual" means anything
 
-/** @typedef {{ _id?: unknown, amount: number, time: Date|string }} IncomeRow */
+interface IncomeRow {
+    _id?: unknown;
+    amount: number;
+    time: Date | string;
+}
 
-/** @param {number[]|null|undefined} arr @returns {number} */
-const median = (arr) => {
+export const median = (arr: number[] | null | undefined): number => {
     if (!arr || !arr.length) return 0;
     const s = [...arr].sort((a, b) => a - b);
     const m = Math.floor(s.length / 2);
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-/**
- * @param {IncomeRow[]|null|undefined} recentIncome
- * @param {number[]|null|undefined} baselineAmounts
- */
-const detectWindfall = (recentIncome, baselineAmounts) => {
+export const detectWindfall = (recentIncome: IncomeRow[] | null | undefined, baselineAmounts: number[] | null | undefined) => {
     if (!Array.isArray(recentIncome) || recentIncome.length === 0) return null;
     if (!Array.isArray(baselineAmounts) || baselineAmounts.length < MIN_BASELINE) return null;
 
@@ -40,5 +38,3 @@ const detectWindfall = (recentIncome, baselineAmounts) => {
         ratio:         Math.round(ratio * 100) / 100,
     };
 };
-
-module.exports = { detectWindfall, median, WINDFALL_RATIO, MIN_BASELINE };
