@@ -61,6 +61,18 @@ describe('CSV export and import round trip', () => {
         expect(moment(restored.time).toISOString()).to.equal(moment(original.time).toISOString());
     });
 
+    it('re-imports a fractional amount at its original value', async () => {
+        await addTransaction({ amount: 25.5 });
+        const exported = await exportCsv();
+        await Transaction.deleteMany({});
+
+        const res = await importCsv(exported.text, 'finan-export.csv');
+
+        expect(res.body.data.totalSuccess).to.equal(1);
+        const restored = await Transaction.findOne({}).lean();
+        expect(restored.amount).to.equal(25.5);
+    });
+
     it('counts only data rows, not the export title block', async () => {
         await addTransaction();
         const exported = await exportCsv();

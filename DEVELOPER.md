@@ -1523,6 +1523,7 @@ bun run test:app
 | `app.integration.test.js` | CORS, security headers, 404 handling, Swagger availability |
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
+| `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
 | `insightDismissal.integration.test.js` | Insight dismissal: typed record, expiry windows, per-user isolation, undo, pace suppression in `/explain` |
@@ -1837,7 +1838,7 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 | CSV header | Field | Notes |
 |------------|-------|-------|
 | `Title` or `Description` | description | sanitized |
-| `Amount` | amount | strips `Rp`, commas, dots |
+| `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four |
 | `Type` | type | anything not `income` treated as `expense` |
 | `Category` | category | created if not exists |
 | `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
