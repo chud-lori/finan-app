@@ -275,7 +275,7 @@ const exchangeCode = async (req, res, client) => {
   const grant = await OAuthGrant.findOneAndUpdate(
     { codeHash, usedAt: null },
     { usedAt: new Date() },
-    { new: false },
+    { returnDocument: 'before' },
   );
 
   if (!grant) {
@@ -316,7 +316,7 @@ const refresh = async (req, res, client) => {
   const existing = await OAuthToken.findOneAndUpdate(
     { tokenHash, type: 'refresh', revokedAt: null },
     { revokedAt: new Date() },
-    { new: false },
+    { returnDocument: 'before' },
   );
   if (!existing) {
     // A token that was already rotated being presented again means a copy

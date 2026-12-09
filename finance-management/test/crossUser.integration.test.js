@@ -26,7 +26,7 @@ const register = async (creds) => {
 const pinCategory = (userId, name) => Category.findOneAndUpdate(
     { user: userId, name },
     { $set: { type: 'expense', group: 'essential', groupOverridden: false, groupConfidence: 1 } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: 'after' },
 ).lean();
 
 const balanceOf = async (userId) => (await Balance.findOne({ user: userId }).lean()).amount;
