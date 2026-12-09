@@ -856,9 +856,24 @@ const TIME_FORMATS_IMPORT = [
     moment.ISO_8601,
 ];
 
+// A single separator before exactly three digits stays a thousands separator, because "1.234" is
+// genuinely ambiguous and reading it as a fraction would change what existing imports already mean.
 const parseAmount = (str) => {
     if (typeof str === 'number') return str;
-    return Number(String(str).replace(/[Rp\s,]/g, '').replace(/\./g, ''));
+    const cleaned = String(str).replace(/[^\d.,-]/g, '');
+    const lastDot = cleaned.lastIndexOf('.');
+    const lastComma = cleaned.lastIndexOf(',');
+    let decimalAt = -1;
+    if (lastDot >= 0 && lastComma >= 0) {
+        decimalAt = Math.max(lastDot, lastComma);
+    } else if (lastDot >= 0 || lastComma >= 0) {
+        const at = lastDot >= 0 ? lastDot : lastComma;
+        const separator = lastDot >= 0 ? '.' : ',';
+        const count = cleaned.split(separator).length - 1;
+        if (count === 1 && cleaned.length - at - 1 !== 3) decimalAt = at;
+    }
+    if (decimalAt < 0) return Number(cleaned.replace(/[.,]/g, ''));
+    return Number(`${cleaned.slice(0, decimalAt).replace(/[.,]/g, '')}.${cleaned.slice(decimalAt + 1)}`);
 };
 
 const importCsv = async (req, res, next) => {
