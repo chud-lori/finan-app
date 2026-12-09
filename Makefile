@@ -51,8 +51,10 @@ help:
 # ── setup ──────────────────────────────────────────────────────────────────────
 setup: keyfile
 	@if [ ! -f .env ]; then \
-		cp .env.example .env; \
-		echo "$(GREEN)✓$(RESET) .env created from .env.example — fill in SECRET_TOKEN before running"; \
+		awk -v pw="$$(openssl rand -hex 24)" \
+			'/^MONGO_ROOT_PASSWORD=$$/ { print "MONGO_ROOT_PASSWORD=" pw; next } { print }' \
+			.env.example > .env; \
+		echo "$(GREEN)✓$(RESET) .env created with a generated MONGO_ROOT_PASSWORD — fill in SECRET_TOKEN before running"; \
 	else \
 		echo "$(GRAY)· .env already exists, skipping$(RESET)"; \
 	fi
