@@ -89,7 +89,8 @@ const withOptionalTransaction = async (fn) => {
     } catch (err) {
         // Code 20 = "Transaction numbers are only allowed on a replica set member or mongos"
         // Thrown when MongoDB is running as standalone (common in local dev)
-        if (err.code === 20 || /transaction|session/i.test(err.message || '')) {
+        // Driver 7 reports standalone as "does not support retryable writes", naming neither of the above.
+        if (err.code === 20 || /transaction|session|retryable writes/i.test(err.message || '')) {
             logger.warn(`MongoDB sessions unavailable — falling back to non-transactional write: ${err.message}`);
             return fn(null);
         }
