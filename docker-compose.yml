@@ -14,9 +14,9 @@ services:
     container_name: finan-mongo
     logging: *default-logging
     restart: unless-stopped
-    # Cap WiredTiger cache to 512 MB so MongoDB doesn't consume all RAM on a small VPS.
+    # Cap WiredTiger cache to 256 MB so MongoDB doesn't consume all RAM on a small VPS.
     # Default is 50% of (system RAM - 1 GB) which can be 1.5-3 GB on a 4-8 GB server.
-    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.5"]
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
     volumes:
       - mongo_data:/data/db
     networks:
