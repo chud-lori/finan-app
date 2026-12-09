@@ -123,7 +123,7 @@ const setCategoryGroup = async (req, res) => {
         const updated = await Category.findOneAndUpdate(
             { _id: id, user: userId },
             { $set: { group, groupOverridden: true, groupConfidence: 1 } },
-            { new: true }
+            { returnDocument: 'after' }
         ).lean();
 
         if (!updated) return res.status(404).json({ status: 0, message: 'Category not found' });

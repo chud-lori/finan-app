@@ -36,7 +36,7 @@ export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth
         await Snapshot.findOneAndUpdate(
             { user: userId, yearMonth },
             { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
         );
     } catch (err: any) {
         // Never crash the caller — snapshots are advisory, not canonical
