@@ -109,6 +109,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **PII-scrubbed error reporting** — Sentry events are filtered through a `beforeSend` hook that drops passwords, email addresses, identifiers, and auth headers before any payload leaves the process
 - **No PII in login logs** — the user-supplied email/username is never written to log files on failure; only the resolved user id is logged on success
 - **Ownership enforced** — every data query is scoped to the authenticated user; no cross-user data access possible
+- **Authenticated database** — MongoDB runs with access control on plus a replica-set keyfile, so reaching the port is not the same as reading the data. The root credential is an environment reference, never a literal in the repository
 
 ---
 

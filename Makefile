@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev-be dev-fe build up down restart restart-be restart-fe \
+.PHONY: help setup keyfile dev-be dev-fe build up down restart restart-be restart-fe \
         logs logs-be logs-fe test seed clean
 
 # ── colours ────────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ help:
 	@echo "$(BOLD)Finan App — available targets$(RESET)"
 	@echo ""
 	@echo "  $(CYAN)Setup$(RESET)"
-	@echo "    $(GREEN)setup$(RESET)          Copy .env.example → .env (skips if .env already exists)"
+	@echo "    $(GREEN)setup$(RESET)          Copy .env.example → .env and generate the Mongo keyfile (both skip if present)"
 	@echo ""
 	@echo "  $(CYAN)Local dev (no Docker)$(RESET)"
 	@echo "    $(GREEN)dev-be$(RESET)         Start backend with Bun --watch  (http://localhost:3000)"
@@ -49,12 +49,26 @@ help:
 	@echo ""
 
 # ── setup ──────────────────────────────────────────────────────────────────────
-setup:
+setup: keyfile
 	@if [ ! -f .env ]; then \
-		cp .env.example .env; \
-		echo "$(GREEN)✓$(RESET) .env created from .env.example — fill in SECRET_TOKEN before running"; \
+		awk -v pw="$$(openssl rand -hex 24)" \
+			'/^MONGO_ROOT_PASSWORD=$$/ { print "MONGO_ROOT_PASSWORD=" pw; next } { print }' \
+			.env.example > .env; \
+		echo "$(GREEN)✓$(RESET) .env created with a generated MONGO_ROOT_PASSWORD — fill in SECRET_TOKEN before running"; \
 	else \
 		echo "$(GRAY)· .env already exists, skipping$(RESET)"; \
+	fi
+
+# MongoDB runs with --auth, which requires a replica-set keyfile. It is generated inside
+# a container so the file ends up mode 400 owned by uid 999 (mongod) without needing sudo.
+keyfile:
+	@if [ ! -s secrets/mongo-keyfile ]; then \
+		mkdir -p secrets; \
+		docker run --rm -v "$(CURDIR)/secrets:/out" mongo:7 \
+			sh -c 'openssl rand -base64 756 > /out/mongo-keyfile && chmod 400 /out/mongo-keyfile && chown 999:999 /out/mongo-keyfile'; \
+		echo "$(GREEN)✓$(RESET) secrets/mongo-keyfile generated"; \
+	else \
+		echo "$(GRAY)· secrets/mongo-keyfile already exists, skipping$(RESET)"; \
 	fi
 
 # ── local dev ──────────────────────────────────────────────────────────────────
