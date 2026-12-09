@@ -38,7 +38,7 @@ describe('Savings exclusion in snapshot-derived readers', () => {
     const markSavings = (name) => Category.findOneAndUpdate(
         { user: userId, name },
         { user: userId, name, type: 'expense', group: 'savings', groupOverridden: true, groupConfidence: 1 },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
     );
 
     describe('recap', () => {

@@ -77,7 +77,7 @@ const updateGoal = async (req, res) => {
         const goal = await Goal.findOneAndUpdate(
             { _id: req.params.id, user: req.user.id },
             { $set: patch },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
 

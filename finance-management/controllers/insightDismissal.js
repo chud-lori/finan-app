@@ -50,7 +50,7 @@ const dismissInsight = async (req, res) => {
         const dismissal = await InsightDismissal.findOneAndUpdate(
             filter,
             { $set: { reason: dto.reason, expiresAt: InsightDismissal.expiryFor(dto.reason) } },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
+            { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
         );
         cache.invalidateUser(req.user.id);
         res.status(200).json(BaseResponseDTO.success('Insight dismissed', {

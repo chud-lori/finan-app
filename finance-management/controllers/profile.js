@@ -157,7 +157,7 @@ const updateIdentity = async (req, res) => {
         if (!Object.keys(update).length)
             return res.status(400).json(BaseResponseDTO.error('Nothing to update'));
 
-        const user = await User.findByIdAndUpdate(userId, { $set: update }, { new: true }).select('name username email').lean();
+        const user = await User.findByIdAndUpdate(userId, { $set: update }, { returnDocument: 'after' }).select('name username email').lean();
 
         res.status(200).json(BaseResponseDTO.success('Profile updated', {
             name: user.name, username: user.username, email: user.email,
@@ -188,7 +188,7 @@ const updatePreferences = async (req, res) => {
         const prefs = await Preference.findOneAndUpdate(
             { user: userId },
             { $set: allowed },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
         );
 
         res.status(200).json(BaseResponseDTO.success('Preferences updated', {
@@ -304,7 +304,7 @@ const reconcileBalance = async (req, res) => {
         await Balance.findOneAndUpdate(
             { user: userId },
             { $set: { amount: correct } },
-            { new: true }
+            { returnDocument: 'after' }
         );
 
         cache.invalidateUser(userId);

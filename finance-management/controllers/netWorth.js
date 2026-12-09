@@ -58,7 +58,7 @@ const updateNetWorth = async (req, res) => {
         const doc = await NetWorth.findOneAndUpdate(
             { user: userId },
             { $set: patch, $setOnInsert: { user: userId } },
-            { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+            { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true }
         ).lean();
 
         const totalAssets      = sumHoldings(doc.assets);

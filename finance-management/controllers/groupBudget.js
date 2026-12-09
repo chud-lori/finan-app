@@ -98,7 +98,7 @@ const setGroupBudget = async (req, res) => {
         await GroupBudget.findOneAndUpdate(
             { user: userId, group },
             { $set: { amount: rounded } },
-            { upsert: true, new: true },
+            { upsert: true, returnDocument: 'after' },
         );
         return res.json({ status: 1, data: { group, cap: rounded } });
     } catch (err) {

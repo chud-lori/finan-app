@@ -599,7 +599,7 @@ const setBudget = async (req, res) => {
         await Budget.findOneAndUpdate(
             { user: req.user.id, yearMonth },
             { amount: rounded },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
         );
 
         // Only update the global default when the caller explicitly requests it
@@ -752,7 +752,7 @@ const getMLInsights = async (req, res) => {
                     anomalyCount:    aiData.anomaly_count ?? 0,
                     forecast:        aiData.forecast     ?? null,
                 },
-                { upsert: true, new: true },
+                { upsert: true, returnDocument: 'after' },
             );
 
             return res.status(200).json(BaseResponseDTO.success('ML insights', {
@@ -805,7 +805,7 @@ const refreshMLInsights = async (req, res) => {
                     anomalyCount:    aiData.anomaly_count ?? 0,
                     forecast:        aiData.forecast     ?? null,
                 },
-                { upsert: true, new: true },
+                { upsert: true, returnDocument: 'after' },
             );
 
             return res.status(200).json(BaseResponseDTO.success('ML insights refreshed', {

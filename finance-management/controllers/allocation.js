@@ -25,7 +25,7 @@ const allocate = async (req, res) => {
         const goal = await Goal.findOneAndUpdate(
             { _id: dto.goalId, user: userId },
             { $inc: { savedAmount: amount } },
-            { new: true }
+            { returnDocument: 'after' }
         );
         if (!goal) {
             return res.status(404).json(BaseResponseDTO.error('Goal not found'));

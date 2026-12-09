@@ -134,7 +134,7 @@ const addTransaction = async (req, res, next) => {
             category = await Category.findOneAndUpdate(
                 { user: user.id, name: nameLower },
                 { $setOnInsert: { user: user.id, name: nameLower, type: transactionDTO.type } },
-                { upsert: true, new: true }
+                { upsert: true, returnDocument: 'after' }
             );
         } catch (e) {
             if (e.code === 11000) {
@@ -207,7 +207,7 @@ const addTransaction = async (req, res, next) => {
                 const updated = await Balance.findOneAndUpdate(
                     { user: user.id },
                     { $inc: { amount: balanceDelta } },
-                    { ...(session ? { session } : {}), new: true }
+                    { ...(session ? { session } : {}), returnDocument: 'after' }
                 );
                 if (!updated) throw Object.assign(new Error('User balance not found'), { statusCode: 404 });
                 return { savedTransaction: saved, updatedBalance: updated };
@@ -404,7 +404,7 @@ const deleteTransaction = async (req, res, next) => {
                 const updated = await Balance.findOneAndUpdate(
                     { user: req.user.id },
                     { $inc: { amount: balanceDelta } },
-                    { ...(session ? { session } : {}), new: true }
+                    { ...(session ? { session } : {}), returnDocument: 'after' }
                 );
                 if (!updated) throw Object.assign(new Error('User balance not found'), { statusCode: 404 });
 
@@ -507,13 +507,13 @@ const patchTransaction = async (req, res) => {
                 const updated = await Transaction.findOneAndUpdate(
                     { _id: id, user: req.user.id },
                     { $set: update },
-                    { ...(session ? { session } : {}), new: true }
+                    { ...(session ? { session } : {}), returnDocument: 'after' }
                 ).lean();
                 if (!updated) throw Object.assign(new Error('Transaction not found'), { statusCode: 404 });
                 const bal = await Balance.findOneAndUpdate(
                     { user: req.user.id },
                     { $inc: { amount: balanceDelta } },
-                    { ...(session ? { session } : {}), new: true }
+                    { ...(session ? { session } : {}), returnDocument: 'after' }
                 );
                 if (!bal) throw Object.assign(new Error('User balance not found'), { statusCode: 404 });
                 return { txn: updated };
@@ -522,7 +522,7 @@ const patchTransaction = async (req, res) => {
             txn = await Transaction.findOneAndUpdate(
                 { _id: id, user: req.user.id },
                 { $set: update },
-                { new: true }
+                { returnDocument: 'after' }
             ).lean();
             if (!txn) {
                 return res.status(404).json(BaseResponseDTO.error('Transaction not found'));
@@ -957,7 +957,7 @@ const importCsv = async (req, res, next) => {
                             categoryDoc = await Category.findOneAndUpdate(
                                 { user: req.user.id, name: categoryLower },
                                 { $setOnInsert: { user: req.user.id, name: categoryLower, type: type === 'income' ? 'income' : 'expense' } },
-                                { upsert: true, new: true }
+                                { upsert: true, returnDocument: 'after' }
                             );
                             categoryCache.set(categoryLower, categoryDoc);
                         }

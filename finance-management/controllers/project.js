@@ -143,7 +143,7 @@ const updateProject = async (req, res) => {
         const project = await Project.findOneAndUpdate(
             { _id: id, user: userId },
             { $set: patch },
-            { new: true, runValidators: true },
+            { returnDocument: 'after', runValidators: true },
         ).lean();
         if (!project) {
             return res.status(404).json(BaseResponseDTO.error('Project not found'));
