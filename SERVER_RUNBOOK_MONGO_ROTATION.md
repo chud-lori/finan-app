@@ -17,6 +17,37 @@ Variable names used below, all read from the deploy directory's `.env`:
 | `DB_URI` | Backend connection string. Embeds the credential it connects with |
 | `MONGO_BACKUP_URI` | Backup connection string, in `/etc/finan-backup.env`, when backups are installed |
 
+## Use the script
+
+`scripts/rotate-mongo-root.sh` does everything below, with the checks and the rollback
+built in. Prefer it. The manual steps are kept so the script is auditable and so there is
+a path when something has drifted.
+
+From your laptop, in the repository:
+
+```bash
+scp scripts/rotate-mongo-root.sh tencent:/opt/finan-app/
+scp docker-compose.yml tencent:/opt/finan-app/docker-compose.yml.new   # first run only
+```
+
+On the server:
+
+```bash
+cd /opt/finan-app && sudo ./rotate-mongo-root.sh
+```
+
+It works out whether this is the first run (which also installs the tracked compose file
+and adds the two variables to `.env`) or a later rotation (which only changes the
+password). It prints what it is about to do and waits for confirmation. It verifies the
+current password before changing anything, validates the compose file before any restart,
+and prints the exact restore commands on every failure path.
+
+Afterwards, read the new password with:
+
+```bash
+sudo grep '^MONGO_ROOT_PASSWORD=' /opt/finan-app/.env
+```
+
 ## Preconditions
 
 1. The deployed `docker-compose.yml` must be the one from this repository, which reads
@@ -129,8 +160,18 @@ no `git pull`. Nothing in CD updates the compose file or recreates the `mongo` s
    Expect `password changed`. On `Authentication failed`, `.env` disagrees with MongoDB:
    stop here and resolve that first, nothing has changed yet.
 
-3. Update `.env`. The second expression rewrites only the password segment of `DB_URI` and
-   leaves the username, host and query string alone.
+3. Update `.env`.
+
+   **On this deployment `DB_URI` does not need changing.** Checked 9 Dec 2026: the
+   application connects as a user with `readWrite` on the application database only, and
+   `MONGO_BACKUP_URI` in `/etc/finan-backup.env` uses that same scoped user. The root
+   credential is consumed solely by the `mongo-init` service. Rotating root therefore
+   touches one consumer, and the backend never reconnects.
+
+   The `DB_URI` expression below applies only if a deployment has the application
+   connecting as root. Confirm with `getUser(...).roles` before assuming it does: a user
+   stored in the `admin` database can still hold narrowly scoped roles, so `authSource=admin`
+   on its own proves nothing about privilege.
 
    ```bash
    sed -i "s|^MONGO_ROOT_PASSWORD=.*|MONGO_ROOT_PASSWORD=$NEW_PW|" .env
