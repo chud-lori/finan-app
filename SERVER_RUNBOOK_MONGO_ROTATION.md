@@ -30,6 +30,81 @@ Variable names used below, all read from the deploy directory's `.env`:
 4. Work in the deploy directory. Every command below assumes you have already run
    `cd` into it.
 
+## Migrate the deploy directory to the tracked compose
+
+Skip this if `docker-compose.yml` in the deploy directory already matches the repository.
+Do it once, before the first rotation, if precondition 1 does not hold.
+
+Deploying is manual on purpose to notice: `.github/workflows/cd.yml` runs only
+`docker compose pull backend frontend` and `docker compose up -d backend frontend`, with
+no `git pull`. Nothing in CD updates the compose file or recreates the `mongo` service.
+
+1. Find what the running container uses, so the new file keeps it. Neither command prints
+   a credential.
+
+   ```bash
+   docker inspect finan-mongo --format '{{.Config.Cmd}}'
+   grep -n keyfile docker-compose.yml
+   ```
+
+   Note the `--keyFile` path and the host side of the bind mount that supplies it.
+
+2. Make sure `.env` carries the two variables the tracked file expects. If it already has
+   `MONGO_ROOT_USER` and `MONGO_ROOT_PASSWORD`, skip this. If the credential currently
+   lives only inside `DB_URI`, lift it out without printing it:
+
+   ```bash
+   cp -p .env .env.bak && chmod 600 .env.bak
+   URI="$(grep -m1 '^DB_URI=' .env | cut -d= -f2-)"
+   CREDS="${URI#*://}"; CREDS="${CREDS%%@*}"
+   printf 'MONGO_ROOT_USER=%s\n' "${CREDS%%:*}" >> .env
+   printf 'MONGO_ROOT_PASSWORD=%s\n' "${CREDS#*:}" >> .env
+   unset URI CREDS
+   grep -c '^MONGO_ROOT_' .env    # expect 2
+   ```
+
+   If `DB_URI` connects as a database-scoped user rather than root, do not lift that
+   credential. Add the real root values instead, which is a rotation in itself: follow
+   Rotate below and treat the current root password as the old one.
+
+3. Put the repository's file in place, keeping a copy of what was there.
+
+   ```bash
+   cp -p docker-compose.yml docker-compose.yml.bak
+   # copy the repository's docker-compose.yml into the deploy directory here
+   ```
+
+   If step 1 showed a keyfile path other than `./secrets/mongo-keyfile`, either move the
+   file to match the tracked path or edit the bind mount to the existing one. Do not
+   regenerate it: a new keyfile is a new replica-set shared secret and the member will
+   refuse to start against the existing data.
+
+4. Check the substitution before anything restarts. This fails loudly rather than starting
+   an unauthenticated database, which is the whole point of the `:?` guards.
+
+   ```bash
+   docker compose config -q && echo OK
+   docker compose config | grep -A2 'mongo:' | grep -- --auth
+   ```
+
+5. Recreate the database. **This is the only step with downtime**, a few seconds while the
+   container restarts. The backend reconnects on its own.
+
+   ```bash
+   docker compose up -d mongo
+   docker compose ps
+   ```
+
+6. Verify.
+
+   ```bash
+   docker inspect finan-mongo --format '{{.Config.Cmd}}'   # expect --auth and --keyFile
+   curl -fsS localhost:3001/ready                           # expect db connected
+   ```
+
+   On failure, restore and recreate: `mv docker-compose.yml.bak docker-compose.yml` then
+   `docker compose up -d mongo`. The data volume is untouched by any step here.
+
 ## Rotate
 
 1. Read the current values and generate the new one. Hex output keeps the password safe to
