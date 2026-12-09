@@ -213,7 +213,7 @@ finan-app/                          ← monorepo root
                                └────────────────┘
 ```
 
-**Network isolation:** MongoDB is not exposed to the host. The backend (3001) and frontend (3000) are published to `127.0.0.1` only, so nginx on the host is the sole path in and `trust proxy` has exactly one hop in front of it. The backend reaches MongoDB via the Docker network hostname `mongo`.
+**Network isolation:** MongoDB is not exposed to the host. The backend (3001) and frontend (3000) are published to `127.0.0.1` only, so nginx on the host is the sole path in and `trust proxy` has exactly one hop in front of it. The backend reaches MongoDB via the Docker network hostname `mongo`, authenticating as a user in the `admin` database: Mongo runs with `--auth`, so reaching the port is not the same as reading the data.
 
 **Startup order** (enforced by Docker Compose healthchecks):
 
@@ -1143,7 +1143,9 @@ Copy `.env.example` → `.env` and fill in values:
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
 | `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32` |
-| `DB_URI` | `mongodb://mongo:27017/finan?replicaSet=rs0` | | MongoDB connection string |
+| `MONGO_ROOT_USER` | — | **always** | MongoDB root username, in the `admin` database. Compose refuses to start without it |
+| `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotate with [SERVER_RUNBOOK_MONGO_ROTATION.md](./SERVER_RUNBOOK_MONGO_ROTATION.md) |
+| `DB_URI` | root credentials against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Production sets it explicitly, usually as a database-scoped user; `authSource=admin` is required because the user lives in `admin` |
 | `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
 | `PUBLIC_URL` | falls back to `FE_URL` | | Public origin of the app. Becomes the OAuth issuer and the MCP resource id (`<PUBLIC_URL>/mcp`), both baked into issued tokens — changing it invalidates every authorised connector |
@@ -1234,10 +1236,10 @@ npm run dev                   # http://localhost:3001
 
 ```bash
 # from finan-app/ root
-cp .env.example .env
+make setup   # .env from .env.example + secrets/mongo-keyfile (both skip if present)
 # edit .env — set SECRET_TOKEN and other required vars
 
-make up      # docker compose up -d (builds if needed)
+make up      # docker compose up -d (builds if needed; runs setup first)
 make logs    # tail all container logs
 make down    # stop everything
 ```
@@ -1253,6 +1255,18 @@ make down    # stop everything
 | `finan-watchtower` | `containrrr/watchtower` | — | — | 64 MB |
 
 MongoDB is capped at 512 MB WiredTiger cache (`--wiredTigerCacheSizeGB 0.5`) to prevent it consuming all RAM on a small VPS.
+
+### MongoDB authentication
+
+Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what a replica set uses for internal member authentication, and it is mandatory once `--auth` is on even for a single member.
+
+- `make setup` generates `secrets/mongo-keyfile` when absent, inside a `mongo:7` container so the file is mode 400 owned by uid 999 (`mongod`) without needing `sudo`. `secrets/` is gitignored. The compose file bind-mounts it read-only.
+- `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` are required. Compose fails to parse without them rather than starting an unauthenticated database, which is the one failure mode worth being loud about.
+- Mongo receives them as `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`. The image's entrypoint drops `--auth`, `--keyFile` and `--replSet` for the one-off startup that creates this user, and skips the whole step on a non-empty `/data/db`, so an existing deployment is unaffected.
+- `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
+- The `mongo` healthcheck stays a plain `db.adminCommand('ping')`, which MongoDB allows before authentication.
+
+Rotate the password with [SERVER_RUNBOOK_MONGO_ROTATION.md](./SERVER_RUNBOOK_MONGO_ROTATION.md).
 
 ### Watchtower auto-deploy
 
