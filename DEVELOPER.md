@@ -1254,7 +1254,7 @@ make down    # stop everything
 | `finan-fe` | `ghcr.io/.../finan-app-frontend` | 3000 | **3000** | 256 MB |
 | `finan-watchtower` | `containrrr/watchtower` | — | — | 64 MB |
 
-MongoDB is capped at 512 MB WiredTiger cache (`--wiredTigerCacheSizeGB 0.5`) to prevent it consuming all RAM on a small VPS.
+MongoDB is capped at 256 MB WiredTiger cache (`--wiredTigerCacheSizeGB 0.25`) to prevent it consuming all RAM on a small VPS.
 
 ### MongoDB authentication
 
