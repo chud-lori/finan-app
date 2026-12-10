@@ -129,8 +129,18 @@ no `git pull`. Nothing in CD updates the compose file or recreates the `mongo` s
    Expect `password changed`. On `Authentication failed`, `.env` disagrees with MongoDB:
    stop here and resolve that first, nothing has changed yet.
 
-3. Update `.env`. The second expression rewrites only the password segment of `DB_URI` and
-   leaves the username, host and query string alone.
+3. Update `.env`.
+
+   **On this deployment `DB_URI` does not need changing.** Checked 9 Dec 2026: the
+   application connects as a user with `readWrite` on the application database only, and
+   `MONGO_BACKUP_URI` in `/etc/finan-backup.env` uses that same scoped user. The root
+   credential is consumed solely by the `mongo-init` service. Rotating root therefore
+   touches one consumer, and the backend never reconnects.
+
+   The `DB_URI` expression below applies only if a deployment has the application
+   connecting as root. Confirm with `getUser(...).roles` before assuming it does: a user
+   stored in the `admin` database can still hold narrowly scoped roles, so `authSource=admin`
+   on its own proves nothing about privilege.
 
    ```bash
    sed -i "s|^MONGO_ROOT_PASSWORD=.*|MONGO_ROOT_PASSWORD=$NEW_PW|" .env
