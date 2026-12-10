@@ -1144,7 +1144,7 @@ Copy `.env.example` → `.env` and fill in values:
 |----------|---------|----------|-------------|
 | `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32` |
 | `MONGO_ROOT_USER` | — | **always** | MongoDB root username, in the `admin` database. Compose refuses to start without it |
-| `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotate with [SERVER_RUNBOOK_MONGO_ROTATION.md](./SERVER_RUNBOOK_MONGO_ROTATION.md) |
+| `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotating it means changing it in MongoDB with `changeUserPassword`, then updating this value and recreating the mongo service |
 | `DB_URI` | root credentials against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Production sets it explicitly, usually as a database-scoped user; `authSource=admin` is required because the user lives in `admin` |
 | `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
@@ -1266,7 +1266,11 @@ Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what
 - `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
 - The `mongo` healthcheck stays a plain `db.adminCommand('ping')`, which MongoDB allows before authentication.
 
-Rotate the password with [SERVER_RUNBOOK_MONGO_ROTATION.md](./SERVER_RUNBOOK_MONGO_ROTATION.md).
+To rotate the password, change it in MongoDB with `changeUserPassword` on the `admin`
+database, update `MONGO_ROOT_PASSWORD` in the host's `.env`, then `docker compose up -d mongo`.
+Confirm with `getUser(...).roles` which user actually holds root first: a user stored in the
+`admin` database can still hold narrowly scoped roles, so `authSource=admin` in `DB_URI` does
+not mean the application connects as root.
 
 ### Watchtower auto-deploy
 
