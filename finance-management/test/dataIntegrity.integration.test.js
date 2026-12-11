@@ -51,20 +51,18 @@ const balanceOf = async (email) => {
 describe('Data integrity regressions', () => {
 
     describe('CSV import — balance must only count rows that saved', () => {
-        // Needs a row that passes validation and then fails to persist, so save() is forced to reject.
-        let originalSave;
-        beforeEach(() => { originalSave = Transaction.prototype.save; });
-        afterEach(() => { Transaction.prototype.save = originalSave; });
+        // Needs a row that passes validation and then fails on the server, so a unique index rejects it.
+        beforeEach(async () => {
+            await Transaction.collection.createIndex(
+                { description: 1 },
+                { name: 'test_broken_row', unique: true, partialFilterExpression: { description: 'Broken row' } }
+            );
+            await Transaction.collection.insertOne({ description: 'Broken row' });
+        });
+        afterEach(async () => { await Transaction.collection.dropIndex('test_broken_row'); });
 
         it('does not move the balance for a row that fails to save', async () => {
             const { cookie, creds } = await register('csv');
-
-            Transaction.prototype.save = function (...args) {
-                if (this.description === 'Broken row') {
-                    return Promise.reject(new Error('simulated write failure'));
-                }
-                return originalSave.apply(this, args);
-            };
 
             const csv = [
                 'description,amount,category,type,time',
@@ -79,6 +77,8 @@ describe('Data integrity regressions', () => {
                 .attach('files', Buffer.from(csv), 'import.csv');
 
             expect(res).to.have.status(200);
+            expect(res.body.data.files[0].errors).to.have.length(1);
+            expect(res.body.data.files[0].errors[0]).to.match(/^Row 3: E11000 duplicate key error/);
 
             const { userId, amount } = await balanceOf(creds.email);
             const saved  = await Transaction.find({ user: userId }).lean();

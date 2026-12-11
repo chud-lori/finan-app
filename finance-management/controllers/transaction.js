@@ -876,6 +876,20 @@ const parseAmount = (str) => {
     return Number(`${cleaned.slice(0, decimalAt).replace(/[.,]/g, '')}.${cleaned.slice(decimalAt + 1)}`);
 };
 
+// Larger chunks were barely faster and held enough documents at once to raise peak memory.
+const IMPORT_CHUNK_SIZE = 100;
+
+// Resolves to one entry per doc: the doc itself when it saved, otherwise the error that stopped it.
+const insertChunk = async (docs) => {
+    try {
+        const res = await Transaction.insertMany(docs, { ordered: false, rawResult: true });
+        return res.mongoose.results;
+    } catch (err) {
+        // Without writeErrors nothing says which docs landed, so none of them count.
+        return err.writeErrors ? err.results : docs.map(() => err);
+    }
+};
+
 const importCsv = async (req, res, next) => {
     try {
         const files = req.files;
@@ -913,12 +927,34 @@ const importCsv = async (req, res, next) => {
         // upsert was almost all redundant writes.
         const categoryCache = new Map();
 
+        // Walks rows in file order so counts, balance and error order match a row-by-row save.
+        const flushChunk = async (entries, results) => {
+            const docs = entries.filter((e) => e.doc).map((e) => e.doc);
+            const outcomes = docs.length > 0 ? await insertChunk(docs) : [];
+            let next = 0;
+            for (const entry of entries) {
+                const outcome = entry.doc ? outcomes[next++] : null;
+                if (outcome instanceof Transaction) {
+                    // Accumulate only AFTER the row is durably saved, or a failed row leaves the balance drifting.
+                    balanceDelta += entry.delta;
+                    results.success++;
+                    if (!affectedMonths.has(entry.ym)) affectedMonths.set(entry.ym, entry.timezone);
+                } else {
+                    results.failed++;
+                    pushError(results, `Row ${entry.rowNum}: ${entry.doc ? (outcome.errmsg ?? outcome.message) : entry.error}`);
+                }
+            }
+        };
+
         for (const file of files) {
             const rows = await parseCsvBuffer(file.buffer);
             const results = { filename: file.originalname, total: rows.length, success: 0, failed: 0, errors: [], errorsOmitted: 0 };
+            const entries = [];
 
             for (let i = 0; i < rows.length; i++) {
+                if (entries.length >= IMPORT_CHUNK_SIZE) await flushChunk(entries.splice(0), results);
                 const row = rows[i];
+                rows[i] = null;
                 const rowNum = i + 2; // 1-indexed + header row
                 try {
                     // Flexible column name mapping
@@ -934,15 +970,13 @@ const importCsv = async (req, res, next) => {
                     const timezone = (rowTzRaw && moment.tz.zone(rowTzRaw)) ? rowTzRaw : fallbackTz;
 
                     if (!description) {
-                        results.failed++;
-                        pushError(results, `Row ${rowNum}: description is empty`);
+                        entries.push({ rowNum, error: 'description is empty' });
                         continue;
                     }
 
                     const amount = parseAmount(amountRaw);
                     if (isNaN(amount) || amount <= 0) {
-                        results.failed++;
-                        pushError(results, `Row ${rowNum}: invalid amount "${amountRaw}"`);
+                        entries.push({ rowNum, error: `invalid amount "${amountRaw}"` });
                         continue;
                     }
 
@@ -981,8 +1015,7 @@ const importCsv = async (req, res, next) => {
                         if (t.isValid()) transactionTime = t;
                     }
                     if (!transactionTime) {
-                        results.failed++;
-                        pushError(results, `Row ${rowNum}: invalid time "${timeRaw}"`);
+                        entries.push({ rowNum, error: `invalid time "${timeRaw}"` });
                         continue;
                     }
 
@@ -997,19 +1030,18 @@ const importCsv = async (req, res, next) => {
                         transaction_timezone: timezone,
                     });
 
-                    // Accumulate only AFTER the row is durably saved. Adding first
-                    // meant a row that failed validation still moved the balance,
-                    // leaving permanent drift against the ledger.
-                    await newTransaction.save();
-                    balanceDelta += type === 'income' ? amount : -amount;
-                    results.success++;
-                    const ym = moment(transactionTime).tz(timezone).format('YYYY-MM');
-                    if (!affectedMonths.has(ym)) affectedMonths.set(ym, timezone);
+                    entries.push({
+                        rowNum,
+                        doc: newTransaction,
+                        delta: type === 'income' ? amount : -amount,
+                        ym: moment(transactionTime).tz(timezone).format('YYYY-MM'),
+                        timezone,
+                    });
                 } catch (rowErr) {
-                    results.failed++;
-                    pushError(results, `Row ${rowNum}: ${rowErr.message}`);
+                    entries.push({ rowNum, error: rowErr.message });
                 }
             }
+            await flushChunk(entries, results);
 
             fileResults.push(results);
             totalSuccess += results.success;
