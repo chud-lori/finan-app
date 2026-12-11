@@ -32,8 +32,8 @@ services:
     networks:
       - finan-net
     healthcheck:
-      # One mongosh ping costs 0.76s of CPU, and the only consumer of this check is
-      # mongo-init's depends_on, so poll fast while starting and slowly once up.
+      # Each probe spawns a mongosh process for about 0.65s, and the only consumer of
+      # this check is mongo-init's startup gate, so poll fast starting and slowly after.
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 30s
       start_period: 40s
