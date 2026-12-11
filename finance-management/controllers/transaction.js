@@ -1024,8 +1024,11 @@ const importCsv = async (req, res, next) => {
         if (totalSuccess > 0) {
             cache.invalidateUser(user.id);
             // Refresh snapshots and invalidate ML cache for every affected month (fire-and-forget)
+            // Sequential so only one month of rows is in memory at a time.
+            track((async () => {
+                for (const [ym, tz] of affectedMonths) await refreshSnapshot(user.id, ym, tz);
+            })());
             for (const [ym, tz] of affectedMonths) {
-                track(refreshSnapshot(user.id, ym, tz));
                 track(invalidateMLInsight(user.id, ym, tz));
             }
             track(User.findByIdAndUpdate(user.id, { lastActivityAt: new Date(), lastActivityType: 'Imported CSV' }).catch(() => {}));

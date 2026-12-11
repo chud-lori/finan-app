@@ -24,6 +24,7 @@ const Allocation       = require('../models/allocation.model');
 const EmailReport      = require('../models/emailReport.model');
 const Session          = require('../models/session.model');
 const User        = require('../models/user.model');
+const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
 
 chai.use(chaiHttp);
 
@@ -87,6 +88,35 @@ describe('Data integrity regressions', () => {
             // The failed row must not have moved the balance.
             expect(amount).to.equal(ledger);
             expect(amount).to.equal(-150000);
+        });
+    });
+
+    describe('CSV import — monthly snapshots', () => {
+        it('rebuilds the snapshot of every month the file touches', async () => {
+            const { cookie, creds } = await register('snap');
+            const csv = [
+                'description,amount,category,type,time',
+                'June lunch,30,food,expense,2026-06-15 12:00:00',
+                'June pay,500,salary,income,2026-06-16 12:00:00',
+                'July lunch,20,food,expense,2026-07-15 12:00:00',
+                'July taxi,15,transport,expense,2026-07-16 12:00:00',
+                'August lunch,10,food,expense,2026-08-15 12:00:00',
+            ].join('\n');
+
+            const res = await chai.request(server)
+                .post('/api/transaction/import/csv')
+                .set('Cookie', cookie)
+                .attach('files', Buffer.from(csv), 'import.csv');
+            expect(res).to.have.status(200);
+            await drainBackgroundJobs();
+
+            const { userId } = await balanceOf(creds.email);
+            const snaps = await Snapshot.find({ user: userId }).sort({ yearMonth: 1 }).lean();
+            expect(snaps.map(s => [s.yearMonth, s.income, s.expense, s.txCount])).to.deep.equal([
+                ['2026-06', 500, 30, 2],
+                ['2026-07', 0, 35, 2],
+                ['2026-08', 0, 10, 1],
+            ]);
         });
     });
 
