@@ -120,6 +120,7 @@ export default function StoryEnding({ story, privateStory, onAgain, onClose }) {
           <p className={`${LINE} tabular-nums`} role="progressbar" aria-label="Making your video" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
             Making your video, {percent}%
           </p>
+          <p className={LINE}>Keep this page open until it is ready.</p>
           <button type="button" onClick={cancel} className={SOFT}>Cancel</button>
         </>
       )}
