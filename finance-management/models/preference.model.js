@@ -10,6 +10,7 @@ const PreferenceSchema = new Schema({
     // dot = 1.000.000, comma = 1,000,000
     monthlyBudget: { type: Number, default: 0, min: 0 },
     monthlyEmailReport: { type: Boolean, default: false },
+    announcementEmails: { type: Boolean, default: true },
 }, { timestamps: true });
 
 const Preference = mongoose.model('Preference', PreferenceSchema);

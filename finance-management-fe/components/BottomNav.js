@@ -48,7 +48,7 @@ const TABS = [
   },
 ];
 
-const PUBLIC_ROUTES = ['/', '/login', '/register', '/forgot-password', '/privacy', '/terms'];
+const PUBLIC_ROUTES = ['/', '/login', '/register', '/forgot-password', '/privacy', '/terms', '/unsubscribe'];
 
 export default function BottomNav() {
   const pathname = usePathname();

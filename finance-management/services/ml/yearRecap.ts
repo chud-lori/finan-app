@@ -13,6 +13,12 @@ const cap = (s: string | null | undefined) => (s ? String(s).charAt(0).toUpperCa
 // already covers short histories.
 export const MIN_MONTHS = 3;
 
+// Until a new year has enough complete months, the default is the one that just ended.
+export const defaultRecapYear = (lastCompleteMonth: string): number => {
+  const [year, month] = lastCompleteMonth.split('-').map(Number);
+  return month < MIN_MONTHS ? year - 1 : year;
+};
+
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',

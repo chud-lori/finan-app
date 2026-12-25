@@ -38,6 +38,7 @@ export default function PrivacyPage() {
 
         <Section title="1. What we collect">
           <p>When you create an account we store your <strong>name</strong>, <strong>email address</strong>, and <strong>hashed password</strong> (bcrypt). If you sign in with Google we store your Google account ID and email.</p>
+          <p className="mt-2">We may email you news about the app, such as your year in review. Every one of those emails has an unsubscribe link, and you can also turn them off in your Profile preferences.</p>
           <p>When you add transactions we store the <strong>description</strong>, <strong>amount</strong>, <strong>category</strong>, <strong>date/time</strong>, and <strong>type</strong> (income or expense) that you provide.</p>
           <p>We store your <strong>timezone</strong> (browser-detected) so amounts are correctly attributed to the right day in your local time.</p>
         </Section>

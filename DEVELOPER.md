@@ -1842,6 +1842,18 @@ docker exec finan-be bun scripts/sendMonthlyReport.js --to=you@example.com --for
 
 `--to` sends elsewhere and deliberately writes **no** record, so a test cannot consume the real month.
 
+### Year in review email
+
+Sent by hand only, once a year. Nothing schedules it.
+
+```bash
+docker exec finan-be bun scripts/sendYearRecapEmail.js                       # count, send nothing
+docker exec finan-be bun scripts/sendYearRecapEmail.js --to=you@example.com  # one test with invented figures
+docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # send for real
+```
+
+`services/recapEmail.js` picks verified users who have a story to play (3 complete months, the same default year as the endpoint) and have not turned off `Preference.announcementEmails`. The email carries no amounts. Each send writes an `EmailReport` with the key `recap-YYYY`, so running it again reaches only people who were missed, and one sent in December is not sent again in January. It pauses between emails and stops after three refusals in a row, which is what a used-up daily limit looks like.
+
 | DELETE | `/api/auth/account` | 3/min | ✓ | Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
 | POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
 | POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
@@ -1905,7 +1917,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 |--------|------|-----------|------|-------------|
 | GET | `/api/profile` | 60/min | ✓ | Profile, preferences, and snapshot summary |
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
-| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget |
+| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails |
+| POST | `/api/email/unsubscribe?token=` | 20/min per IP | — | Turns off `Preference.announcementEmails` for the user the signed token names. No login, because mail apps call it for the one-press unsubscribe button (RFC 8058). POST only: mail scanners open links |
 | GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
 | POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
 | PUT | `/api/profile/balance` | 10/min | ✓ | Body `{ amount }`, what the user really has. Sets the balance and moves `starting` to absorb the difference. Writes no transaction |

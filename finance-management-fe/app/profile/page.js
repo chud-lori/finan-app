@@ -1195,6 +1195,17 @@ export default function ProfilePage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">
+                      News emails
+                      <span className="ml-1 text-gray-400 font-normal">such as your year in review</span>
+                    </label>
+                    <Toggle
+                      options={[{ val: 'on', label: 'On' }, { val: 'off', label: 'Off' }]}
+                      value={prefs.announcementEmails === false ? 'off' : 'on'}
+                      onChange={v => setPrefs(p => ({ ...p, announcementEmails: v === 'on' }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">
                       Monthly budget ({prefs.currency})
                       <span className="ml-1 text-gray-400 font-normal">— auto-fills Planner tools</span>
                     </label>

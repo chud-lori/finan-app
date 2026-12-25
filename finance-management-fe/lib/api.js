@@ -120,6 +120,10 @@ export const verifyEmail = (token) =>
     credentials: 'include',
   }).then(handleResponse);
 
+/** @param {string} token */
+export const unsubscribeEmails = (token) =>
+  fetch(`${BASE_URL}/api/email/unsubscribe?token=${encodeURIComponent(token)}`, { method: 'POST' }).then(handleResponse);
+
 /** @param {string} email */
 export const resendVerification = (email) =>
   fetch(`${BASE_URL}/api/auth/resend-verification`, {

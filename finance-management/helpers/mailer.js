@@ -2,6 +2,7 @@ const { Resend } = require('resend');
 const { RESEND_API_KEY, FROM_EMAIL, REPORT_FROM_EMAIL } = require('../config/keys');
 const logger = require('./logger');
 const { monthlyReportEmail, nothingRecordedEmail } = require('./emailTemplates/monthlyReport');
+const { yearRecapEmail } = require('./emailTemplates/yearRecap');
 
 let _resend = null;
 const getClient = () => {
@@ -12,6 +13,12 @@ const getClient = () => {
 const FROM = `Finan App <${FROM_EMAIL}>`;
 // Reports send from their own address so a spam mark cannot sink password resets.
 const REPORT_FROM = `Finan App <${REPORT_FROM_EMAIL}>`;
+
+// Resend reports a refused email in its result instead of throwing.
+const deliver = async (message) => {
+  const { error } = await getClient().emails.send(message);
+  if (error) throw new Error(error.message);
+};
 
 const verifyMailer = () => {
   if (!RESEND_API_KEY) {
@@ -42,7 +49,7 @@ const sendPasswordResetEmail = async (to, resetUrl) => {
   `;
 
   try {
-    await getClient().emails.send({ from: FROM, to, subject: 'Reset your Finan App password', html });
+    await deliver({ from: FROM, to, subject: 'Reset your Finan App password', html });
     logger.info(`Password reset email sent to ${to}`);
   } catch (err) {
     logger.error(`Failed to send password reset email to ${to}: ${err.message}`);
@@ -71,7 +78,7 @@ const sendVerificationEmail = async (to, verifyUrl) => {
   `;
 
   try {
-    await getClient().emails.send({ from: FROM, to, subject: 'Verify your Finan App email', html });
+    await deliver({ from: FROM, to, subject: 'Verify your Finan App email', html });
     logger.info(`Verification email sent to ${to}`);
   } catch (err) {
     logger.error(`Failed to send verification email to ${to}: ${err.message}`);
@@ -90,9 +97,18 @@ const sendNothingRecordedEmail = async (to, payload) => {
   await deliverReport(to, subject, html, 'blank-month nudge');
 };
 
-const deliverReport = async (to, subject, html, kind) => {
+// The headers put an unsubscribe button in the mail app itself, which works in one press.
+const sendYearRecapEmail = async (to, payload) => {
+  const { subject, html } = yearRecapEmail(payload);
+  await deliverReport(to, subject, html, 'year recap', {
+    'List-Unsubscribe': `<${payload.oneClickUrl}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  });
+};
+
+const deliverReport = async (to, subject, html, kind, headers) => {
   try {
-    await getClient().emails.send({ from: REPORT_FROM, to, subject, html });
+    await deliver({ from: REPORT_FROM, to, subject, html, headers });
     logger.info(`Sent ${kind} to ${to}`);
   } catch (err) {
     logger.error(`Failed to send ${kind} to ${to}: ${err.message}`);
@@ -100,4 +116,4 @@ const deliverReport = async (to, subject, html, kind) => {
   }
 };
 
-module.exports = { sendPasswordResetEmail, sendVerificationEmail, sendMonthlyReportEmail, sendNothingRecordedEmail, verifyMailer };
+module.exports = { sendPasswordResetEmail, sendVerificationEmail, sendMonthlyReportEmail, sendNothingRecordedEmail, sendYearRecapEmail, verifyMailer };
