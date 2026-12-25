@@ -11,7 +11,7 @@ const {
     sumHoldings,
 } = require('../dtos/netWorth.dto');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 const currentYearMonth = (tz) => moment.tz(tz).format('YYYY-MM');
 
 const MAX_HISTORY = 60; // 5 years of monthly points — plenty for a trend line

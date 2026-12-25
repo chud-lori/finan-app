@@ -10,7 +10,7 @@ const { lookAhead } = require('../helpers/seasonalRadar');
 const { detectWindfall } = require('../helpers/windfall');
 const { materialityFloor, isMaterial } = require('../helpers/materiality');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 
 const getSmartRecommendations = async (req, res) => {
     const userId = req.user.id;

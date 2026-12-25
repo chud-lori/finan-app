@@ -9,7 +9,7 @@ const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { BaseResponseDTO } = require('../dtos/transaction.dto');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 
 // Each pillar is null when it can't be measured, so the score renormalizes.
 const computeHealth = async (userId, tz) => {
