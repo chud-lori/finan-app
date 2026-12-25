@@ -96,6 +96,17 @@ test.describe('Terms of Service page', () => {
 });
 
 test.describe('Auth guard', () => {
+  // Only an explicit refusal leads to login, so the API has to answer.
+  test.beforeEach(({ page }) => page.route(/\/api\//, (route) => route.fulfill({
+    status: 401,
+    headers: {
+      'access-control-allow-origin': new URL(route.request().frame().url()).origin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'content-type',
+    },
+    json: { message: 'Unauthorized' },
+  })));
+
   test('dashboard redirects unauthenticated users to login', async ({ page }) => {
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/login/);
