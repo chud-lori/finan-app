@@ -4,6 +4,7 @@
 
 import { materialityFloor, isMaterial } from '../../helpers/materiality';
 import { pctChange, topMover } from './recap';
+import { buildYearStory, type CategoryTotal, type MonthSnap, type StoryExtras } from './yearStory';
 
 const round = (n: number): number => Math.round(n);
 const cap = (s: string | null | undefined) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : s);
@@ -22,20 +23,6 @@ export const monthLabel = (yearMonth: string): string => {
   return MONTH_NAMES[idx] || yearMonth;
 };
 
-interface CategoryTotal {
-  category: string;
-  total: number;
-  count?: number;
-}
-
-interface MonthSnap {
-  yearMonth: string;
-  income: number;
-  expense: number;
-  txCount: number;
-  byCategory: CategoryTotal[];
-}
-
 interface YearTile {
   key: string;
   label: string;
@@ -48,7 +35,7 @@ interface YearTile {
   floor?: number;
 }
 
-interface YearRecapInput {
+interface YearRecapInput extends StoryExtras {
   year: number;
   // The year has not finished yet, so its totals are "so far".
   inProgress?: boolean;
@@ -221,6 +208,13 @@ export const buildYearRecap = (input: YearRecapInput) => {
       tone: change == null ? 'neutral' : change >= 0 ? 'positive' : 'negative',
     });
   }
+  const topCategories = categories.slice(0, 5).map((c) => ({
+    category: c.category,
+    total: round(c.total),
+    count: c.count || 0,
+    share: expense > 0 ? round((c.total / expense) * 100) : null,
+  }));
+
   tiles.push({ key: 'txCount', label: 'Transactions', value: txCount, format: 'number', tone: 'neutral' });
 
   return {
@@ -239,11 +233,19 @@ export const buildYearRecap = (input: YearRecapInput) => {
       income: round(m.income || 0),
       expense: round(m.expense || 0),
     })),
-    topCategories: categories.slice(0, 5).map((c) => ({
-      category: c.category,
-      total: round(c.total),
-      count: c.count || 0,
-      share: expense > 0 ? round((c.total / expense) * 100) : null,
-    })),
+    topCategories,
+    story: buildYearStory({
+      year,
+      months,
+      priorMonths: comparable ? priorComparable : null,
+      categories,
+      priorCategories: rollUpCategories(priorComparable),
+      topCategories,
+      netWorth,
+      loggedDays: input.loggedDays,
+      invested: input.invested,
+      projects: input.projects,
+      goals: input.goals,
+    }),
   };
 };

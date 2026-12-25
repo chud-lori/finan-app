@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const moment = require('moment-timezone');
+const mongoose = require('mongoose');
 // Returns tz if it's a valid IANA timezone, otherwise 'UTC'
 const Balance = require('../models/balance.model');
 const Transaction = require('../models/transaction.model');
@@ -24,7 +25,9 @@ const nativeMlRecurring = require('../services/ml/recurring');
 const { topMerchants } = require('../services/ml/merchants');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const { buildRecap } = require('../services/ml/recap');
-const { buildYearRecap, MIN_MONTHS } = require('../services/ml/yearRecap');
+const { buildYearRecap, rollUpCategories, MIN_MONTHS } = require('../services/ml/yearRecap');
+const Goal = require('../models/goal.model');
+const Project = require('../models/project.model');
 const { computeRunway } = require('../services/ml/runway');
 const { computeHealth } = require('./gamification');
 // Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
@@ -933,6 +936,55 @@ const shiftMonth = (yearMonth, by) => moment.utc(`${yearMonth}-01`).add(by, 'mon
 const lacksCategoryRows = ({ expense = 0, byCategory = [] }) =>
     expense - byCategory.reduce((sum, c) => sum + (c.total || 0), 0) > byCategory.length + 1;
 
+// Days with an entry, tagged project costs and goals. Goals are a reading of today, so only the current recap carries them.
+const readStoryExtras = async ({ userId, year, lastYm, userTz, savingsNames, withGoals }) => {
+    const from = moment.tz(`${year}-01-01`, 'YYYY-MM-DD', userTz).toDate();
+    const endYm = lastYm < `${year}-12` ? lastYm : `${year}-12`;
+    const to   = moment.tz(`${endYm}-01`, 'YYYY-MM-DD', userTz).add(1, 'month').toDate();
+    const user = new mongoose.Types.ObjectId(String(userId));
+    const yearEnd = moment.tz(`${year + 1}-01-01`, 'YYYY-MM-DD', userTz).toDate();
+    // Savings outflow is already told as invested, so it is not told again as a project cost.
+    const spentInSpan = { $and: [
+        { $gte: ['$time', from] }, { $lt: ['$time', to] },
+        { $not: [{ $in: [{ $toLower: '$category' }, [...savingsNames]] }] },
+    ] };
+
+    const [days, projects, goals] = await Promise.all([
+        Transaction.aggregate([
+            { $match: { user, time: { $gte: from, $lt: to } } },
+            { $group: { _id: { $dateToString: { date: '$time', format: '%Y-%m-%d', timezone: userTz } } } },
+        ]),
+        Project.find({ user: userId }).select('name budget').lean(),
+        withGoals ? Goal.find({ user: userId, createdAt: { $lt: yearEnd } }).select('description achieve price savedAmount createdAt').lean() : [],
+    ]);
+
+    const costs = projects.length ? await Transaction.aggregate([
+        { $match: { user, project: { $in: projects.map((p) => p._id) }, type: 'expense' } },
+        { $group: {
+            _id: '$project',
+            total: { $sum: '$amount' },
+            spent: { $sum: { $cond: [spentInSpan, '$amount', 0] } },
+            count: { $sum: { $cond: [spentInSpan, 1, 0] } },
+        } },
+    ]) : [];
+    const costOf = new Map(costs.map((c) => [String(c._id), c]));
+
+    return {
+        loggedDays: days.map((d) => d._id),
+        projects: projects.flatMap((p) => {
+            const cost = costOf.get(String(p._id));
+            if (!cost) return [];
+            const whole = Math.abs(cost.total - cost.spent) < 0.005;
+            return [{ name: p.name, spent: cost.spent, count: cost.count, budget: p.budget > 0 && whole ? p.budget : null }];
+        }),
+        // Nothing records when a goal was reached, so only one also started this year is known to belong here.
+        goals: goals
+            .map((g) => ({ g, reached: g.achieve === 1 || g.savedAmount >= g.price }))
+            .filter(({ g, reached }) => !reached || g.createdAt >= from)
+            .map(({ g, reached }) => ({ name: g.description, saved: g.savedAmount || 0, target: g.price, reached })),
+    };
+};
+
 const getYearRecap = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -950,7 +1002,8 @@ const getYearRecap = async (req, res) => {
         const year         = yearParam ? Number(yearParam) : defaultYear;
         const lastYm       = lastComplete.format('YYYY-MM');
 
-        const cacheParams = `${year}:${lastYm}`;
+        const cacheParams = `${year}:${lastYm}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'recapYear', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -1005,7 +1058,15 @@ const getYearRecap = async (req, res) => {
             netWorth.end   = end ? end.netWorth : null;
         }
 
+        const invested = rollUpCategories(snaps
+            .filter((s) => s.yearMonth.startsWith(`${year}-`) && s.yearMonth <= lastYm)
+            .map((s) => ({ ...s, byCategory: (s.byCategory || []).filter(isSavingsRow) })));
+        const extras = months.length < MIN_MONTHS ? {}
+            : await readStoryExtras({ userId, year, lastYm, userTz, savingsNames, withGoals: year === defaultYear });
+
         const recap = buildYearRecap({
+            ...extras,
+            invested,
             year,
             inProgress: year === now.year(),
             months,
@@ -1017,7 +1078,7 @@ const getYearRecap = async (req, res) => {
         recap.fingerprint = crypto.createHash('sha256').update(JSON.stringify(recap)).digest('hex').slice(0, 16);
 
         const response = BaseResponseDTO.success('Year in review', recap);
-        cache.set(userId, 'recapYear', cacheParams, response);
+        cache.set(userId, 'recapYear', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get year recap error: ${error.message}`);

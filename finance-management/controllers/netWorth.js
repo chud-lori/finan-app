@@ -3,6 +3,7 @@ const NetWorth = require('../models/netWorth.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const Balance = require('../models/balance.model');
 const logger = require('../helpers/logger');
+const cache = require('../helpers/cache');
 const {
     UpdateNetWorthRequestDTO,
     NetWorthResponseDTO,
@@ -71,6 +72,7 @@ const updateNetWorth = async (req, res) => {
             { $set: { assets: totalAssets, liabilities: totalLiabilities, netWorth } },
             { upsert: true }
         );
+        cache.invalidateUser(userId);
 
         const payload = new NetWorthResponseDTO(doc);
         payload.snapshotMonth = yearMonth;

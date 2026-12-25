@@ -1,6 +1,7 @@
 const mongoose   = require('mongoose');
 const Goal       = require('../models/goal.model');
 const Allocation = require('../models/allocation.model');
+const cache = require('../helpers/cache');
 const { AllocateRequestDTO, BaseResponseDTO } = require('../dtos/allocation.dto');
 const { GoalResponseDTO } = require('../dtos/goal.dto');
 
@@ -44,6 +45,7 @@ const allocate = async (req, res) => {
             amount,
         });
 
+        cache.invalidateUser(userId);
         return res.json(BaseResponseDTO.success('Allocation applied', {
             goal:      new GoalResponseDTO(goal),
             allocated: amount,
