@@ -7,7 +7,6 @@ import RecapTextView from '@/components/recap/RecapTextView';
 import StoryPlayer from '@/components/recap/StoryPlayer';
 import { getYearRecap } from '@/lib/api';
 import { formatCount } from '@/lib/format';
-import { markRecapSeen } from '@/lib/recapSeason';
 import { buildYearRecapSlides } from '@/lib/yearRecapSlides';
 
 const BTN = 'min-h-11 px-5 rounded-xl text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 dark:focus-visible:ring-teal-400';
@@ -43,7 +42,6 @@ function YearRecap() {
       .then(({ data }) => {
         if (!data) throw new Error('Empty year recap');
         setRecap(data);
-        if (data.available) markRecapSeen();
       })
       .catch(() => setFailed(true));
   }, []);
