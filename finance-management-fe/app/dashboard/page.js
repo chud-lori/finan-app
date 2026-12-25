@@ -316,6 +316,9 @@ export default function DashboardPage() {
   };
 
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [allMonths, setAllMonths] = useState(true);
+  const searchingAll = allMonths && debouncedSearch.trim() !== '';
+  const latestLoad = useRef(0);
   const searchTimer = useRef(null);
   const handleSearchChange = (val) => {
     setSearch(val);
@@ -329,12 +332,15 @@ export default function DashboardPage() {
   const monthOptions = buildMonthOptions(activeMonths);
 
   const load = useCallback(async () => {
+    // A search over every month can answer after the narrower one that replaced it.
+    const thisLoad = ++latestLoad.current;
     setLoading(true);
     setError('');
     try {
       const res = await getTransactions({
         month,
         search: debouncedSearch,
+        scope: searchingAll ? 'all' : undefined,
         sortBy,
         order,
         page,
@@ -342,13 +348,13 @@ export default function DashboardPage() {
         category: categoryFilter || undefined,
         type: typeFilter === 'all' ? undefined : typeFilter,
       });
-      setData(res.data);
+      if (thisLoad === latestLoad.current) setData(res.data);
     } catch (err) {
-      setError(err.message);
+      if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
-  }, [month, debouncedSearch, sortBy, order, page, categoryFilter, typeFilter]);
+  }, [month, debouncedSearch, searchingAll, sortBy, order, page, categoryFilter, typeFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -471,23 +477,37 @@ export default function DashboardPage() {
             )}
 
             {/* Search + sort toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-3 border-b border-gray-100 bg-gray-50">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 px-5 py-3 border-b border-gray-100 bg-gray-50">
               {/* Search */}
-              <div className="relative flex-1 max-w-xs">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Search description…"
-                  className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                />
-                {search && (
+              <div className="flex items-center gap-2 flex-1 min-w-0 sm:min-w-64 sm:max-w-md">
+                <div className="relative flex-1 min-w-0 max-w-xs">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => handleSearchChange(e.target.value)}
+                    placeholder="Search description…"
+                    className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                  />
+                  {search && (
+                    <button
+                      onClick={() => handleSearchChange('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+                {search.trim() && (
                   <button
-                    onClick={() => handleSearchChange('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
+                    type="button"
+                    aria-pressed={allMonths}
+                    onClick={() => { setAllMonths(on => !on); setPage(1); }}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      allMonths ? 'bg-teal-50 border-teal-300 text-teal-700' : 'bg-white border-gray-200 text-gray-500 hover:text-gray-700'
+                    }`}
                   >
-                    ✕
+                    All months
                   </button>
                 )}
               </div>
@@ -527,7 +547,7 @@ export default function DashboardPage() {
                 {search ? (
                   <>
                     <div className="text-4xl mb-3">🔍</div>
-                    <p className="text-sm">No results for &ldquo;{search}&rdquo;</p>
+                    <p className="text-sm">No results for &ldquo;{search}&rdquo;{searchingAll ? '' : ' in this month'}</p>
                   </>
                 ) : activeMonths.length === 0 ? (
                   <>
@@ -654,7 +674,7 @@ export default function DashboardPage() {
                       <th className="px-3 sm:px-5 py-3 text-left font-medium">Description</th>
                       <th className="px-3 sm:px-5 py-3 text-left font-medium hidden sm:table-cell">Category</th>
                       <th className="px-3 sm:px-5 py-3 text-right font-medium whitespace-nowrap">Amount</th>
-                      <th className="px-5 py-3 text-left font-medium hidden md:table-cell">Time</th>
+                      <th className={`px-5 py-3 text-left font-medium ${searchingAll ? '' : 'hidden md:table-cell'}`}>Time</th>
                       <th className="px-3 sm:px-5 py-3 text-center font-medium w-10"></th>
                     </tr>
                   </thead>
@@ -730,7 +750,7 @@ export default function DashboardPage() {
                               </span>
                             )}
                           </td>
-                          <td className="px-5 py-3 text-gray-400 text-xs hidden md:table-cell whitespace-nowrap">
+                          <td className={`px-5 py-3 text-gray-400 text-xs whitespace-nowrap ${searchingAll ? '' : 'hidden md:table-cell'}`}>
                             {isEditing ? (
                               <input
                                 type="datetime-local"

@@ -6,7 +6,7 @@
  * @typedef {{ status: number, message: string, data?: any, error?: any, code?: string }} ApiResponse
  * @typedef {Error & { code?: string }} ApiError
  * @typedef {{ month?: string, category?: string, search?: string, sortBy?: string,
- *   order?: string, page?: number, limit?: number, type?: string }} TransactionQuery
+ *   order?: string, page?: number, limit?: number, type?: string, scope?: string }} TransactionQuery
  */
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -159,6 +159,7 @@ export const getTransactions = (params = {}) => {
   if (params.month)    qs.set('month',    params.month);
   if (params.category) qs.set('category', params.category.toLowerCase());
   if (params.search)   qs.set('search',   params.search);
+  if (params.scope)    qs.set('scope',    params.scope);
   if (params.sortBy)   qs.set('sortBy',   params.sortBy);
   if (params.order)    qs.set('order',    params.order);
   if (params.page)     qs.set('page',     String(params.page));
