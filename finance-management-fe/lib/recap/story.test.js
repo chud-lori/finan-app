@@ -137,6 +137,29 @@ describe('the words', () => {
   });
 });
 
+describe('sentences that must stay true', () => {
+  it('dates the net worth by the last month covered, not today', () => {
+    expect(spokenWords(tell(YEARS.soFar))).toContain('Net worth by November: $107,000.');
+  });
+
+  it('leaves a net worth that ran into debt out of the version without amounts', () => {
+    expect(tell(YEARS.intoDebt).chapters).toContain('worth');
+    expect(spokenWords(tell(YEARS.intoDebt, false))).not.toMatch(/net worth (in|by|grew|fell|went)/i);
+  });
+
+  it('reads out a project above its budget as one sentence', () => {
+    expect(spokenWords(tell(YEARS.soFar))).toContain('Lisbon trip: $5,900 spent, with a $5,500 budget, in 23 transactions.');
+  });
+
+  it('does not turn rounding into spending', () => {
+    const two = [['rent', 0.6, 4], ['food', 0.3995, 9]];
+    const recap = yearRecap({ income: 600, spending: [600, 600, 600, 600], categories: two });
+    expect(recap.story.otherSpending).toBe(1);
+    expect(tell(recap).rest).toBe(0);
+    expect(tell(yearRecap({ income: 600, spending: [600, 600, 600, 600], categories: [['rent', 0.6, 4], ['food', 0.3, 9]] })).rest).toBe(240);
+  });
+});
+
 describe('small rules', () => {
   it('rounds a share without claiming all or nothing', () => {
     expect(percentOf(1, 400)).toBe('under 1%');

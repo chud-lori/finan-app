@@ -8,12 +8,12 @@ import { FAR } from './shared';
 /** @typedef {import('../types').Stage} Stage @typedef {import('../types').Story} Story
  *  @typedef {import('../types').Mark} Mark @typedef {import('../types').Shape} Shape */
 
-// Without amounts a net worth can only be told as growth, which needs a start above zero and a change.
+// Without amounts a net worth can only be told as growth, which needs a start and an end above zero, and a change.
 /** @param {Story} story */
 const readingOf = ({ netWorth, amounts }) => {
   if (!netWorth) return null;
   const { start, end } = netWorth;
-  if (!amounts && (start == null || start <= 0 || start === end)) return null;
+  if (!amounts && (start == null || start <= 0 || end <= 0 || start === end)) return null;
   return { start, end, change: start == null ? null : end - start };
 };
 
@@ -31,15 +31,19 @@ const investedPart = ({ amounts, invested, income, money }) =>
 /** @param {Story} story */
 const headline = (story) => {
   const reading = readingOf(story);
-  const { amounts, money, invested, inProgress } = story;
-  if (!reading) return `You put money into ${invested?.name} this year${inProgress ? ' so far' : ''}.`;
+  const { amounts, money, invested, year, inProgress } = story;
+  if (!reading) return `You put money into ${invested?.name} in ${year}${inProgress ? ' so far' : ''}.`;
   const { start, end, change } = reading;
-  if (start == null || change == null) return 'You started tracking your net worth this year.';
+  if (start == null || change == null) return `Your net worth in ${year}.`;
   if (change === 0) return 'Your net worth is where it began the year.';
   const by = growth(story);
   if (!amounts) return `Your net worth ${change > 0 ? 'grew' : 'fell'} by ${by}.`;
   return change > 0 && start > 0 ? `Your net worth grew by ${money(change)}.` : `Your net worth went from ${money(start)} to ${money(end)}.`;
 };
+
+// The last reading can be older than today, so it is dated by the last month the story covers.
+/** @param {Story} story */
+const readBy = ({ months }) => `by ${months[months.length - 1].name}`;
 
 /** @param {Story} story */
 const investedCaption = ({ amounts, invested }) => `${amounts ? 'went' : 'of what came in went'} into ${invested?.name}`;
@@ -53,7 +57,7 @@ const centre = (story) => {
     const part = investedPart(story);
     return part && invested ? { number: part, caption: amounts ? `into ${invested.name}` : 'of what came in' } : null;
   }
-  if (amounts) return { number: money(reading.end), caption: 'net worth now' };
+  if (amounts) return { number: money(reading.end), caption: `net worth ${readBy(story)}` };
   const by = growth(story);
   return by === null ? null : { number: by, caption: `${(reading.change ?? 0) > 0 ? 'more' : 'less'} than at the start` };
 };
@@ -69,13 +73,13 @@ const inWords = ({ story, layout, type, t }, { start, end }) => {
   const y = height * (wide ? 0.6 : 0.52);
   return [
     ...type.words(now, x - size * 0.03, y, size, FAR, t - 2, { weight: 350 }),
-    ...type.body('net worth now', x, y + body * 1.7, body, room, t - 2.3),
+    ...type.body(`net worth ${readBy(story)}`, x, y + body * 1.7, body, room, t - 2.3),
     ...(start == null ? [] : type.body(`${story.money(start)} at the start`, x, y + body * 3.2, body, room, t - 2.8)),
   ];
 };
 
 /** @param {Stage} stage @param {{ x: number, y: number, radius: number, scale: number, drawn: boolean }} circle
- *  @returns {{ shapes: Shape[], marks: Mark[] }} */
+ *  @returns {{ shapes: Shape[], marks: Mark[], edge?: { top: number, right: number } }} */
 const investedCircle = ({ story, layout, type, t }, circle) => {
   const { invested } = story;
   const part = investedPart(story);
@@ -90,6 +94,7 @@ const investedCircle = ({ story, layout, type, t }, circle) => {
   const beside = circle.drawn && !wide && chord > 0 ? circle.x - Math.sqrt(chord) - margin - 8 : FAR;
   const k = spring(t - 3.6, 0.55, 0.7);
   return {
+    ...(fits && { edge: { top: y - size * 1.05 - radius * 2, right: x + radius } }),
     shapes: fits ? [{
       path: disc(mix(-radius * 1.5, x, k), y - size * 1.05 - radius, radius),
       colour: COLOURS.paper,
@@ -118,7 +123,7 @@ export const worth = {
     const part = investedPart(story);
     return [
       headline(story),
-      ...(reading && story.amounts ? [`Net worth now: ${story.money(reading.end)}.`] : []),
+      ...(reading && story.amounts ? [`Net worth ${readBy(story)}: ${story.money(reading.end)}.`] : []),
       ...(story.invested && part ? [`${part} ${investedCaption(story)}.`] : []),
     ];
   },
@@ -145,6 +150,8 @@ export const worth = {
     const y = frame.y + drift * Math.cos(moment.drift * 0.55);
     const scale = frame.radius / Math.sqrt(largest);
 
+    const invested = reading && investedCircle(stage, { ...frame, scale, drawn });
+
     if (drawn) {
       const now = scale * Math.sqrt(end);
       const before = start == null ? 0 : scale * Math.sqrt(start);
@@ -165,9 +172,13 @@ export const worth = {
       if (middle) {
         const size = type.fit(middle.number, layout.number * (wide ? 0.9 : 0.8), 350, room);
         const caption = startText && holder !== inner ? `${middle.caption}, ${startText}` : middle.caption;
+        const edge = invested?.edge;
+        // The small circle comes in below the caption, never behind it.
+        const lowest = edge && edge.right > left ? edge.top - body * 2.3 : FAR;
+        const numberY = Math.min(y + size * 0.2, lowest);
         marks.push(
-          ...type.words(middle.number, left, y + size * 0.2, size, FAR, t - 2, { weight: 350 }),
-          ...type.body(caption, left, y + size * 0.2 + body * 1.7, body, room, t - 2.3),
+          ...type.words(middle.number, left, numberY, size, FAR, t - 2, { weight: 350 }),
+          ...type.body(caption, left, numberY + body * 1.7, body, room, t - 2.3),
         );
       }
       if (startText && holder === inner) {
@@ -183,8 +194,7 @@ export const worth = {
     } else if (reading) {
       marks.push(...inWords(stage, reading));
     }
-    if (reading) {
-      const invested = investedCircle(stage, { ...frame, scale, drawn });
+    if (invested) {
       shapes.push(...invested.shapes);
       marks.push(...invested.marks);
     }

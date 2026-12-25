@@ -40,12 +40,13 @@ export const canShareFile = (name, type) => {
   }
 };
 
-// Resolves quietly when the person closes the share sheet, and saves the file when sharing is refused.
+// Quiet when the person closes the share sheet or one is already open. Saves the file when sharing is refused.
 /** @param {File} file */
 export const shareFile = async (file) => {
   try {
     await navigator.share({ files: [file] });
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) saveFile(file);
+    const quiet = error instanceof DOMException && ['AbortError', 'InvalidStateError'].includes(error.name);
+    if (!quiet) saveFile(file);
   }
 };

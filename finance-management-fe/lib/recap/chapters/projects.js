@@ -35,7 +35,7 @@ const describe = (story, project, { overShown = false, brief = false } = {}) => 
 const sayProject = (story, project) => {
   const { budget } = against(project);
   const size = sizeOf(story, project.spent, budget);
-  const detail = [size, describe(story, project)].filter(Boolean).join(' ');
+  const detail = [size, describe(story, project, { overShown: true })].filter(Boolean).join(' ');
   return detail ? `${project.name}: ${detail}.` : `${project.name}.`;
 };
 

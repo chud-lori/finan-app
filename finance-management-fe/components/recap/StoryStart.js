@@ -24,7 +24,7 @@ export default function StoryStart({ story, returning, onPlay, onReadAsText, onC
         >
           {story.inProgress ? `Your ${story.year} so far` : `Your ${story.year} is ready`}
         </h1>
-        <p className="mt-4 max-w-md text-lg text-gray-600">Your money this year {length}, with music.</p>
+        <p className="mt-4 max-w-md text-lg text-gray-600">Your money in {story.year} {length}, with music.</p>
         <p className="mt-2 max-w-md text-gray-600">Tap the right side to move on, the left side to go back, and the middle to pause.</p>
         <button
           type="button"

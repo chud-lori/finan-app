@@ -25,7 +25,7 @@ const sentences = (story) => {
   if (earned === 0) lines.push('The same came in.');
   else if (earnedSize) lines.push(`${earnedSize} ${earned > 0 ? 'more' : 'less'} came in.`);
   if (moved && from && to && from !== to) {
-    lines.push(`${moved.name} changed the most, from ${from} to ${to}${amounts ? '' : ' of what went out'}.`);
+    lines.push(`${moved.name} went from ${from} to ${to}${amounts ? '' : ' of what went out'}.`);
   }
   return lines;
 };

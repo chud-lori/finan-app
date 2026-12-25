@@ -7,7 +7,7 @@ const PHONES = [[390, 844], [360, 640], [844, 390]];
 const DESKTOPS = [[768, 1024], [1440, 900]];
 const VIDEO = [[390, 693]];
 const NOTCH = { top: 47, right: 0, bottom: 34, left: 0 };
-const YEARS = ['full', 'plain', 'withLastYear', 'soFar', 'overspent', 'threeMonths', 'noIncome', 'noSpending', 'nothingAtAll', 'mostlySaved', 'rupiah', 'longNames'];
+const YEARS = ['full', 'plain', 'withLastYear', 'soFar', 'overspent', 'intoDebt', 'threeMonths', 'noIncome', 'noSpending', 'nothingAtAll', 'mostlySaved', 'rupiah', 'longNames'];
 
 /** @param {import('@playwright/test').Page} page @param {string} year @param {object} options */
 const inspect = async (page, year, options) => {

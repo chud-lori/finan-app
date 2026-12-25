@@ -77,10 +77,13 @@ const breathe = () => new Promise((resolve) => {
 
 /** @typedef {{ file: File, silent: boolean }} RecapVideo */
 
+class SoundError extends Error {}
+
 // Draws and encodes every frame on this device, as fast as the encoder takes them.
-/** @param {Story} story @param {{ codec: string, signal: AbortSignal, onProgress: (part: number) => void }} options
+/** @param {Story} story
+ *  @param {{ codec: string, signal: AbortSignal, onProgress: (part: number) => void, withSound: boolean }} options
  *  @returns {Promise<RecapVideo>} */
-export const makeVideo = async (story, { codec, signal, onProgress }) => {
+const encode = async (story, { codec, signal, onProgress, withSound }) => {
   const { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource } = await import('mediabunny');
   signal.throwIfAborted();
 
@@ -96,9 +99,10 @@ export const makeVideo = async (story, { codec, signal, onProgress }) => {
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   const frames = new CanvasSource(canvas, { codec: 'avc', fullCodecString: codec, bitrate: BITRATE });
   output.addVideoTrack(frames, { frameRate: FRAMES_PER_SECOND });
-  const withSound = await canEncodeSound();
   const music = withSound ? new AudioBufferSource({ codec: 'aac', bitrate: AUDIO_BITRATE }) : null;
   if (music) output.addAudioTrack(music);
+  // An encoder can stall between frames, so cancelling frees it without waiting for the next one.
+  signal.addEventListener('abort', () => { output.cancel().catch(() => {}); }, { once: true });
 
   try {
     const seconds = storyLength(story.chapters);
@@ -107,11 +111,13 @@ export const makeVideo = async (story, { codec, signal, onProgress }) => {
       await music.add(rendered);
       music.close();
     });
-    // A failure here is met further down, once the frames are done.
-    sound?.catch(() => {});
+    /** @type {SoundError|null} */
+    let soundError = null;
+    sound?.catch((cause) => { soundError = new SoundError('The music could not be added', { cause }); });
     const total = Math.round(seconds * FRAMES_PER_SECOND);
     for (let frame = 0; frame < total; frame++) {
       signal.throwIfAborted();
+      if (soundError) throw soundError;
       const time = frame / FRAMES_PER_SECOND;
       drawFrame(ctx, story, { ...chapterAt(story.chapters, time), drift: time, pick: undefined }, view);
       await frames.add(time, 1 / FRAMES_PER_SECOND);
@@ -121,7 +127,8 @@ export const makeVideo = async (story, { codec, signal, onProgress }) => {
         await breathe();
       }
     }
-    await sound;
+    await sound?.catch(() => {});
+    if (soundError) throw soundError;
     await output.finalize();
   } catch (error) {
     if (output.state !== 'finalized') await output.cancel().catch(() => {});
@@ -133,4 +140,18 @@ export const makeVideo = async (story, { codec, signal, onProgress }) => {
     file: new File([target.buffer], `my-${story.year}.mp4`, { type: 'video/mp4' }),
     silent: !withSound,
   };
+};
+
+// A device can claim to encode sound and then fail, so the video is made once more without it.
+/** @param {Story} story @param {{ codec: string, signal: AbortSignal, onProgress: (part: number) => void }} options
+ *  @returns {Promise<RecapVideo>} */
+export const makeVideo = async (story, options) => {
+  const withSound = await canEncodeSound();
+  try {
+    return await encode(story, { ...options, withSound });
+  } catch (error) {
+    if (!(error instanceof SoundError) || options.signal.aborted) throw error;
+    console.warn('Year story video made without music', error.cause);
+    return encode(story, { ...options, withSound: false });
+  }
 };

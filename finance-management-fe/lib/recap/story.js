@@ -74,15 +74,19 @@ export const guessOptions = (spending, answer) => {
 /** @param {YearRecap} recap @param {PayloadStory} story */
 const splitSpending = ({ topCategories }, { income, expense, mostRecorded }) => {
   const whole = Math.max(income, expense);
-  const categories = topCategories
-    .filter(({ total: amount }, i) => amount > 0 && (i === 0 || amount / whole >= THINNEST))
+  const named = topCategories.filter(c => c.total > 0);
+  const categories = named
+    .filter(({ total: amount }, i) => i === 0 || amount / whole >= THINNEST)
     .slice(0, 5)
     .map(({ category, total: amount }) => ({
       name: nameOf(category),
       amount,
       count: mostRecorded?.category === category ? mostRecorded.count : null,
     }));
-  return { categories, rest: Math.max(0, expense - total(categories.map(c => c.amount))) };
+  const left = expense - total(categories.map(c => c.amount));
+  // Every total is rounded by itself, so a unit or two can be left over when nothing else was bought.
+  const onlyRounding = categories.length === named.length && left <= named.length;
+  return { categories, rest: onlyRounding ? 0 : Math.max(0, left) };
 };
 
 /** @param {YearRecap} recap @param {PayloadStory} story @returns {Story['standout']} */

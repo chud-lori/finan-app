@@ -27,6 +27,9 @@ async function mockApi(page, recap) {
   });
 }
 
+// Few chapters, so that a whole video is made quickly.
+const SHORT = { projects: [], netWorth: null, invested: null, goals: [], label: null };
+
 const story = (page) => page.locator('[data-chapter]');
 const expectChapter = (page, id, timeout = 5000) => expect(story(page)).toHaveAttribute('data-chapter', id, { timeout });
 
@@ -198,24 +201,38 @@ test.describe('Year in review', () => {
     test.setTimeout(120_000);
     const sent = [];
     page.on('request', request => { if (request.method() !== 'GET') sent.push(request.url()); });
-    await play(page, yearRecap({ story: { projects: [], netWorth: null, invested: null, goals: [], label: null } }));
+    // Keeps every word drawn on the video's own canvas.
+    await page.addInitScript(() => {
+      const words = window.videoWords = [];
+      const { fillText } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillText = function draw(text, ...rest) {
+        if (this.canvas.width === 720 && this.canvas.height === 1280) words.push(text);
+        return fillText.call(this, text, ...rest);
+      };
+    });
+    const videoWords = () => page.evaluate(() => window.videoWords.join(' '));
+    await play(page, yearRecap({ story: SHORT }));
     await skipToEnding(page);
     await page.getByRole('button', { name: 'Save video' }).click();
     const choices = page.getByRole('group', { name: 'Save video' }).getByRole('button');
     await expect(choices).toHaveText(['Without amounts', 'With amounts', 'Back']);
     await expect(choices.first()).toBeFocused();
 
-    await choices.first().click();
+    await choices.nth(1).click();
     await expect(page.getByText(/Making your video, \d+%/)).toBeVisible();
+    await expect.poll(videoWords).toContain('$');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Save image' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Save video' }).click();
+    await page.evaluate(() => { window.videoWords.length = 0; });
     const started = Date.now();
     await choices.first().click();
     const send = page.getByRole('button', { name: /^(Save video|Save or share)$/ });
     await expect(page.getByText('Your video is ready.').first()).toBeVisible({ timeout: 90_000 });
     const took = (Date.now() - started) / 1000;
+    expect(await videoWords()).toContain('28%');
+    expect(await videoWords()).not.toContain('$');
     // The share sheet is outside the page, so a refusal stands in for it and the file is saved instead.
     await page.evaluate(() => { navigator.share = () => Promise.reject(new Error('refused')); });
     const [download] = await Promise.all([page.waitForEvent('download'), send.click()]);
@@ -230,6 +247,55 @@ test.describe('Year in review', () => {
     expect(Math.abs(tracks[1].seconds - seconds)).toBeLessThan(0.2);
     expect(sent).toEqual([]);
     info.annotations.push({ type: 'video', description: `${(file.length / 1e6).toFixed(1)} MB in ${took.toFixed(1)} s` });
+  });
+
+  test('makes the video without music when the sound encoder fails', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => { AudioEncoder.prototype.encode = () => { throw new Error('broken'); }; });
+    await play(page, yearRecap({ story: SHORT }));
+    await skipToEnding(page);
+    await page.getByRole('button', { name: 'Save video' }).click();
+    await page.getByRole('button', { name: 'Without amounts' }).click();
+    await expect(page.getByText('it has no sound')).toBeVisible({ timeout: 90_000 });
+  });
+
+  test('frees an encoder that stalled when the video is cancelled', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.encoders = [];
+      const Real = VideoEncoder;
+      window.VideoEncoder = class extends Real {
+        constructor(init) { super(init); window.encoders.push(this); }
+        get encodeQueueSize() { return 99; }
+        encode() {}
+      };
+    });
+    await play(page, yearRecap({ story: SHORT }));
+    await skipToEnding(page);
+    await page.getByRole('button', { name: 'Save video' }).click();
+    await page.getByRole('button', { name: 'Without amounts' }).click();
+    const states = () => page.evaluate(() => window.encoders.map(encoder => encoder.state));
+    await expect.poll(states).toContain('configured');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(states).not.toContain('configured');
+  });
+
+  test('a second tap on Share does not also save the image', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.shares = 0;
+      navigator.canShare = () => true;
+      navigator.share = () => {
+        window.shares += 1;
+        return window.shares > 1 ? Promise.reject(new DOMException('busy', 'InvalidStateError')) : new Promise(() => {});
+      };
+    });
+    await play(page);
+    await skipToEnding(page);
+    let saved = 0;
+    page.on('download', () => { saved += 1; });
+    await page.getByRole('button', { name: 'Share' }).dblclick();
+    await expect.poll(() => page.evaluate(() => window.shares)).toBe(2);
+    await page.waitForTimeout(500);
+    expect(saved).toBe(0);
   });
 
   test('hides the video where it cannot be made', async ({ page }) => {

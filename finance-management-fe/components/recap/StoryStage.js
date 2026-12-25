@@ -289,7 +289,7 @@ export default function StoryStage({ story, privateStory, playback, sound, onClo
       </div>
 
       <div className="absolute bottom-4 inset-x-0 flex justify-center gap-2">
-        <button type="button" className={STEP} onClick={() => go(-1)}>Back</button>
+        <button type="button" className={STEP} onClick={() => go(-1)}>Previous</button>
         <button type="button" className={STEP} onClick={() => pause(!paused)}>{paused ? 'Continue' : 'Pause'}</button>
         <button type="button" className={STEP} onClick={() => go(1)}>Next</button>
       </div>

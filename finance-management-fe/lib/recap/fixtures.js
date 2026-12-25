@@ -114,6 +114,10 @@ export const YEARS = {
       label: { key: 'careful_recorder', monthsAhead: 5, low: 3650, high: 4650, leavesOut: '2026-03' },
     },
   }),
+  intoDebt: yearRecap({
+    income: 4400,
+    story: { netWorth: { start: 1000, end: -500 }, projects: [], goals: [], label: null },
+  }),
   threeMonths: yearRecap({
     inProgress: true,
     spending: [2100, 3900, 2300],
