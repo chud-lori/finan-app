@@ -41,7 +41,7 @@ describe('format — billCadenceLabel', () => {
   });
 });
 
-describe('format — amounts with cents', () => {
+describe('format: amounts with cents', () => {
   const type = (keys, ...prefs) => [...keys].reduce((text, key) => formatAmountInput(text + key, ...prefs), '');
 
   it('shows cents only when there are some, and never for rupiah or yen', () => {
