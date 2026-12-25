@@ -508,7 +508,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Sort */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <span className="text-xs text-gray-400 mr-0.5">Sort:</span>
                 <SortButton field="time"        label="Date"        current={sortBy} order={order} onClick={handleSort} />
                 <SortButton field="amount"      label="Amount"      current={sortBy} order={order} onClick={handleSort} />

@@ -61,6 +61,8 @@ function UserMenu({ username, onLogout }) {
   return (
     <div ref={ref} className="relative">
       <button
+        aria-label={`${username}, account menu`}
+        aria-expanded={open}
         onClick={() => setOpen(v => !v)}
         className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl transition-all duration-150 ${
           open
@@ -71,7 +73,7 @@ function UserMenu({ username, onLogout }) {
         <span className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">
           {initial}
         </span>
-        <span className="text-sm font-medium text-gray-700 dark:text-slate-300 capitalize max-w-[80px] truncate">
+        <span className="hidden lg:block text-sm font-medium text-gray-700 dark:text-slate-300 capitalize max-w-[80px] truncate">
           {username}
         </span>
         <svg
@@ -171,7 +173,7 @@ export default function Navbar() {
               <Link
                 key={href}
                 href={href}
-                className={`relative flex items-center px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 ${
+                className={`relative flex items-center px-2.5 lg:px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 ${
                   active
                     ? 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40'
                     : 'text-gray-500 dark:text-slate-400 hover:text-gray-900 dark:hover:text-slate-100 hover:bg-gray-100 dark:hover:bg-slate-800'
