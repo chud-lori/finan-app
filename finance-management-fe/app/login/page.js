@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { GoogleLogin } from '@react-oauth/google';
 import { login, verifyGoogleToken, resendVerification } from '@/lib/api';
 import { useTheme } from '@/components/ThemeContext';
+import { useCurrency } from '@/components/CurrencyContext';
 
 function ThemeToggle() {
   const { dark, toggleTheme } = useTheme();
@@ -34,6 +35,7 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const { dark } = useTheme();
+  const { refreshCurrency } = useCurrency();
   const [form, setForm] = useState({ identifier: '', password: '' });
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
@@ -70,6 +72,8 @@ function LoginForm() {
     try {
       const data = await login(form.identifier, form.password);
       try { localStorage.setItem('username', data.data.user?.name || form.identifier); } catch {}
+      // The provider loaded before anyone was signed in, so it still holds the defaults.
+      await refreshCurrency();
       router.replace(safeNext());
     } catch (err) {
       setError(err.message || 'Login failed');
@@ -97,6 +101,7 @@ function LoginForm() {
     try {
       const data = await verifyGoogleToken(credential);
       try { localStorage.setItem('username', data.data.user?.name || ''); } catch {}
+      await refreshCurrency();
       router.replace(safeNext());
     } catch (err) {
       setError(err.message || 'Google sign-in failed');
