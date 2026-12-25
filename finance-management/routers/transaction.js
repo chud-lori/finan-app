@@ -405,6 +405,13 @@ router.get('/recommendation/:monthly/:spend', authenticateJWT, limiter.byUser(30
  *           type: string
  *           pattern: '^\d{4}-(0[1-9]|1[0-2])$'
  *         description: Optional month filter in YYYY-MM format.
+ *       - in: query
+ *         name: scope
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [all]
+ *         description: With `all`, the list covers every month while the monthly totals still describe `month`.
  *     responses:
  *       200:
  *         description: A list of transactions and the user's current balance.

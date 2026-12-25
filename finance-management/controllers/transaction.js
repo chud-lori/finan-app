@@ -260,11 +260,14 @@ const getUserTransaction = async (req, res, next) => {
         const userTz   = validTz(req.query.tz);
 
         let filter = { user: req.user.id };
+        let monthRange;
 
         if (month) {
             const startDate = moment.tz(month, 'YYYY-MM', userTz).startOf('month').toDate();
             const endDate   = moment.tz(month, 'YYYY-MM', userTz).endOf('month').toDate();
-            filter.time = { $gte: startDate, $lte: endDate };
+            monthRange = { $gte: startDate, $lte: endDate };
+            // scope=all widens the list only: the totals below still describe the month.
+            if (req.query.scope !== 'all') filter.time = monthRange;
         }
 
         if (category) {
@@ -285,7 +288,7 @@ const getUserTransaction = async (req, res, next) => {
         // Monthly totals use only the month filter (not search/category) so stat cards reflect the whole month
         // aggregate() does not auto-cast string IDs to ObjectId — must cast explicitly
         const monthFilter = { user: Transaction.base.Types.ObjectId.createFromHexString(req.user.id) };
-        if (month) monthFilter.time = filter.time;
+        if (month) monthFilter.time = monthRange;
 
         const [total, transactions, balance, monthTotals, savingsNames, monthlyBudget] = await Promise.all([
             Transaction.countDocuments(filter),
