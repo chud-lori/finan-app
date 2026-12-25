@@ -31,6 +31,18 @@ describe('ml/yearStory', () => {
     expect(findStandout(months).cause).to.equal(null);
   });
 
+  it('gives no cause when two categories share the rise equally', () => {
+    const of = (total) => ['a', 'b'].map((category) => ({ category, total, count: 1 }));
+    const months = [month(0, 2000, 0, of(1000)), month(1, 8000, 0, of(4000)), month(2, 2000, 0, of(1000))];
+    expect(findStandout(months).cause).to.equal(null);
+  });
+
+  it('calls nothing even on the strength of two months', () => {
+    const months = [month(0, 1000, 1500), month(1, 1200, 1500), month(2, 9000, 9100)];
+    expect(pickLabel(months, 0).key).to.equal('regular_saver');
+    expect(pickLabel(months.map((m) => ({ ...m, income: 0 })), 0)).to.equal(null);
+  });
+
   it('names no month when two are close or nothing was spent', () => {
     expect(findStandout([month(0, 1000), month(1, 990), month(2, 500)])).to.equal(null);
     expect(findStandout([month(0, 0), month(1, 0), month(2, 500)])).to.equal(null);

@@ -937,12 +937,17 @@ const lacksCategoryRows = ({ expense = 0, byCategory = [] }) =>
     expense - byCategory.reduce((sum, c) => sum + (c.total || 0), 0) > byCategory.length + 1;
 
 // Days with an entry, tagged project costs and goals. Goals are a reading of today, so only the current recap carries them.
-const readStoryExtras = async ({ userId, year, lastYm, userTz, withGoals }) => {
+const readStoryExtras = async ({ userId, year, lastYm, userTz, savingsNames, withGoals }) => {
     const from = moment.tz(`${year}-01-01`, 'YYYY-MM-DD', userTz).toDate();
     const endYm = lastYm < `${year}-12` ? lastYm : `${year}-12`;
     const to   = moment.tz(`${endYm}-01`, 'YYYY-MM-DD', userTz).add(1, 'month').toDate();
     const user = new mongoose.Types.ObjectId(String(userId));
-    const inSpan = { $and: [{ $gte: ['$time', from] }, { $lt: ['$time', to] }] };
+    const yearEnd = moment.tz(`${year + 1}-01-01`, 'YYYY-MM-DD', userTz).toDate();
+    // Savings outflow is already told as invested, so it is not told again as a project cost.
+    const spentInSpan = { $and: [
+        { $gte: ['$time', from] }, { $lt: ['$time', to] },
+        { $not: [{ $in: [{ $toLower: '$category' }, [...savingsNames]] }] },
+    ] };
 
     const [days, projects, goals] = await Promise.all([
         Transaction.aggregate([
@@ -950,7 +955,7 @@ const readStoryExtras = async ({ userId, year, lastYm, userTz, withGoals }) => {
             { $group: { _id: { $dateToString: { date: '$time', format: '%Y-%m-%d', timezone: userTz } } } },
         ]),
         Project.find({ user: userId }).select('name budget').lean(),
-        withGoals ? Goal.find({ user: userId }).select('description achieve price savedAmount updatedAt').lean() : [],
+        withGoals ? Goal.find({ user: userId, createdAt: { $lt: yearEnd } }).select('description achieve price savedAmount createdAt').lean() : [],
     ]);
 
     const costs = projects.length ? await Transaction.aggregate([
@@ -958,8 +963,8 @@ const readStoryExtras = async ({ userId, year, lastYm, userTz, withGoals }) => {
         { $group: {
             _id: '$project',
             total: { $sum: '$amount' },
-            spent: { $sum: { $cond: [inSpan, '$amount', 0] } },
-            count: { $sum: { $cond: [inSpan, 1, 0] } },
+            spent: { $sum: { $cond: [spentInSpan, '$amount', 0] } },
+            count: { $sum: { $cond: [spentInSpan, 1, 0] } },
         } },
     ]) : [];
     const costOf = new Map(costs.map((c) => [String(c._id), c]));
@@ -972,10 +977,10 @@ const readStoryExtras = async ({ userId, year, lastYm, userTz, withGoals }) => {
             const whole = Math.abs(cost.total - cost.spent) < 0.005;
             return [{ name: p.name, spent: cost.spent, count: cost.count, budget: p.budget > 0 && whole ? p.budget : null }];
         }),
-        // A goal finished before the year began has no part in it.
+        // Nothing records when a goal was reached, so only one also started this year is known to belong here.
         goals: goals
             .map((g) => ({ g, reached: g.achieve === 1 || g.savedAmount >= g.price }))
-            .filter(({ g, reached }) => !reached || g.updatedAt >= from)
+            .filter(({ g, reached }) => !reached || g.createdAt >= from)
             .map(({ g, reached }) => ({ name: g.description, saved: g.savedAmount || 0, target: g.price, reached })),
     };
 };
@@ -1057,7 +1062,7 @@ const getYearRecap = async (req, res) => {
             .filter((s) => s.yearMonth.startsWith(`${year}-`) && s.yearMonth <= lastYm)
             .map((s) => ({ ...s, byCategory: (s.byCategory || []).filter(isSavingsRow) })));
         const extras = months.length < MIN_MONTHS ? {}
-            : await readStoryExtras({ userId, year, lastYm, userTz, withGoals: year === defaultYear });
+            : await readStoryExtras({ userId, year, lastYm, userTz, savingsNames, withGoals: year === defaultYear });
 
         const recap = buildYearRecap({
             ...extras,

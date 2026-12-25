@@ -3,6 +3,7 @@
 const STANDOUT_OVER_SECOND = 1.05;
 const EXCEPTION_OVER_USUAL = 1.3;
 const EVEN_RANGE = 0.25;
+const MIN_EVEN_MONTHS = 3;
 const STEADY_SHARE = 10 / 12;
 const REGULAR_SHARE = 9 / 12;
 const CAREFUL_RUN_DAYS = 21;
@@ -27,7 +28,7 @@ export interface StoryProject {
   name: string;
   spent: number;
   count: number;
-  // Null when there is none, or when part of the project falls outside the year.
+  // Null when there is none, or when the budget also covers cost outside the year or savings.
   budget: number | null;
 }
 
@@ -85,7 +86,7 @@ const categoryIn = (month: MonthSnap, category: string): number =>
     .filter((c) => (c.category || '').toLowerCase() === category)
     .reduce((acc, c) => acc + (c.total || 0), 0);
 
-// The category furthest above its own usual month, when it explains at least half of the rise.
+// The category furthest above its own usual month, when it explains most of the rise.
 const causeOf = (top: MonthSnap, others: MonthSnap[], rise: number) => {
   const names = new Set((top.byCategory || []).map((c) => (c.category || '').toLowerCase()).filter(Boolean));
   let best: { category: string; amount: number; excess: number } | null = null;
@@ -94,7 +95,7 @@ const causeOf = (top: MonthSnap, others: MonthSnap[], rise: number) => {
     const excess = amount - median(others.map((m) => categoryIn(m, category)));
     if (!best || excess > best.excess) best = { category, amount, excess };
   }
-  return best && best.excess >= rise / 2 ? { category: best.category, amount: round(best.amount) } : null;
+  return best && best.excess > rise / 2 ? { category: best.category, amount: round(best.amount) } : null;
 };
 
 export const findStandout = (months: MonthSnap[]) => {
@@ -117,7 +118,7 @@ export const pickLabel = (months: MonthSnap[], run: number) => {
   const low = Math.min(...amounts);
   const high = Math.max(...amounts);
   const usual = median(amounts);
-  const even = usual > 0 && (high - low) / usual <= EVEN_RANGE;
+  const even = amounts.length >= MIN_EVEN_MONTHS && usual > 0 && (high - low) / usual <= EVEN_RANGE;
   const monthsAhead = months.filter((m) => m.income > m.expense).length;
   const share = monthsAhead / months.length;
 
