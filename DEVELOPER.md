@@ -2106,6 +2106,8 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
+Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field uses `formatAmountInput()` while typing, `parseAmountInput()` on submit and `amountInputMode()` for the phone keypad, all from `lib/format.js`.
+
 ### Spending calendar is derived client-side
 
 The Analytics spending heatmap adds **no backend endpoint**. `SpendingCalendar` fetches the selected month once through the existing `GET /api/transaction/range/:start/:end` (unpaginated — the paginated list endpoint caps at 100 rows and would silently truncate a busy month's day totals) plus `GET /api/category/group-summary` for the savings-group names, then derives everything locally in `lib/spendingCalendar.js`:

@@ -5,8 +5,9 @@ import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getTransactions } from '@/lib/api';
-import { toTitleCase, formatDate, currencySymbol } from '@/lib/format';
+import { amountInputMode, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
+import { useToast } from '@/components/ToastContext';
 
 function CategoryCombobox({ value, onChange, categories }) {
   const [open,  setOpen]  = useState(false);
@@ -268,31 +269,32 @@ function SidePanel() {
 
 export default function AddPage() {
   const router = useRouter();
-  const { currency } = useCurrency();
+  const toast = useToast();
+  const amountRef = useRef(null);
+  const { currency, numberFormat } = useCurrency();
   const [categories, setCategories]   = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [form, setForm] = useState({
     description: '',
     amount: '',
-    type: '',
+    type: 'expense',
     category: '',
     time: new Date(),
-    currency: 'IDR',
   });
   const [error,   setError]   = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
 
   // Filtered by type so income categories don't show while adding an expense; most recently used first.
   useEffect(() => {
-    getCategories(form.type || null, { recent: true })
+    getCategories(form.type, { recent: true })
       .then(res => setCategories(res.data?.categories || []))
       .catch(() => {});
-  }, [form.type]);
+  }, [form.type, savedCount]);
 
   useEffect(() => {
-    if (!form.type) return;
     getCategorySuggestions(form.type)
       .then(res => setSuggestions(res.data?.suggestions || []))
       .catch(() => {});
@@ -300,6 +302,7 @@ export default function AddPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const addAnother = e.nativeEvent.submitter?.value === 'another';
     setError('');
     setLoading(true);
     try {
@@ -309,13 +312,20 @@ export default function AddPage() {
       const payload = {
         description: form.description,
         category:    form.category.trim().toLowerCase(),
-        amount:      Number(form.amount.replace(/[^0-9]/g, '')),
+        amount:      parseAmountInput(form.amount, currency, numberFormat),
         type:        form.type,
         time:        timeValue,
         transaction_timezone: tz,
-        currency:    form.currency,
+        currency,
       };
       await addTransaction(payload);
+      if (addAnother) {
+        setForm(f => ({ ...f, amount: '', description: '', category: '' }));
+        setSavedCount(n => n + 1);
+        toast('Transaction added');
+        amountRef.current?.focus();
+        return;
+      }
       setSuccess(true);
       setTimeout(() => router.push('/dashboard'), 1200);
     } catch (err) {
@@ -323,12 +333,6 @@ export default function AddPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const formatAmountDisplay = (val) => {
-    const digits = val.replace(/[^0-9]/g, '');
-    if (!digits) return '';
-    return Number(digits).toLocaleString('id-ID');
   };
 
   return (
@@ -384,10 +388,13 @@ export default function AddPage() {
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">{currencySymbol(currency)}</span>
                       <input
+                        ref={amountRef}
                         type="text"
+                        inputMode={amountInputMode(currency)}
+                        aria-label="Amount"
                         required
                         value={form.amount}
-                        onChange={(e) => setForm({ ...form, amount: formatAmountDisplay(e.target.value) })}
+                        onChange={(e) => setForm({ ...form, amount: formatAmountInput(e.target.value, currency, numberFormat) })}
                         placeholder="0"
                         className="w-full pl-12 pr-4 py-4 rounded-xl border border-gray-300 text-2xl font-bold text-gray-900 placeholder:text-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white"
                       />
@@ -461,7 +468,7 @@ export default function AddPage() {
                   {/* Submit — dominant */}
                   <button
                     type="submit"
-                    disabled={loading || success || !form.type || !form.category.trim()}
+                    disabled={loading || success || !form.category.trim()}
                     className="w-full py-3.5 rounded-xl bg-teal-600 text-white font-bold hover:bg-teal-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-teal-200"
                   >
                     {loading ? (
@@ -478,13 +485,21 @@ export default function AddPage() {
                       </>
                     )}
                   </button>
+                  <button
+                    type="submit"
+                    value="another"
+                    disabled={loading || success || !form.category.trim()}
+                    className="w-full py-3 -mt-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Save and add another
+                  </button>
                 </form>
               </div>
             </div>
 
             {/* ── Right: side panel ── */}
             <div className="w-full lg:w-72 shrink-0">
-              <SidePanel />
+              <SidePanel key={savedCount} />
             </div>
 
           </div>
