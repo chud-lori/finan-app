@@ -12,6 +12,10 @@ export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') =
   return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
 };
 
+// A plain count, grouped the same way as the amounts beside it.
+export const formatCount = (count, currency = 'IDR', numberFormat = 'dot') =>
+  new Intl.NumberFormat(numberFormat === 'comma' ? 'en-US' : CURRENCY_LOCALE[currency] ?? 'en-US').format(count);
+
 // Prefer formatCurrency via the CurrencyContext hook.
 export const formatIDR = (amount) => formatCurrency(amount, 'IDR');
 

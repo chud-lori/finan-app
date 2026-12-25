@@ -25,10 +25,13 @@
     "lib/pickerPlacement.js",
     "lib/pieData.js",
     "lib/projects.js",
+    "lib/recapCanvas.js",
+    "lib/recapSeason.js",
     "lib/ruleSplit.js",
     "lib/savingsCategories.js",
     "lib/spendingCalendar.js",
     "lib/windfallSplit.js",
+    "lib/yearRecapSlides.js",
     "playwright.config.js"
   ]
 }

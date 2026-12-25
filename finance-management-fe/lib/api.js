@@ -248,6 +248,10 @@ export const getRecap = (month = null) => {
   return apiFetch(`/api/transaction/recap?${qs}`);
 };
 
+// The server picks the year worth telling, which in January is the last one.
+export const getYearRecap = () =>
+  apiFetch(`/api/transaction/recap/year?tz=${encodeURIComponent(browserTz())}`);
+
 // Payday Runway — forward safe-to-spend before the next expected income.
 export const getRunway = () =>
   apiFetch(`/api/transaction/runway?tz=${encodeURIComponent(browserTz())}`);
