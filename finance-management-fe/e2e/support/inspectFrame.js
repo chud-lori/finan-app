@@ -2,7 +2,7 @@
 import { chapterById, lengthOf } from '/lib/recap/chapters/index.js';
 import { contrast, css } from '/lib/recap/colour.js';
 import { formatCount, formatCurrency } from '/lib/format.js';
-import { YEARS } from '/lib/recap/fixtures.js';
+import { YEARS, yearRecap } from '/lib/recap/fixtures.js';
 import { areaAt, controlsAt, drawFrame, inkFor, paintScene } from '/lib/recap/frame.js';
 import { monthScale, labelScale } from '/lib/recap/layout.js';
 import { buildStory } from '/lib/recap/story.js';
@@ -186,6 +186,29 @@ export const inspectYear = async (year, { sizes, amounts, bare = false, safe }) 
     });
   }
   return { problems, frames };
+};
+
+// The question of every length of year and every answer, with the other expensive months early or late in the year.
+export const inspectQuestions = async (sizes) => {
+  await loadRecapFonts();
+  const problems = new Set();
+  let frames = 0;
+  for (let count = 3; count <= 12; count++) {
+    for (let answer = 0; answer < count; answer++) {
+      for (const slope of [-10, 10]) {
+        const spending = Array.from({ length: count }, (_, i) => i === answer ? 9000 : 4000 + slope * i);
+        const story = buildStory(yearRecap({ spending }), { formatAmount: String, formatCount: String });
+        for (const [width, height] of sizes) {
+          const view = { width, height };
+          const moment = { chapter: story.chapters.indexOf('standout'), t: 4, drift: 4, pick: null };
+          const found = inspectWords(drawFrame(canvasOf(width, height), story, moment, view), view, story.chapters.length);
+          found.forEach(text => problems.add(`${count} months, ${width}x${height}: ${text}`));
+          frames++;
+        }
+      }
+    }
+  }
+  return { problems: [...problems], frames };
 };
 
 export const paintMoment = async (year, id, { t, width, height, amounts = true, bare = false, safe, pick }) => {

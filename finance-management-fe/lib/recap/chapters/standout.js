@@ -146,21 +146,23 @@ const optionMarks = ({ story, layout, type, t, moment }, { bump, flat, since }) 
   const size = body * 1.15;
   const measure = (/** @type {string} */ name) => type.width(name, size, 500, 'text');
   const full = story.options.map(option => story.months[option].name);
-  const tight = story.options.some((option, i) => i > 0
-    && optionX(layout, story, option) - optionX(layout, story, story.options[i - 1])
-      < (measure(full[i]) + measure(full[i - 1])) / 2 + 12);
+  // A name near the side of the screen moves inwards, towards its neighbour.
+  const startOf = (/** @type {string} */ name, /** @type {number} */ i) => {
+    const across = measure(name);
+    return clamp(optionX(layout, story, story.options[i]) - across / 2, margin * 0.5, width - margin * 0.5 - across);
+  };
+  const tight = full.some((name, i) => i > 0 && startOf(name, i) < startOf(full[i - 1], i - 1) + measure(full[i - 1]) + 12);
   return story.options.flatMap((option, i) => {
     const x = optionX(layout, story, option);
     const y = height - flat - bump(option + 0.5);
     const name = tight ? full[i].slice(0, 3) : full[i];
-    const half = measure(name) / 2;
     const alpha = smooth((t - 2 - i * 0.14) / 0.35) * (1 - smooth(since / 0.3));
     const radius = 3.4 * Math.max(1, unit) * (1 + press * (near === i ? 0.8 : 0));
     return [
       {
         // The name keeps its place while the edge rises, or the edge would cut through it.
         text: name, y: height - flat - bump(option + 0.5, 0) + size * 2.5, size, weight: 500, face: /** @type {const} */ ('text'), alpha,
-        x: clamp(x, margin * 0.5 + half, width - margin * 0.5 - half) - half,
+        x: startOf(name, i),
       },
       {
         alpha,

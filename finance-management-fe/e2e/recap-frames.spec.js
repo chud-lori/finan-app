@@ -39,6 +39,16 @@ test.describe('Frames of the year story', () => {
     });
   }
 
+  test('the months to guess from never touch', async ({ page }) => {
+    await openModules(page);
+    const { problems, frames } = await page.evaluate(async (sizes) => {
+      const { inspectQuestions } = await import(/** @type {any} */ ('/e2e/support/inspectFrame.js'));
+      return inspectQuestions(sizes);
+    }, [...PHONES.slice(0, 2), [320, 568], [1440, 900]]);
+    expect(frames).toBeGreaterThan(500);
+    expect(problems).toEqual([]);
+  });
+
   test('a frame is drawn well within its time', async ({ page }) => {
     await openModules(page);
     const { late } = await page.evaluate(async () => {
