@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
+import { setAddPrefill } from '@/lib/addPrefill';
 import { formatDate, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components/Skeleton';
@@ -207,6 +209,7 @@ function Pagination({ page, totalPages, total, limit, onPage }) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [data, setData]       = useState({ transactions: [], balance: { amount: 0 }, total: 0, page: 1, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
@@ -260,6 +263,11 @@ export default function DashboardPage() {
     } catch {
       return '';
     }
+  };
+
+  const repeat = (t) => {
+    setAddPrefill({ type: t.type, description: t.description, category: t.category, amount: t.amount });
+    router.push('/add');
   };
 
   const startEdit = (t) => {
@@ -651,6 +659,12 @@ export default function DashboardPage() {
                             <span className="text-xs text-gray-400 dark:text-slate-500">{formatDate(t.time, t.transaction_timezone)}</span>
                           </div>
                         </div>
+                        <button onClick={() => repeat(t)} aria-label={`Repeat ${t.description}`}
+                          className="p-2 -mr-3 shrink-0 text-gray-300 hover:text-teal-500 active:text-teal-600 transition-colors">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                          </svg>
+                        </button>
                         {/* Edit */}
                         <button onClick={() => startEdit(t)}
                           className="p-2 shrink-0 text-gray-300 hover:text-teal-500 active:text-teal-600 transition-colors">
@@ -675,7 +689,7 @@ export default function DashboardPage() {
                       <th className="px-3 sm:px-5 py-3 text-left font-medium hidden sm:table-cell">Category</th>
                       <th className="px-3 sm:px-5 py-3 text-right font-medium whitespace-nowrap">Amount</th>
                       <th className={`px-5 py-3 text-left font-medium ${searchingAll ? '' : 'hidden md:table-cell'}`}>Time</th>
-                      <th className="px-3 sm:px-5 py-3 text-center font-medium w-10"></th>
+                      <th className="px-2 lg:px-5 py-3 text-center font-medium w-10"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -687,7 +701,7 @@ export default function DashboardPage() {
                           <td className="hidden sm:table-cell px-5 py-3 text-gray-400">{(page - 1) * LIMIT + i + 1}</td>
 
                           {/* Description + category hint on mobile */}
-                          <td className="px-3 sm:px-5 py-3 font-medium text-gray-900 max-w-[120px] sm:max-w-xs">
+                          <td className="px-3 sm:px-5 py-3 font-medium text-gray-900 max-w-[120px] sm:max-w-44 lg:max-w-xs">
                             {isEditing ? (
                               <input
                                 autoFocus
@@ -763,7 +777,7 @@ export default function DashboardPage() {
                           </td>
 
                           {/* Actions */}
-                          <td className="px-2 sm:px-5 py-3 text-center">
+                          <td className="px-2 lg:px-5 py-3 text-center">
                             {isEditing ? (
                               <div className="flex items-center justify-center gap-1">
                                 <button onClick={() => saveEdit(tid)} disabled={editSaving}
@@ -775,6 +789,13 @@ export default function DashboardPage() {
                               </div>
                             ) : (
                               <div className="flex items-center justify-center gap-0.5">
+                                <button onClick={() => repeat(t)} aria-label={`Repeat ${t.description}`}
+                                  className="p-1.5 rounded-lg text-gray-400 hover:text-teal-600 hover:bg-teal-50 transition-colors"
+                                  title="Repeat">
+                                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                  </svg>
+                                </button>
                                 <button onClick={() => startEdit(t)}
                                   className="p-1.5 rounded-lg text-gray-400 hover:text-teal-600 hover:bg-teal-50 transition-colors"
                                   title="Edit">

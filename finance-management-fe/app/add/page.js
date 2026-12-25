@@ -5,9 +5,10 @@ import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getTransactions } from '@/lib/api';
-import { amountInputMode, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
+import { amountInputMode, amountToInput, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
+import { takeAddPrefill } from '@/lib/addPrefill';
 
 function CategoryCombobox({ value, onChange, categories }) {
   const [open,  setOpen]  = useState(false);
@@ -275,12 +276,15 @@ export default function AddPage() {
   const [categories, setCategories]   = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const [form, setForm] = useState({
-    description: '',
-    amount: '',
-    type: 'expense',
-    category: '',
-    time: new Date(),
+  const [form, setForm] = useState(() => {
+    const prefill = takeAddPrefill();
+    return {
+      description: prefill?.description ?? '',
+      amount: prefill ? amountToInput(prefill.amount, currency, numberFormat) : '',
+      type: prefill?.type ?? 'expense',
+      category: prefill?.category?.toLowerCase() ?? '',
+      time: new Date(),
+    };
   });
   const [error,   setError]   = useState('');
   const [loading, setLoading] = useState(false);
