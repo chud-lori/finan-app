@@ -108,6 +108,18 @@ describe('categories and months', () => {
     expect(rows[11].width).to.equal(undefined);
   });
 
+  it('counts a covered month with no spending as the lightest', () => {
+    const recap = yearRecap();
+    recap.months[1].expense = 0;
+    expect(find(build(recap), 'months').text).toContain('Least spent: February, at $0.');
+  });
+
+  it('names no winner when the top two categories tie', () => {
+    const recap = yearRecap();
+    recap.topCategories[1].total = recap.topCategories[0].total;
+    expect(find(build(recap), 'categories').title).to.equal('Where your money went');
+  });
+
   it('drops the month slide when no month stands out', () => {
     const recap = yearRecap();
     recap.months.forEach(m => { m.expense = 100; });

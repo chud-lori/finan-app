@@ -42,6 +42,9 @@ test.describe('Year in review', () => {
     await expect(page.getByText('You spent $5,200 less, 10% lower.')).toBeAttached();
     await page.keyboard.press('ArrowLeft');
     await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(500);
+    await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
 
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/profile$/);
@@ -55,6 +58,7 @@ test.describe('Year in review', () => {
     await expect(page.getByText('Groceries: $12,400, 26% of what you spent.')).toBeVisible();
     await page.getByRole('button', { name: 'Play story' }).click();
     await expect(canvas(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Read as text' })).toBeFocused();
   });
 
   test('does not advance under reduced motion', async ({ page }) => {
@@ -65,7 +69,7 @@ test.describe('Year in review', () => {
     await page.waitForTimeout(4500);
     await expect(canvas(page)).toHaveAccessibleName('Slide 1 of 9');
     await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
   });
 
@@ -85,16 +89,32 @@ test.describe('Year in review', () => {
     await expect(canvas(page)).toBeVisible();
   });
 
-  test('the dashboard banner goes away once the story has been opened', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00'));
+  test('the dashboard banner comes back in January, and stays away once seen or dismissed', async ({ page }) => {
+    let asked = 0;
+    page.on('request', (r) => { if (r.url().includes('/recap/year')) asked += 1; });
+    const banner = page.getByRole('link', { name: /Play the story/ });
+    // Asking the endpoint is the banner's first step, so a silent dashboard is one that will not show it.
+    const expectNoBanner = async () => {
+      asked = 0;
+      await page.goto('/dashboard', { waitUntil: 'networkidle' });
+      expect(asked).toBe(0);
+      await expect(banner).toHaveCount(0);
+    };
+    await page.clock.setFixedTime(new Date('2026-05-10T12:00:00'));
     await mockApi(page, yearRecap());
+    await page.goto('/recap');
+    await expect(canvas(page)).toBeVisible();
+
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00'));
     await page.goto('/dashboard');
-    const banner = page.getByRole('link', { name: /Your 2026 so far/ });
     await banner.click();
     await expect(canvas(page)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByRole('main')).toBeVisible();
-    await expect(banner).toHaveCount(0);
+    await expectNoBanner();
+
+    await page.clock.setFixedTime(new Date('2027-01-03T12:00:00'));
+    await page.goto('/dashboard');
+    await expect(banner).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss year in review' }).click();
+    await expectNoBanner();
   });
 });

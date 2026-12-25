@@ -158,7 +158,9 @@ const categoriesSlide = ({ topCategories }, { formatAmount, hideAmounts }) => {
   const scale = barScale(top.map(c => c.total));
   return {
     id: 'categories',
-    title: `${capitalizeFirst(top[0].category)} took the biggest share`,
+    title: top[1]?.total === top[0].total
+      ? 'Where your money went'
+      : `${capitalizeFirst(top[0].category)} took the biggest share`,
     text: top.map(({ category, total, share }) => {
       const parts = [
         ...(hideAmounts ? [] : [formatAmount(total)]),
@@ -177,9 +179,9 @@ const categoriesSlide = ({ topCategories }, { formatAmount, hideAmounts }) => {
 
 /** @param {YearRecap} recap @param {SlideOptions} options @returns {Slide|null} */
 const monthsSlide = ({ months }, { formatAmount, hideAmounts }) => {
-  const spending = months.filter(m => m.expense > 0).sort((a, b) => b.expense - a.expense);
-  const heaviest = spending[0];
-  const lightest = spending[spending.length - 1];
+  const ranked = [...months].sort((a, b) => b.expense - a.expense);
+  const heaviest = ranked[0];
+  const lightest = ranked[ranked.length - 1];
   if (!heaviest || heaviest.expense === lightest.expense) return null;
 
   const scale = barScale([heaviest.expense]);
@@ -217,7 +219,6 @@ const climbSlide = (recap, tile, { formatAmount }) => {
   if (tile?.baseline == null) return null;
   const { year } = recap;
   const change = describeChange({ current: tile.value, baseline: tile.baseline, floor: recap.materialityFloor });
-  if (change.direction !== 'up') return null;
   const more = `${formatAmount(change.change)} more`;
   const single = tile.count === 1;
   const percent = single || change.percent == null ? '' : `, ${change.percent}% higher`;

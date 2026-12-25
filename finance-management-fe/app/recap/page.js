@@ -34,7 +34,8 @@ function YearRecap() {
   const { formatAmount, currency, numberFormat } = useCurrency();
   const [recap, setRecap] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [asText, setAsText] = useState(false);
+  // null until the text view has been opened once, so the player knows to take focus back.
+  const [asText, setAsText] = useState(null);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -42,7 +43,7 @@ function YearRecap() {
       .then(({ data }) => {
         if (!data) throw new Error('Empty year recap');
         setRecap(data);
-        if (data.available) markRecapSeen(data.year);
+        if (data.available) markRecapSeen();
       })
       .catch(() => setFailed(true));
   }, []);
@@ -80,7 +81,7 @@ function YearRecap() {
     return <Message title="Your year in review is not ready yet" body={recap.reason} onClose={close} />;
   }
   if (asText) return <RecapTextView slides={slides} onClose={close} onPlay={() => setAsText(false)} />;
-  return <StoryPlayer slides={slides} onClose={close} onReadAsText={() => setAsText(true)} />;
+  return <StoryPlayer slides={slides} onClose={close} onReadAsText={() => setAsText(true)} returning={asText === false} />;
 }
 
 export default function RecapPage() {

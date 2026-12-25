@@ -15,7 +15,7 @@ const subscribeMotion = (onChange) => {
   return () => query.removeEventListener('change', onChange);
 };
 
-export default function StoryPlayer({ slides, onClose, onReadAsText }) {
+export default function StoryPlayer({ slides, onClose, onReadAsText, returning }) {
   const { dark } = useTheme();
   const reduced = useSyncExternalStore(subscribeMotion, () => window.matchMedia(REDUCED_MOTION).matches, () => false);
   const [index, setIndex] = useState(0);
@@ -35,9 +35,9 @@ export default function StoryPlayer({ slides, onClose, onReadAsText }) {
   };
 
   const togglePlaying = () => {
-    if (!playing && index === last && elapsed.current >= SLIDE_MS) {
+    if (!playing && elapsed.current >= SLIDE_MS) {
       elapsed.current = 0;
-      setIndex(0);
+      if (index === last) setIndex(0);
     }
     setPlaying(!playing);
   };
@@ -101,7 +101,7 @@ export default function StoryPlayer({ slides, onClose, onReadAsText }) {
       // A focused button already answers Space itself.
       else if (e.key === ' ' && !reduced && !e.target.closest?.('button')) {
         e.preventDefault();
-        togglePlaying();
+        if (!e.repeat) togglePlaying();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -133,7 +133,7 @@ export default function StoryPlayer({ slides, onClose, onReadAsText }) {
           ))}
         </div>
         <div className="flex items-center justify-between px-2 pt-1">
-          <button type="button" onClick={onReadAsText} className={QUIET_BTN}>Read as text</button>
+          <button type="button" autoFocus={returning} onClick={onReadAsText} className={QUIET_BTN}>Read as text</button>
           <button type="button" onClick={onClose} className={QUIET_BTN}>Close</button>
         </div>
 
@@ -145,7 +145,8 @@ export default function StoryPlayer({ slides, onClose, onReadAsText }) {
             className="absolute inset-0 w-full h-full"
           />
         </div>
-        <div className="sr-only" aria-live="polite">
+        {/* Slides change faster than speech, so only a stepped or paused story is announced. */}
+        <div className="sr-only" aria-live={playing && !reduced ? 'off' : 'polite'}>
           <p>{slide.title}</p>
           {slide.text.map(line => <p key={line}>{line}</p>)}
         </div>

@@ -2,14 +2,13 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getYearRecap } from '@/lib/api';
-import { isRecapSeen, markRecapSeen, recapSeasonYear } from '@/lib/recapSeason';
+import { markRecapSeen, shouldOfferRecap } from '@/lib/recapSeason';
 
 export default function YearRecapBanner() {
   const [recap, setRecap] = useState(null);
 
   useEffect(() => {
-    const year = recapSeasonYear(new Date());
-    if (year === null || isRecapSeen(year)) return;
+    if (!shouldOfferRecap()) return;
     let alive = true;
     // Asked first, so the banner never leads to a year with nothing to play.
     getYearRecap()
@@ -21,7 +20,7 @@ export default function YearRecapBanner() {
   if (!recap) return null;
 
   const dismiss = () => {
-    markRecapSeen(recap.year);
+    markRecapSeen();
     setRecap(null);
   };
 

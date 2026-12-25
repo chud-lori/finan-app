@@ -181,7 +181,7 @@ finan-app/                          ← monorepo root
     │   ├── insightFeed.js          ← pure insight composer, materiality floor, ranking, shared change formatter
     │   ├── yearRecapSlides.js      ← pure year-in-review payload → slides, each with its text alternative
     │   ├── recapCanvas.js          ← pure drawSlide(ctx, slide, t, palette, size) for the year in review
-    │   ├── recapSeason.js          ← banner window and the per-year "seen" flag
+    │   ├── recapSeason.js          ← banner window and the "seen" flag for each season
     │   └── format.js               ← formatCurrency(), date helpers
     └── e2e/
         ├── public-pages.spec.js
@@ -1118,7 +1118,7 @@ Plays `GET /api/transaction/recap/year` back as up to nine slides of 4 seconds e
 - **`hideAmounts`** has no control in the UI yet. It drops the last-year, biggest-climb and net-worth slides and keeps rates, shares and unlabelled bars elsewhere.
 - **Drawing** is `lib/recapCanvas.js#drawSlide(ctx, slide, t, palette, size)`, where `t` runs from 0 to 1 and 1 is the finished state. It reads no DOM and no clock, so the same arguments always give the same frame. Text shrinks to fit, and a stack taller than the frame is scaled down as a whole. A month outside the review has no `width` and gets no bar; a covered month with no spending gets a sliver.
 - **Player** (`components/recap/StoryPlayer.js`): arrow keys move, Space pauses, Escape closes. It pauses when the tab is hidden. Under reduced motion there is no auto-advance and no Pause button, and slides are drawn finished.
-- **Entry points:** a permanent row on Profile, and `components/recap/YearRecapBanner.js` on the dashboard from 1 December to 31 January. The banner asks the endpoint first and shows only when there is a story to play. Opening the story or dismissing the banner sets `year_recap_seen_<year>` in localStorage, which holds no financial data.
+- **Entry points:** a permanent row on Profile, and `components/recap/YearRecapBanner.js` on the dashboard from 1 December to 31 January. The banner asks the endpoint first and shows only when there is a story to play. Opening the story in season, or dismissing the banner, sets `year_recap_seen_<year>_<month>` in localStorage, which holds no financial data. December and January have separate flags, so having played the year so far does not hide the finished one.
 
 Covered by `lib/yearRecapSlides.test.js`, `lib/recapCanvas.test.js`, `lib/recapSeason.test.js` and `e2e/year-recap.spec.js`.
 
