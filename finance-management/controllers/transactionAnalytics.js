@@ -22,6 +22,7 @@ const nativeMlRecurring = require('../services/ml/recurring');
 const { topMerchants } = require('../services/ml/merchants');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const { buildRecap } = require('../services/ml/recap');
+const { buildYearRecap, MIN_MONTHS } = require('../services/ml/yearRecap');
 const { computeRunway } = require('../services/ml/runway');
 const { computeHealth } = require('./gamification');
 // Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
@@ -911,6 +912,100 @@ const getRecap = async (req, res) => {
     }
 };
 
+// ── GET /api/transaction/recap/year ───────────────────────────────────────────
+// The year in review. Reads only Snapshots plus two net-worth readings, so it
+// costs the same whether the user logged 50 transactions or 50,000.
+// Complete months only: on 25 December a 2026 recap covers January to November,
+// because a part-month dragged into a yearly total reads as a collapse in spend.
+const getYearRecap = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const userTz = validTz(req.query.tz);
+        const now    = moment.tz(userTz);
+
+        const yearParam = typeof req.query.year === 'string' ? req.query.year : null;
+        if (yearParam && !/^\d{4}$/.test(yearParam)) {
+            return res.status(400).json(BaseResponseDTO.error('Invalid year, expected YYYY'));
+        }
+        const year = yearParam ? Number(yearParam) : now.year();
+
+        // The current month is still running, so it is never part of any total.
+        const lastComplete = now.clone().subtract(1, 'month').format('YYYY-MM');
+        const inYear = (ym) => ym.slice(0, 4) === String(year) && ym <= lastComplete;
+
+        const cacheParams = `${year}:${userTz}`;
+        const cached = cache.get(userId, 'recapYear', cacheParams);
+        if (cached) return res.status(200).json(cached);
+
+        const [snaps, priorSnaps, user, savingsNames] = await Promise.all([
+            Snapshot.find({ user: userId, yearMonth: { $regex: `^${year}-` } }).lean(),
+            Snapshot.find({ user: userId, yearMonth: { $regex: `^${year - 1}-` } }).lean(),
+            User.findById(userId).select('longestStreak').lean(),
+            getSavingsCategoryNames(userId),
+        ]);
+
+        const months = snaps.filter((s) => inYear(s.yearMonth)).sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+
+        // Net worth is read at the ends of the covered span, not the calendar year,
+        // so the change quoted matches the months the rest of the recap describes.
+        let nwStart = null;
+        let nwEnd = null;
+        if (months.length) {
+            const firstYm = months[0].yearMonth;
+            const lastYm  = months[months.length - 1].yearMonth;
+            const beforeYm = moment.tz(`${firstYm}-01`, 'YYYY-MM-DD', userTz).subtract(1, 'month').format('YYYY-MM');
+            const [a, b] = await Promise.all([
+                NetWorthSnapshot.findOne({ user: userId, yearMonth: beforeYm }).select('netWorth').lean(),
+                NetWorthSnapshot.findOne({ user: userId, yearMonth: lastYm }).select('netWorth').lean(),
+            ]);
+            nwStart = a ? a.netWorth : null;
+            nwEnd   = b ? b.netWorth : null;
+        }
+
+        // A current-standing score. Non-fatal: a failure just drops that one tile.
+        let health = null;
+        try { health = await computeHealth(userId, userTz); } catch (e) {
+            logger.warn(`Year recap health compute failed for ${userId}: ${e.message}`);
+        }
+
+        // Savings-group outflow is retained, not spent, so it leaves both the spend
+        // total and the category rows, exactly as the monthly recap does it.
+        const isSavingsRow = (c) => savingsNames.has((c.category || '').toLowerCase());
+        const toSnapInput = (s) => {
+            const rows = s.byCategory || [];
+            const savingsTotal = rows.filter(isSavingsRow).reduce((sum, c) => sum + (c.total || 0), 0);
+            return {
+                yearMonth: s.yearMonth,
+                income:  s.income || 0,
+                expense: Math.max((s.expense || 0) - savingsTotal, 0),
+                txCount: s.txCount || 0,
+                byCategory: rows.filter((c) => !isSavingsRow(c))
+                    .map((c) => ({ category: c.category, total: c.total, count: c.count })),
+            };
+        };
+
+        const recap = buildYearRecap({
+            year,
+            months:      months.map(toSnapInput),
+            priorMonths: priorSnaps.map(toSnapInput),
+            netWorth:    { start: nwStart, end: nwEnd },
+            streak:      { longest: user?.longestStreak || 0 },
+            health:      health && health.score != null ? { score: health.score } : null,
+        });
+
+        // Lets a client cache the rendered video and know when to throw it away:
+        // it moves whenever a covered month gains a transaction or the span grows.
+        recap.fingerprint = `${year}:${months.length}:${months.reduce((n, s) => n + (s.txCount || 0), 0)}`;
+
+        const response = BaseResponseDTO.success('Year in review', recap);
+        cache.set(userId, 'recapYear', cacheParams, response);
+        res.status(200).json(response);
+    } catch (error) {
+        logger.error(`Get year recap error: ${error.message}`);
+        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    }
+};
+
 // ── GET /api/transaction/year-over-year ───────────────────────────────────────
 // The same calendar month a year earlier, which is the only baseline that holds
 // still while a habit moves with the season. Reads two Snapshots and nothing
@@ -1102,6 +1197,7 @@ module.exports = {
     getMLInsights,
     refreshMLInsights,
     getRecap,
+    getYearRecap,
     getYearOverYear,
     getRunway,
 };
