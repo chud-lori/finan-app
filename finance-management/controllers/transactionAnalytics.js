@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const moment = require('moment-timezone');
 // Returns tz if it's a valid IANA timezone, otherwise 'UTC'
 const Balance = require('../models/balance.model');
@@ -6,6 +7,7 @@ const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
 const cache = require('../helpers/cache');
+const { refreshSnapshot } = require('../helpers/snapshot');
 const Snapshot = require('../models/snapshot.model');
 const Preference = require('../models/preference.model');
 const Budget = require('../models/budget.model');
@@ -22,6 +24,7 @@ const nativeMlRecurring = require('../services/ml/recurring');
 const { topMerchants } = require('../services/ml/merchants');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const { buildRecap } = require('../services/ml/recap');
+const { buildYearRecap, MIN_MONTHS } = require('../services/ml/yearRecap');
 const { computeRunway } = require('../services/ml/runway');
 const { computeHealth } = require('./gamification');
 // Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
@@ -42,6 +45,7 @@ const getAnalytics = async (req, res) => {
         const userTz = validTz(req.query.tz);
 
         const cacheParams = `${year}:${month ?? 'all'}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'analytics', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -132,7 +136,7 @@ const getAnalytics = async (req, res) => {
             categories,
             availableYears,
         });
-        cache.set(userId, 'analytics', cacheParams, analyticsResponse);
+        cache.set(userId, 'analytics', cacheParams, analyticsResponse, cacheVersion);
         res.status(200).json(analyticsResponse);
     } catch (error) {
         logger.error(`Get analytics error: ${error.message}`);
@@ -156,6 +160,7 @@ const getMerchants = async (req, res) => {
         const userTz   = validTz(req.query.tz);
 
         const cacheParams = `${year}:${month ?? 'all'}:${limit}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'merchants', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -187,7 +192,7 @@ const getMerchants = async (req, res) => {
 
         const response = BaseResponseDTO.success('Merchants retrieved',
             new MerchantsResponseDTO(result, { year, month, limit }));
-        cache.set(userId, 'merchants', cacheParams, response);
+        cache.set(userId, 'merchants', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get merchants error: ${error.message}`);
@@ -199,6 +204,7 @@ const getAnomalies = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'anomalies', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -313,7 +319,7 @@ const getAnomalies = async (req, res) => {
         anomalies.sort((a, b) => new Date(b.time) - new Date(a.time));
 
         const anomalyResponse = BaseResponseDTO.success('Anomaly detection complete', { count: anomalies.length, anomalies });
-        cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse);
+        cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse, cacheVersion);
         res.status(200).json(anomalyResponse);
     } catch (error) {
         logger.error(`Get anomalies error: ${error.message}`);
@@ -327,6 +333,7 @@ const getExplainability = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${req.query.month ?? 'current'}:${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'explain', cacheParams);
         if (cached) return res.status(200).json(cached);
         const now = moment().tz(userTz);
@@ -463,7 +470,7 @@ const getExplainability = async (req, res) => {
         const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: Math.round(rollingTotals.current), priorTotal: Math.round(rollingTotals.prior) };
 
         const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: Math.round(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
-        cache.set(req.user.id, 'explain', cacheParams, explainResponse);
+        cache.set(req.user.id, 'explain', cacheParams, explainResponse, cacheVersion);
         res.status(200).json(explainResponse);
     } catch (error) {
         logger.error(`Get explainability error: ${error.message}`);
@@ -477,6 +484,7 @@ const getRecurring = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'recurring', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -510,7 +518,7 @@ const getRecurring = async (req, res) => {
             utilityCategories,
         });
         const response = BaseResponseDTO.success('Recurring analysis complete', result);
-        cache.set(req.user.id, 'recurring', cacheParams, response);
+        cache.set(req.user.id, 'recurring', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get recurring error: ${error.message}`);
@@ -522,6 +530,7 @@ const getTimeToZero = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'ttz', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -558,7 +567,7 @@ const getTimeToZero = async (req, res) => {
             projectedZeroDate,
             status,
         });
-        cache.set(req.user.id, 'ttz', cacheParams, ttzResponse);
+        cache.set(req.user.id, 'ttz', cacheParams, ttzResponse, cacheVersion);
         res.status(200).json(ttzResponse);
     } catch (error) {
         logger.error(`Get time to zero error: ${error.message}`);
@@ -854,6 +863,7 @@ const getRecap = async (req, res) => {
         const monthLabel = moment.tz(targetYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
 
         const cacheParams = `${targetYm}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'recap', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -903,10 +913,114 @@ const getRecap = async (req, res) => {
         });
 
         const response = BaseResponseDTO.success('Money recap', recap);
-        cache.set(userId, 'recap', cacheParams, response);
+        cache.set(userId, 'recap', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get recap error: ${error.message}`);
+        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    }
+};
+
+// ── GET /api/transaction/recap/year ───────────────────────────────────────────
+// Reads Snapshots and net-worth readings. The running month is left out, because a
+// part-month in a yearly total reads as a collapse in spend.
+const NET_WORTH_MAX_AGE_MONTHS = 2;
+
+const shiftMonth = (yearMonth, by) => moment.utc(`${yearMonth}-01`).add(by, 'month').format('YYYY-MM');
+
+// Older snapshots can hold an expense total with missing category rows, which would hide
+// savings inside spending. The slack covers per-category rounding.
+const lacksCategoryRows = ({ expense = 0, byCategory = [] }) =>
+    expense - byCategory.reduce((sum, c) => sum + (c.total || 0), 0) > byCategory.length + 1;
+
+const getYearRecap = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const userTz = validTz(req.query.tz);
+        const now    = moment.tz(userTz);
+
+        const yearParam = typeof req.query.year === 'string' ? req.query.year : null;
+        if (yearParam && !/^\d{4}$/.test(yearParam)) {
+            return res.status(400).json(BaseResponseDTO.error('Invalid year, expected YYYY'));
+        }
+
+        // Until a new year has enough complete months, the default is the one that just ended.
+        const lastComplete = now.clone().subtract(1, 'month');
+        const defaultYear  = lastComplete.month() + 1 < MIN_MONTHS ? lastComplete.year() - 1 : lastComplete.year();
+        const year         = yearParam ? Number(yearParam) : defaultYear;
+        const lastYm       = lastComplete.format('YYYY-MM');
+
+        const cacheParams = `${year}:${lastYm}`;
+        const cached = cache.get(userId, 'recapYear', cacheParams);
+        if (cached) return res.status(200).json(cached);
+
+        // Deleting a month's last row leaves a zeroed snapshot, which is not a month the user logged.
+        const readSnaps = () => Snapshot.find({
+            user: userId,
+            yearMonth: { $gte: `${year - 1}-01`, $lte: `${year}-12` },
+            txCount: { $gt: 0 },
+        }).select('yearMonth income expense txCount byCategory').lean();
+
+        let [snaps, savingsNames] = await Promise.all([readSnaps(), getSavingsCategoryNames(userId)]);
+        const incomplete = snaps.filter(lacksCategoryRows);
+        if (incomplete.length) {
+            for (const s of incomplete) await refreshSnapshot(userId, s.yearMonth, userTz);
+            snaps = await readSnaps();
+        }
+
+        // Savings-group outflow is retained, not spent, exactly as the monthly recap treats it.
+        const isSavingsRow = (c) => savingsNames.has((c.category || '').toLowerCase());
+        const toMonth = (s) => {
+            const rows = s.byCategory || [];
+            const savingsTotal = rows.filter(isSavingsRow).reduce((sum, c) => sum + (c.total || 0), 0);
+            return {
+                yearMonth: s.yearMonth,
+                income:  s.income || 0,
+                expense: Math.max((s.expense || 0) - savingsTotal, 0),
+                txCount: s.txCount || 0,
+                byCategory: rows.filter((c) => !isSavingsRow(c))
+                    .map((c) => ({ category: c.category, total: c.total, count: c.count })),
+            };
+        };
+        const inYear = (y) => snaps
+            .filter((s) => s.yearMonth.startsWith(`${y}-`) && s.yearMonth <= lastYm)
+            .map(toMonth)
+            .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+        const months = inYear(year);
+
+        // Readings exist only for months the user saved holdings, so each end of the span
+        // takes the nearest earlier one, up to NET_WORTH_MAX_AGE_MONTHS back.
+        const netWorth = { start: null, end: null };
+        if (months.length) {
+            const opening = shiftMonth(months[0].yearMonth, -1);
+            const closing = months[months.length - 1].yearMonth;
+            const readings = await NetWorthSnapshot.find({
+                user: userId,
+                yearMonth: { $gte: shiftMonth(opening, -NET_WORTH_MAX_AGE_MONTHS), $lte: closing },
+            }).select('yearMonth netWorth').sort({ yearMonth: -1 }).lean();
+            const start = readings.find((r) => r.yearMonth <= opening);
+            const end   = readings.find((r) => r.yearMonth > opening
+                && r.yearMonth >= shiftMonth(closing, -NET_WORTH_MAX_AGE_MONTHS));
+            netWorth.start = start ? start.netWorth : null;
+            netWorth.end   = end ? end.netWorth : null;
+        }
+
+        const recap = buildYearRecap({
+            year,
+            inProgress: year === now.year(),
+            months,
+            priorMonths: inYear(year - 1),
+            netWorth,
+        });
+
+        // Covers every figure shown, so a client holding a rendered copy can tell it is out of date.
+        recap.fingerprint = crypto.createHash('sha256').update(JSON.stringify(recap)).digest('hex').slice(0, 16);
+
+        const response = BaseResponseDTO.success('Year in review', recap);
+        cache.set(userId, 'recapYear', cacheParams, response);
+        res.status(200).json(response);
+    } catch (error) {
+        logger.error(`Get year recap error: ${error.message}`);
         res.status(500).json(BaseResponseDTO.error('Internal server error'));
     }
 };
@@ -932,6 +1046,7 @@ const getYearOverYear = async (req, res) => {
         const baseLabel  = moment.tz(baseYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
 
         const cacheParams = `${targetYm}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'yoy', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -951,7 +1066,7 @@ const getYearOverYear = async (req, res) => {
                 monthLabel,
                 baselineLabel: baseLabel,
             });
-            cache.set(userId, 'yoy', cacheParams, payload);
+            cache.set(userId, 'yoy', cacheParams, payload, cacheVersion);
             return res.status(200).json(payload);
         }
 
@@ -1000,7 +1115,7 @@ const getYearOverYear = async (req, res) => {
             movers,
         });
 
-        cache.set(userId, 'yoy', cacheParams, response);
+        cache.set(userId, 'yoy', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get year-over-year error: ${error.message}`);
@@ -1019,6 +1134,7 @@ const getRunway = async (req, res) => {
         const userId = req.user.id;
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'runway', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -1082,7 +1198,7 @@ const getRunway = async (req, res) => {
         });
 
         const response = BaseResponseDTO.success('Payday runway calculated', runway);
-        cache.set(userId, 'runway', cacheParams, response);
+        cache.set(userId, 'runway', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get runway error: ${error.message}`);
@@ -1102,6 +1218,7 @@ module.exports = {
     getMLInsights,
     refreshMLInsights,
     getRecap,
+    getYearRecap,
     getYearOverYear,
     getRunway,
 };

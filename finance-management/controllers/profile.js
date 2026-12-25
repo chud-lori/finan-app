@@ -1,4 +1,5 @@
 const moment     = require('moment-timezone');
+const validTz = require('../helpers/validTz');
 const mongoose   = require('mongoose');
 const User       = require('../models/user.model');
 const Snapshot   = require('../models/snapshot.model');
@@ -210,7 +211,7 @@ const exportTransactions = async (req, res) => {
     try {
         const userId = req.user.id;
         const { period, year, month, start, end, tz: tzParam } = req.query;
-        const userTz = (tzParam && moment.tz.zone(tzParam)) ? tzParam : 'UTC';
+        const userTz = validTz(tzParam);
 
         let filter = { user: userId };
 

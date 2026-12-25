@@ -197,3 +197,10 @@ describe('services/ml/recap — buildRecap', () => {
     });
   });
 });
+
+describe('services/ml/recap: topMover', () => {
+  it('adds up rows that share a name in the baseline', () => {
+    const prior = [{ category: 'food', total: 900 }, { category: 'food', total: 100 }];
+    expect(topMover([{ category: 'food', total: 1500, count: 3 }], prior, 10)).to.include({ from: 1000, to: 1500 });
+  });
+});

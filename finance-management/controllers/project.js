@@ -13,7 +13,7 @@ const {
 } = require('../dtos/project.dto');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
-const validTz   = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 
 // One aggregate for every project the user owns, grouped per project + category.
 const aggregateByProject = (userId, projectIds) => Transaction.aggregate([

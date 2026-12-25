@@ -49,6 +49,7 @@
     "services/ml/merchants.ts",
     "services/ml/projection.ts",
     "services/ml/recap.ts",
+    "services/ml/yearRecap.ts",
     "services/ml/runway.ts"
   ]
 }
