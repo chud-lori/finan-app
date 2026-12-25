@@ -6,10 +6,44 @@ const CURRENCY_LOCALE = {
 };
 
 // 'dot' uses the currency's natural locale (id-ID → 5.000.000), 'comma' forces en-US (5,000,000)
-export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') => {
-  const naturalLocale = CURRENCY_LOCALE[currency] ?? 'en-US';
-  const locale = numberFormat === 'comma' ? 'en-US' : naturalLocale;
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
+const localeFor = (currency, numberFormat) =>
+  numberFormat === 'comma' ? 'en-US' : CURRENCY_LOCALE[currency] ?? 'en-US';
+
+// Rupiah has cents on paper only, so it is the one exception to the standard's digits.
+const minorDigits = (currency) => currency === 'IDR' ? 0
+  : new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+
+// Cents show only when there are some: $12 and $12.50.
+export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') =>
+  new Intl.NumberFormat(localeFor(currency, numberFormat), {
+    style: 'currency', currency, maximumFractionDigits: minorDigits(currency), trailingZeroDisplay: 'stripIfInteger',
+  }).format(amount);
+
+const decimalMark = (currency, numberFormat) =>
+  new Intl.NumberFormat(localeFor(currency, numberFormat)).formatToParts(0.5).find(p => p.type === 'decimal').value;
+
+export const amountInputMode = (currency) => minorDigits(currency) ? 'decimal' : 'numeric';
+
+/** Regroups an amount while it is being typed. */
+export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
+  const group = (digits) => digits && new Intl.NumberFormat(localeFor(currency, numberFormat)).format(Number(digits));
+  const places = minorDigits(currency);
+  if (!places) return group(text.replace(/\D/g, ''));
+
+  const mark = decimalMark(currency, numberFormat);
+  // A phone keypad offers the separator of the phone's language, so a trailing one always means cents.
+  const typed = /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
+  const [whole, ...rest] = typed.split(mark);
+  const digits = whole.replace(/\D/g, '');
+  if (!rest.length) return group(digits);
+  return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, places);
+};
+
+/** Reads back what formatAmountInput wrote. */
+export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
+  if (!minorDigits(currency)) return Number(text.replace(/\D/g, ''));
+  const [whole, cents = ''] = text.split(decimalMark(currency, numberFormat));
+  return Number(`${whole.replace(/\D/g, '')}.${cents}`);
 };
 
 // A plain count, grouped the same way as the amounts beside it.

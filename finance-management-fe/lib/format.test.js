@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cadenceLabel, billCadenceLabel } from './format';
+import { amountInputMode, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput } from './format';
 
 describe('format — cadenceLabel', () => {
   it('states the measured gap when one is known', () => {
@@ -38,5 +38,52 @@ describe('format — billCadenceLabel', () => {
 
   it('falls back to measured days when the detector sent no bucket name', () => {
     expect(billCadenceLabel(null, 40)).to.equal('every ~40 days');
+  });
+});
+
+describe('format: amounts with cents', () => {
+  const type = (keys, ...prefs) => [...keys].reduce((text, key) => formatAmountInput(text + key, ...prefs), '');
+
+  it('shows cents only when there are some, and never for rupiah or yen', () => {
+    expect(formatCurrency(12.5, 'USD')).to.equal('$12.50');
+    expect(formatCurrency(12, 'USD')).to.equal('$12');
+    expect(formatCurrency(1234.5, 'JPY', 'comma')).not.to.contain('.');
+    expect(formatCurrency(1234, 'IDR').replace(/\s/g, ' ')).to.equal('Rp 1.234');
+  });
+
+  it('groups while typing, in the format the user chose', () => {
+    expect(type('1000', 'IDR', 'dot')).to.equal('1.000');
+    expect(type('1000', 'IDR', 'comma')).to.equal('1,000');
+    expect(type('12.5', 'IDR', 'dot')).to.equal('125');
+  });
+
+  it('keeps cents, two at most', () => {
+    expect(type('1234.567', 'USD', 'dot')).to.equal('1,234.56');
+    expect(type('.5', 'USD', 'dot')).to.equal('0.5');
+    expect(type('1.2.3', 'USD', 'dot')).to.equal('1.23');
+  });
+
+  it('takes either key as the separator, whatever the phone offers', () => {
+    expect(type('1234.50', 'EUR', 'dot')).to.equal('1.234,50');
+    expect(type('1234,50', 'EUR', 'dot')).to.equal('1.234,50');
+    expect(type('1234,50', 'USD', 'dot')).to.equal('1,234.50');
+  });
+
+  it('regroups after a deletion instead of reading the group mark as cents', () => {
+    expect(formatAmountInput('1.23', 'EUR', 'dot')).to.equal('123');
+    expect(formatAmountInput('1,23', 'USD', 'dot')).to.equal('123');
+  });
+
+  it('reads back the number that was typed', () => {
+    for (const [currency, format] of [['USD', 'dot'], ['EUR', 'dot'], ['EUR', 'comma'], ['IDR', 'dot']]) {
+      const cents = currency === 'IDR' ? '' : '.50';
+      expect(parseAmountInput(type(`1234567${cents}`, currency, format), currency, format)).to.equal(Number(`1234567${cents}`));
+    }
+    expect(parseAmountInput('12.', 'USD', 'dot')).to.equal(12);
+  });
+
+  it('asks for a keypad with a separator only where there are cents', () => {
+    expect(amountInputMode('USD')).to.equal('decimal');
+    expect(amountInputMode('IDR')).to.equal('numeric');
   });
 });
