@@ -31,6 +31,10 @@ export const saveFile = (file) => {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+// On an iPhone or iPad only the share sheet can put a video in Photos. An iPad says it is a Mac, but a Mac has no touch.
+export const savesFromShareSheet = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 /** @param {string} name @param {string} type */
 export const canShareFile = (name, type) => {
   try {

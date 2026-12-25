@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { loadRecapFonts } from '@/lib/recapFonts';
-import { canShareFile, makePicture, saveFile, shareFile } from '@/lib/recapFiles';
+import { canShareFile, makePicture, saveFile, savesFromShareSheet, shareFile } from '@/lib/recapFiles';
 import { findVideoCodec, makeVideo } from '@/lib/recapVideo';
 
 const FOCUS = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0a4a45]';
@@ -9,7 +9,8 @@ const SOFT = `min-h-12 px-4 rounded-2xl bg-[#dff1ec] text-[#0a4a45] font-medium 
 const PLAIN = `min-h-11 px-2 -ml-2 rounded-xl text-[#3f5a58] hover:text-[#0b2b2a] transition-colors ${FOCUS}`;
 const LINE = 'mb-3 text-[#0b2b2a]';
 
-const isTouch = () => window.matchMedia('(pointer: coarse)').matches;
+const canShareVideo = file => canShareFile(file.name, file.type);
+const needsSheet = file => savesFromShareSheet() && canShareVideo(file);
 
 export default function StoryEnding({ story, privateStory, onAgain, onClose }) {
   const [codec, setCodec] = useState(null);
@@ -64,6 +65,7 @@ export default function StoryEnding({ story, privateStory, onAgain, onClose }) {
       });
       setVideo(made);
       setStep('ready');
+      if (!needsSheet(made.file)) saveFile(made.file);
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error('Year story video failed', error);
@@ -88,7 +90,6 @@ export default function StoryEnding({ story, privateStory, onAgain, onClose }) {
   };
 
   const shareable = canShareFile('my-year.png', 'image/png');
-  const sendVideo = video && isTouch() && canShareFile(video.file.name, video.file.type) ? shareFile : saveFile;
 
   return (
     <div ref={panel} onKeyDown={onKeyDown} className="text-base">
@@ -126,10 +127,17 @@ export default function StoryEnding({ story, privateStory, onAgain, onClose }) {
       )}
       {step === 'ready' && (
         <>
-          <p className={LINE}>Your video is ready.{video.silent && ' This browser cannot add the music, so it has no sound.'}</p>
-          <button type="button" onClick={() => sendVideo(video.file)} className={SOFT}>
-            {sendVideo === shareFile ? 'Save or share' : 'Save video'}
-          </button>
+          <p className={LINE}>{needsSheet(video.file) ? 'Your video is ready.' : 'Your video is ready. Look for it in your downloads.'}{video.silent && ' This browser cannot add the music, so it has no sound.'}</p>
+          <div className="flex flex-wrap gap-1.5 sm:gap-2.5">
+            {needsSheet(video.file)
+              ? <button type="button" onClick={() => shareFile(video.file)} className={SOFT}>Save or share</button>
+              : (
+                <>
+                  <button type="button" onClick={() => saveFile(video.file)} className={SOFT}>Save again</button>
+                  {canShareVideo(video.file) && <button type="button" onClick={() => shareFile(video.file)} className={SOFT}>Share</button>}
+                </>
+              )}
+          </div>
           <div className="mt-1.5 flex flex-wrap gap-x-4">
             <button type="button" onClick={() => goTo('choose')} className={PLAIN}>Make another</button>
             <button type="button" onClick={leave} className={PLAIN}>Back</button>
