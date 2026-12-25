@@ -1,9 +1,11 @@
 'use client';
+import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
 import { getAnomalies, getExplainability, getRecurring, getYearOverYear, getTimeToZero, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
+import { setAddPrefill } from '@/lib/addPrefill';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
@@ -674,6 +676,23 @@ function HealthScoreCard({ health }) {
 }
 
 
+function LogBillButton({ merchant, category, amount }) {
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      aria-label={`Log ${cap(merchant)}`}
+      onClick={() => {
+        setAddPrefill({ type: 'expense', description: cap(merchant), category, amount });
+        router.push('/add');
+      }}
+      className="shrink-0 px-2.5 py-1.5 rounded-lg border border-teal-300 dark:border-teal-700 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors"
+    >
+      Log it
+    </button>
+  );
+}
+
 function RecurringCard({ data }) {
   const formatAmount = useFormatAmount();
   const frequent = data?.frequent || [];
@@ -706,12 +725,13 @@ function RecurringCard({ data }) {
       {data.alerts?.length > 0 && (
         <div className="px-5 pt-3 space-y-1.5">
           {data.alerts.map((a, i) => (
-            <div key={i} className={`text-xs rounded-lg px-3 py-2 ${a.type === 'missing'
+            <div key={i} className={`flex items-center justify-between gap-3 text-xs rounded-lg px-3 py-2 ${a.type === 'missing'
               ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400'
               : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400'}`}>
-              {a.type === 'missing'
+              <span>{a.type === 'missing'
                 ? `⏰ ${cap(a.merchant)} usually charges ~${formatAmount(a.expected)} by now — nothing posted yet`
-                : `📈 ${cap(a.merchant)} went up ${a.pct}% — ${formatAmount(a.from)} → ${formatAmount(a.to)}`}
+                : `📈 ${cap(a.merchant)} went up ${a.pct}% — ${formatAmount(a.from)} → ${formatAmount(a.to)}`}</span>
+              {a.type === 'missing' && <LogBillButton merchant={a.merchant} category={a.category} amount={a.expected} />}
             </div>
           ))}
         </div>
@@ -739,6 +759,7 @@ function RecurringCard({ data }) {
                   <p className="text-xs text-gray-400 whitespace-nowrap">≈{formatAmount(r.monthlyEquivalent)}/mo</p>
                 )}
               </div>
+              <LogBillButton merchant={r.merchant} category={r.category} amount={r.typicalAmount} />
             </li>
           ))}
         </ul>

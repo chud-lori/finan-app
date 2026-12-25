@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountInputMode, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput } from './format';
+import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput } from './format';
 
 describe('format — cadenceLabel', () => {
   it('states the measured gap when one is known', () => {
@@ -80,6 +80,13 @@ describe('format: amounts with cents', () => {
       expect(parseAmountInput(type(`1234567${cents}`, currency, format), currency, format)).to.equal(Number(`1234567${cents}`));
     }
     expect(parseAmountInput('12.', 'USD', 'dot')).to.equal(12);
+  });
+
+  it('fills the field from a stored amount', () => {
+    expect(amountToInput(1234.5, 'USD', 'dot')).to.equal('1,234.50');
+    expect(amountToInput(1234.5, 'EUR', 'dot')).to.equal('1.234,50');
+    expect(amountToInput(12, 'USD', 'dot')).to.equal('12');
+    expect(amountToInput(1000.4, 'IDR', 'dot')).to.equal('1.000');
   });
 
   it('asks for a keypad with a separator only where there are cents', () => {

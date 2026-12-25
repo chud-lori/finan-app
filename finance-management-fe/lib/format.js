@@ -39,6 +39,12 @@ export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') 
   return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, places);
 };
 
+/** A stored amount as formatAmountInput would have left it. */
+export const amountToInput = (amount, currency = 'IDR', numberFormat = 'dot') => {
+  const text = Number.isInteger(amount) ? String(amount) : amount.toFixed(minorDigits(currency));
+  return formatAmountInput(text.replace('.', decimalMark(currency, numberFormat)), currency, numberFormat);
+};
+
 /** Reads back what formatAmountInput wrote. */
 export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
   if (!minorDigits(currency)) return Number(text.replace(/\D/g, ''));

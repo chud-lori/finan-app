@@ -16,6 +16,7 @@
   },
   "files": [
     "lib/api.js",
+    "lib/addPrefill.js",
     "lib/analyticsFilters.js",
     "lib/backupReminder.js",
     "lib/categorySpendRow.js",

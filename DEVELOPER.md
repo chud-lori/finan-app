@@ -2102,6 +2102,10 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 - **Chart-adjacent inputs are `text-base sm:text-*`.** Anything under 16px (`text-sm` = 14px) makes iOS Safari zoom the viewport on focus, and an installed PWA never zooms back out. Applies to `<select>` too.
 - Money in and around charts: `tabular-nums`, `whitespace-nowrap`, and the existing money-table rules (`min-w-[…]` inside `overflow-x-auto`, `sticky left-0` first column). Under `sm`, a table with 3+ money columns renders as a stacked list instead.
 
+### Prefilling the Add form
+
+`setAddPrefill()` in `lib/addPrefill.js` hands a type, description, category and amount to `/add`, which reads it once and always uses today's date. It is held in memory, not in the URL, so amounts and descriptions stay out of browser history and server logs. Nothing is saved until the user submits. "Log it" on a recurring bill uses the detected merchant name, which the detector groups with the earlier charges, so saving clears a missing alert.
+
 ### A failed session check is not a logout
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.

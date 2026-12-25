@@ -26,6 +26,9 @@
 import type { MlTransaction, RecurringEntry } from './types';
 import { merchantKey } from '../../helpers/merchantKey';
 
+// A bill's usual amount prefills the Add form, so 15.99 must not become 16.
+const toCents = (n: number) => Math.round(n * 100) / 100;
+
 const MIN_OCCURRENCES = 3;      // fewer than 3 dated charges can't establish a rhythm
 const MIN_SUB_WEEKLY_OCCURRENCES = 5; // a few charges in one week isn't a habit yet
 const INTERVAL_REGULARITY = 0.25; // MAD(gaps)/median(gaps) must be under this to count as scheduled
@@ -285,7 +288,7 @@ const detectRecurring = (
       merchant: key,
       category,
       cadence: label,
-      typicalAmount: Math.round(typical),
+      typicalAmount: toCents(typical),
       monthlyEquivalent: Math.round(monthlyEquivalent),
       lastDate: last.date,
       nextDue,
@@ -302,7 +305,7 @@ const detectRecurring = (
     if (daysBetween(nextDue, asOf) > grace) {
       alerts.push({
         type: 'missing', merchant: key, category,
-        expected: Math.round(typical), dueDate: nextDue, cadence: label,
+        expected: toCents(typical), dueDate: nextDue, cadence: label,
       });
     }
 
