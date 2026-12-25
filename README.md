@@ -36,7 +36,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Anomaly detection** — flags unusually large transactions compared to your spending baseline
 - **Spending explainability** — shows which categories drive your spending the most, with month-over-month changes stated in money rather than percentages, and one-off purchases marked as such
 - **Money Recap** — a monthly "wrapped" on the dashboard for the first week of each month (and in the monthly email): a plain-language narrative plus stat tiles (net saved, spend vs last month, top category, streak, net-worth change) stitched entirely from your own numbers, no AI
-- **Year in review**: your year played back as a short full-screen story. It covers what you earned and spent, how that compares with the same months last year, where it went, your heaviest and lightest months, and net worth from start to end. Pause it, step through it, or read it all as text. Open it from Profile at any time, or from the dashboard in December and January
+- **Year in review**: your year played back as a full-screen story with music, about a minute long. It covers what came in and where it went, the month that stood out, projects, net worth, goals and how the year compares with the one before. Skip, pause, or read it all as text, then save a picture or a video. The video is made on your device, with or without amounts. Open it from Profile at any time, or from the dashboard in December and January
 - **Cash Flow** — one Insights card for "will I make it to payday": safe-to-spend before your next expected income (detects your income cadence, subtracts the bills due before it and your everyday pace, and shows that arithmetic on the card), the day the balance would run out, this month's projected spend against your budget, and the balance projected 30, 60 and 90 days out from your recurring bills, income cadence and everyday pace, with every assumption listed and any overdue bill called out. Degrades to a rolling view for variable income, and lists any recurring bill whose price went up
 - **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 28 default categories pre-loaded for every new account
 
@@ -81,7 +81,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
 | Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, with an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
 | Profile | Financial identity, year in review, currency & format preferences, CSV import/export, danger zone |
-| Year in review | Full-screen story of up to nine slides built from your own monthly totals, with a text view of the same slides. Needs at least 3 complete months |
+| Year in review | Full-screen story with music, built from your own totals, with a text view, a picture and a video to save. Needs at least 3 complete months |
 | Settings | Theme toggle, change password, logout all devices, delete account |
 | Password reset | Email-based reset link via Resend (1-hour expiry) |
 | Privacy & Terms | Full Privacy Policy and Terms of Service |
