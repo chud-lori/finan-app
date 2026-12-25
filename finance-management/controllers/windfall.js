@@ -5,7 +5,7 @@ const Allocation  = require('../models/allocation.model');
 const { detectWindfall } = require('../helpers/windfall');
 const { GoalResponseDTO } = require('../dtos/goal.dto');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 
 const LOOKBACK_DAYS = 45;  // a windfall must have landed inside this recent window
 const BASELINE_DAYS = 365; // income history used to learn what "usual" looks like

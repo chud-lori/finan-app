@@ -2,10 +2,11 @@ const moment   = require('moment-timezone');
 const mongoose  = require('mongoose');
 const Category  = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
+const Snapshot = require('../models/snapshot.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
+const validTz = require('../helpers/validTz');
 
-const validTz   = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 const classifyAll = async (req, res) => {
@@ -203,6 +204,12 @@ const renameCategory = async (req, res) => {
         await Transaction.updateMany(
             { user: userId, category: { $regex: new RegExp(`^${oldEscaped}$`, 'i') } },
             { $set: { category: newName } }
+        );
+        // Savings are matched by name, so history left under the old one would count as spending.
+        await Snapshot.updateMany(
+            { user: userId },
+            { $set: { 'byCategory.$[row].category': newName } },
+            { arrayFilters: [{ 'row.category': { $regex: new RegExp(`^${oldEscaped}$`, 'i') } }] }
         );
 
         cache.invalidateUser(userId);

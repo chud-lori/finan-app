@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import Transaction from '../models/transaction.model';
 import Snapshot from '../models/snapshot.model';
 import logger from './logger';
+import cache from './cache';
 
 export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth: string, tz = 'UTC') {
     try {
@@ -38,6 +39,8 @@ export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth
             { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
             { upsert: true, returnDocument: 'after' }
         );
+        // Anything read since the ledger write was cached from the old snapshot.
+        cache.invalidateUser(userId);
     } catch (err: any) {
         // Never crash the caller — snapshots are advisory, not canonical
         logger.error(`Snapshot refresh failed for user=${userId} month=${yearMonth}: ${err.message}`);
@@ -81,6 +84,7 @@ export async function applySnapshotDelta(userId: string | Types.ObjectId, yearMo
                 }
             }
         }
+        cache.invalidateUser(userId);
     } catch (err: any) {
         logger.error(`Snapshot delta failed user=${userId} month=${yearMonth}: ${err.message}`);
         refreshSnapshot(userId, yearMonth, tz);
