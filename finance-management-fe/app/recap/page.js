@@ -7,7 +7,8 @@ import RecapTextView from '@/components/recap/RecapTextView';
 import StoryPlayer from '@/components/recap/StoryPlayer';
 import { getYearRecap } from '@/lib/api';
 import { formatCount } from '@/lib/format';
-import { buildYearRecapSlides } from '@/lib/yearRecapSlides';
+import { buildStory } from '@/lib/recap/story';
+import { loadRecapFonts } from '@/lib/recapFonts';
 
 const BTN = 'min-h-11 px-5 rounded-xl text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 dark:focus-visible:ring-teal-400';
 
@@ -47,6 +48,7 @@ function YearRecap() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadRecapFonts(); }, []);
 
   const close = useCallback(() => {
     const from = new URLSearchParams(window.location.search).get('from');
@@ -59,10 +61,10 @@ function YearRecap() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [close]);
 
-  const slides = useMemo(() => buildYearRecapSlides(recap, {
-    formatAmount,
-    formatCount: (count) => formatCount(count, currency, numberFormat),
-  }), [recap, formatAmount, currency, numberFormat]);
+  const [story, privateStory] = useMemo(() => {
+    const format = { formatAmount, formatCount: count => formatCount(count, currency, numberFormat) };
+    return [buildStory(recap, format), buildStory(recap, { ...format, amounts: false })];
+  }, [recap, formatAmount, currency, numberFormat]);
 
   if (failed) {
     return (
@@ -78,8 +80,18 @@ function YearRecap() {
   if (!recap.available) {
     return <Message title="Your year in review is not ready yet" body={recap.reason} onClose={close} />;
   }
-  if (asText) return <RecapTextView slides={slides} onClose={close} onPlay={() => setAsText(false)} />;
-  return <StoryPlayer slides={slides} onClose={close} onReadAsText={() => setAsText(true)} returning={asText === false} />;
+  if (!story) return <Message title="Your year in review is not ready yet" body="Try again in a few minutes." onRetry={load} onClose={close} />;
+  if (asText) return <RecapTextView story={story} onClose={close} onPlay={() => setAsText(false)} />;
+  return (
+    <StoryPlayer
+      key={`${recap.fingerprint} ${currency} ${numberFormat}`}
+      story={story}
+      privateStory={privateStory}
+      returning={asText === false}
+      onReadAsText={() => setAsText(true)}
+      onClose={close}
+    />
+  );
 }
 
 export default function RecapPage() {

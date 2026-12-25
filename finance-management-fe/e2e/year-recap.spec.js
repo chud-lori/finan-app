@@ -1,7 +1,8 @@
 // @ts-check
 // Every API call is answered here, so this runs without a backend or an account.
 const { test, expect } = require('@playwright/test');
-const { yearRecap } = require('../lib/yearRecapFixture');
+const { readFileSync } = require('node:fs');
+const { yearRecap } = require('../lib/recap/fixtures');
 
 async function mockApi(page, recap) {
   await page.addInitScript(() => localStorage.setItem('username', 'sam'));
@@ -26,51 +27,216 @@ async function mockApi(page, recap) {
   });
 }
 
-const canvas = (page) => page.getByRole('img', { name: /^Slide/ });
+const story = (page) => page.locator('[data-chapter]');
+const expectChapter = (page, id, timeout = 5000) => expect(story(page)).toHaveAttribute('data-chapter', id, { timeout });
+
+async function play(page, recap = yearRecap(), path = '/recap') {
+  await mockApi(page, recap);
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expectChapter(page, 'opening');
+}
+
+async function skipToEnding(page) {
+  while (await story(page).getAttribute('data-chapter') !== 'closing') {
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(100);
+  }
+  await expect(page.getByRole('button', { name: 'Save image' })).toBeVisible();
+}
+
+/** @param {Buffer} file */
+function readBoxes(file, start = 0, end = file.length) {
+  const boxes = [];
+  for (let at = start; at < end;) {
+    const size = file.readUInt32BE(at);
+    boxes.push({ type: file.toString('latin1', at + 4, at + 8), start: at + 8, end: at + size });
+    at += size;
+  }
+  return boxes;
+}
+
+// Reads the tracks out of an MP4 file: which codec, how many samples and how long.
+/** @param {Buffer} file */
+function readMovie(file) {
+  const inside = (box, ...path) => path.reduce(
+    (found, type) => readBoxes(file, found.start, found.end).find(b => b.type === type),
+    box,
+  );
+  const top = readBoxes(file);
+  const movie = top.find(b => b.type === 'moov');
+  const tracks = readBoxes(file, movie.start, movie.end).filter(b => b.type === 'trak').map((track) => {
+    const header = inside(track, 'mdia', 'mdhd');
+    const table = inside(track, 'mdia', 'minf', 'stbl');
+    const description = inside(table, 'stsd');
+    const wide = file[header.start] === 1;
+    const scale = file.readUInt32BE(header.start + (wide ? 20 : 12));
+    const duration = wide ? Number(file.readBigUInt64BE(header.start + 24)) : file.readUInt32BE(header.start + 16);
+    const entry = description.start + 8;
+    const codec = file.toString('latin1', entry + 4, entry + 8);
+    return {
+      codec,
+      seconds: duration / scale,
+      samples: file.readUInt32BE(inside(table, 'stsz').start + 8),
+      ...(codec === 'avc1' && { width: file.readUInt16BE(entry + 32), height: file.readUInt16BE(entry + 34) }),
+    };
+  });
+  return { order: top.map(b => b.type), tracks };
+}
 
 test.describe('Year in review', () => {
   test('plays on its own and answers the keyboard', async ({ page }) => {
-    await mockApi(page, yearRecap());
-    await page.goto('/recap?from=profile');
-    await expect(canvas(page)).toHaveAccessibleName('Slide 1 of 9');
-    await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9', { timeout: 6000 });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await play(page, yearRecap(), '/recap?from=profile');
+    await expect(page.getByRole('group', { name: 'Your year in review, chapter 1 of 8' })).toBeFocused();
+    await expectChapter(page, 'spending', 12000);
 
     await page.keyboard.press('Space');
-    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-    await page.keyboard.press('ArrowRight');
-    await expect(canvas(page)).toHaveAccessibleName('Slide 3 of 9');
-    await expect(page.getByText('You spent $5,200 less, 10% lower.')).toBeAttached();
-    await page.keyboard.press('ArrowLeft');
-    await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
+    const paused = page.getByRole('group', { name: 'chapter 2 of 8, paused' });
+    await expect(paused).toBeAttached();
     await page.keyboard.press('Space');
-    await page.waitForTimeout(500);
-    await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
+    await expect(paused).toHaveCount(0);
+    await page.keyboard.press('m');
+    await expect(page.getByRole('button', { name: 'Turn the sound on' })).toBeAttached();
+    await page.keyboard.press('ArrowLeft');
+    await expectChapter(page, 'opening');
 
     await page.keyboard.press('Escape');
     await expect(page).toHaveURL(/\/profile$/);
+    expect(errors).toEqual([]);
+  });
+
+  test('waits for a guess and says how it went', async ({ page }) => {
+    await play(page);
+    await page.keyboard.press('ArrowRight');
+    await expectChapter(page, 'spending');
+    await page.keyboard.press('ArrowRight');
+    await expectChapter(page, 'standout');
+    const guess = page.getByRole('group', { name: 'Which month was it?' });
+    await expect(guess.getByRole('button')).toHaveCount(3);
+    await page.waitForTimeout(3000);
+    await expectChapter(page, 'standout');
+    await guess.getByRole('button', { name: 'June' }).click();
+    await expect(page.getByText('You picked June, $4,650.')).toBeAttached();
+    await expect(guess).toBeHidden();
+    await expectChapter(page, 'projects', 12000);
+  });
+
+  test('taps move it, a hold pauses it, a resize keeps the place', async ({ page }) => {
+    await play(page);
+    const { width, height } = page.viewportSize();
+    await page.mouse.click(width * 0.85, height * 0.6);
+    await expectChapter(page, 'spending');
+    await page.mouse.move(width / 2, height * 0.6);
+    await page.mouse.down();
+    await expect(page.getByRole('group', { name: /paused/ })).toBeAttached();
+    await page.mouse.up();
+    await expect(page.getByRole('group', { name: /paused/ })).toHaveCount(0);
+    await page.setViewportSize({ width: height, height: width });
+    await page.mouse.click(height / 2, width * 0.6);
+    await expect(page.getByRole('group', { name: 'chapter 2 of 8, paused' })).toBeAttached();
+    const canvas = await page.locator('main canvas').evaluate(el => [el.width / el.height, innerWidth / innerHeight]);
+    expect(canvas[0]).toBeCloseTo(canvas[1], 1);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight || getComputedStyle(document.documentElement).overflow === 'hidden')).toBe(true);
+    await page.mouse.click(10, width * 0.6);
+    await expectChapter(page, 'opening');
+  });
+
+  test('pauses when the tab is hidden', async ({ page }) => {
+    await play(page);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByRole('group', { name: /paused/ })).toBeAttached();
   });
 
   test('reads as text', async ({ page }) => {
-    await mockApi(page, yearRecap());
+    await mockApi(page, yearRecap({ inProgress: true }));
     await page.goto('/recap');
     await page.getByRole('button', { name: 'Read as text' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Your 2026 so far' })).toBeVisible();
-    await expect(page.getByText('Groceries: $12,400, 26% of what you spent.')).toBeVisible();
-    await page.getByRole('button', { name: 'Play story' }).click();
-    await expect(canvas(page)).toBeVisible();
+    await expect(page.getByText('It was March, $9,050.')).toBeVisible();
+    await expect(page.getByText('Lisbon trip: $5,900 of a $6,500 budget, in 23 transactions.')).toBeVisible();
+    await page.getByRole('button', { name: 'Back to the story' }).click();
     await expect(page.getByRole('button', { name: 'Read as text' })).toBeFocused();
   });
 
-  test('does not advance under reduced motion', async ({ page }) => {
+  test('moves only when asked under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await mockApi(page, yearRecap());
-    await page.goto('/recap');
-    await expect(canvas(page)).toBeVisible();
-    await page.waitForTimeout(4500);
-    await expect(canvas(page)).toHaveAccessibleName('Slide 1 of 9');
-    await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(canvas(page)).toHaveAccessibleName('Slide 2 of 9');
+    await play(page);
+    await page.waitForTimeout(9000);
+    await expectChapter(page, 'opening');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expectChapter(page, 'standout');
+    await page.keyboard.press('1');
+    await expect(page.getByText('You knew.')).toBeAttached();
+  });
+
+  test('saves the image and leaves for the app', async ({ page }) => {
+    await play(page);
+    await skipToEnding(page);
+    for (const button of await page.locator('main button:visible').all()) {
+      const box = await button.boundingBox();
+      if (box.width <= 1) continue;
+      expect(Math.min(box.width, box.height), await button.innerText()).toBeGreaterThanOrEqual(44);
+    }
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save image' }).click()]);
+    expect(download.suggestedFilename()).toBe('my-2026.png');
+    const image = readFileSync(await download.path());
+    expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([1080, 1440]);
+    await page.getByRole('button', { name: 'Watch again' }).click();
+    await expectChapter(page, 'opening');
+    await skipToEnding(page);
+    await page.getByRole('button', { name: 'Back to the app' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+  });
+
+  test('makes a video on the device', async ({ page }, info) => {
+    test.setTimeout(120_000);
+    const sent = [];
+    page.on('request', request => { if (request.method() !== 'GET') sent.push(request.url()); });
+    await play(page, yearRecap({ story: { projects: [], netWorth: null, invested: null, goals: [], label: null } }));
+    await skipToEnding(page);
+    await page.getByRole('button', { name: 'Save video' }).click();
+    const choices = page.getByRole('group', { name: 'Save video' }).getByRole('button');
+    await expect(choices).toHaveText(['Without amounts', 'With amounts', 'Back']);
+    await expect(choices.first()).toBeFocused();
+
+    await choices.first().click();
+    await expect(page.getByText(/Making your video, \d+%/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Save image' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Save video' }).click();
+    const started = Date.now();
+    await choices.first().click();
+    const send = page.getByRole('button', { name: /^(Save video|Save or share)$/ });
+    await expect(page.getByText('Your video is ready.').first()).toBeVisible({ timeout: 90_000 });
+    const took = (Date.now() - started) / 1000;
+    // The share sheet is outside the page, so a refusal stands in for it and the file is saved instead.
+    await page.evaluate(() => { navigator.share = () => Promise.reject(new Error('refused')); });
+    const [download] = await Promise.all([page.waitForEvent('download'), send.click()]);
+    expect(download.suggestedFilename()).toBe('my-2026.mp4');
+    const file = readFileSync(await download.path());
+    const { order, tracks } = readMovie(file);
+    const seconds = 38;
+    expect(order.indexOf('moov')).toBeLessThan(order.indexOf('mdat'));
+    expect(tracks[0]).toMatchObject({ codec: 'avc1', width: 720, height: 1280, samples: seconds * 30 });
+    expect(tracks[0].seconds).toBeCloseTo(seconds, 1);
+    expect(tracks[1].codec).toBe('mp4a');
+    expect(Math.abs(tracks[1].seconds - seconds)).toBeLessThan(0.2);
+    expect(sent).toEqual([]);
+    info.annotations.push({ type: 'video', description: `${(file.length / 1e6).toFixed(1)} MB in ${took.toFixed(1)} s` });
+  });
+
+  test('hides the video where it cannot be made', async ({ page }) => {
+    await page.addInitScript(() => { delete window.VideoEncoder; });
+    await play(page);
+    await skipToEnding(page);
+    await expect(page.getByRole('button', { name: 'Save video' })).toHaveCount(0);
   });
 
   test('says why when there is not enough data', async ({ page }) => {
@@ -86,7 +252,7 @@ test.describe('Year in review', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await mockApi(page, yearRecap());
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(canvas(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   });
 
   test('the dashboard banner stays after playing, and a dismissal lasts until January', async ({ page }) => {
@@ -103,7 +269,7 @@ test.describe('Year in review', () => {
     await page.clock.setFixedTime(new Date('2026-05-10T12:00:00'));
     await mockApi(page, yearRecap());
     await page.goto('/recap');
-    await expect(canvas(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 
     await page.clock.setFixedTime(new Date('2026-12-10T12:00:00'));
     await page.goto('/dashboard');
@@ -112,7 +278,7 @@ test.describe('Year in review', () => {
     expect(bars.length).toBe(yearRecap().months.length);
     expect(Math.min(...bars)).toBeGreaterThan(0);
     await banner.click();
-    await expect(canvas(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
     await page.goto('/dashboard');
     await expect(banner).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss year in review' }).click();
