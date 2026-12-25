@@ -19,7 +19,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 ## What it does
 
 ### Track
-- **Running balance** — always up to date after every transaction
+- **Running balance**: starts from what you already have, and stays up to date after every transaction
 - **Income & expenses** — log any transaction with description, amount, category, and exact datetime
 - **Smart category suggestions** — predicts your most likely category based on time of day and past habits
 - **Inline editing** — fix transaction description or category directly in the dashboard table

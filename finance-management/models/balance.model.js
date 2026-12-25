@@ -9,6 +9,11 @@ const BalanceSchema = new Schema({
     amount: {
         type: Number, 
         required: true
+    },
+    // Money held before the first recorded transaction. Never income.
+    starting: {
+        type: Number,
+        default: 0
     }
 }, { 
     timestamps: { 

@@ -9,7 +9,9 @@ const Balance    = require('../models/balance.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const { BaseResponseDTO } = require('../dtos/base.dto');
+const { SetBalanceRequestDTO } = require('../dtos/balance.dto');
 
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 
@@ -284,37 +286,58 @@ const exportTransactions = async (req, res) => {
 };
 
 
+const ledgerNet = async (userId, session) => {
+    const [row] = await Transaction.aggregate([
+        { $match: { user: new mongoose.Types.ObjectId(userId) } },
+        { $group: { _id: null, net: { $sum: { $cond: [{ $eq: ['$type', 'income'] }, '$amount', { $multiply: ['$amount', -1] }] } } } },
+    ]).session(session);
+    return row?.net ?? 0;
+};
+
+// Ledger and balance are read and written in one transaction, so an entry saved meanwhile forces a retry.
 const reconcileBalance = async (req, res) => {
     try {
         const userId = req.user.id;
-        const oid = new mongoose.Types.ObjectId(userId);
-
-        const [incomeAgg, expenseAgg] = await Promise.all([
-            Transaction.aggregate([
-                { $match: { user: oid, type: 'income' } },
-                { $group: { _id: null, total: { $sum: '$amount' } } },
-            ]),
-            Transaction.aggregate([
-                { $match: { user: oid, type: 'expense' } },
-                { $group: { _id: null, total: { $sum: '$amount' } } },
-            ]),
-        ]);
-
-        const correct = (incomeAgg[0]?.total ?? 0) - (expenseAgg[0]?.total ?? 0);
-
-        await Balance.findOneAndUpdate(
-            { user: userId },
-            { $set: { amount: correct } },
-            { returnDocument: 'after' }
-        );
+        const amount = await withOptionalTransaction(async (session) => {
+            const net = await ledgerNet(userId, session);
+            const balance = await Balance.findOne({ user: userId }).session(session).lean();
+            const correct = (balance?.starting ?? 0) + net;
+            await Balance.updateOne({ user: userId }, { $set: { amount: correct } }, { session });
+            return correct;
+        });
 
         cache.invalidateUser(userId);
-        logger.info(`Balance reconciled user=${userId} amount=${correct}`);
-        return res.json(BaseResponseDTO.success('Balance reconciled', { amount: correct }));
+        logger.info(`Balance reconciled user=${userId}`);
+        return res.json(BaseResponseDTO.success('Balance reconciled', { amount }));
     } catch (err) {
         logger.error(`Reconcile balance error: ${err.message}`);
         return res.status(500).json(BaseResponseDTO.error('Failed to reconcile balance'));
     }
 };
 
-module.exports = { getProfile, updateIdentity, updatePreferences, exportTransactions, reconcileBalance };
+// The user states what they really have; the starting balance absorbs the difference.
+const setBalance = async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const request = new SetBalanceRequestDTO(req.body);
+        const errors = request.validate();
+        if (errors.length) return res.status(400).json(BaseResponseDTO.error('Validation failed', errors));
+
+        const { amount } = request;
+        const found = await withOptionalTransaction(async (session) => {
+            const starting = amount - await ledgerNet(userId, session);
+            const result = await Balance.updateOne({ user: userId }, { $set: { amount, starting } }, { session });
+            return result.matchedCount > 0;
+        });
+        if (!found) return res.status(404).json(BaseResponseDTO.error('User balance not found'));
+
+        cache.invalidateUser(userId);
+        logger.info(`Balance set user=${userId}`);
+        return res.json(BaseResponseDTO.success('Balance updated', { amount }));
+    } catch (err) {
+        logger.error(`Set balance error: ${err.message}`);
+        return res.status(500).json(BaseResponseDTO.error('Failed to update balance'));
+    }
+};
+
+module.exports = { getProfile, updateIdentity, updatePreferences, exportTransactions, reconcileBalance, setBalance };
