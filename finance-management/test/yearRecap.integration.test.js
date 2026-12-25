@@ -6,6 +6,7 @@ const server = require('./server');
 const Snapshot = require('../models/snapshot.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const Category = require('../models/category.model');
+const Transaction = require('../models/transaction.model');
 const cache = require('../helpers/cache');
 
 chai.use(chaiHttp);
@@ -60,6 +61,7 @@ describe('Year Recap Integration Tests', () => {
   it('does not count savings outflow as spending', async () => {
     at('2027-01-05T12:00:00Z');
     await year(2026);
+    await Snapshot.updateMany({ user: userId }, { $set: { 'byCategory.1.category': 'Stocks' } });
     await Category.updateOne({ user: userId, name: 'stocks' }, { $set: { group: 'savings', type: 'expense' } }, { upsert: true });
     const res = await get('?year=2026');
     expect(tile(res, 'expense').value).to.equal(3600);
@@ -83,6 +85,44 @@ describe('Year Recap Integration Tests', () => {
     expect((await get('?year=2026')).body.data.fingerprint).to.not.equal(first);
   });
 
+  it('covers figures that appear only outside the totals', async () => {
+    at('2027-01-05T12:00:00Z');
+    await year(2026);
+    const first = (await get('?year=2026')).body.data.fingerprint;
+    await Snapshot.updateOne({ user: userId, yearMonth: '2026-04' }, { $inc: { income: 100 } });
+    await Snapshot.updateOne({ user: userId, yearMonth: '2026-05' }, { $inc: { income: -100 } });
+    expect((await get('?year=2026')).body.data.fingerprint).to.not.equal(first);
+  });
+
+  it('compares with the same months a year earlier', async () => {
+    at('2027-01-05T12:00:00Z');
+    await Promise.all([year(2026), year(2025)]);
+    expect(tile(await get('?year=2026'), 'expense').baseline).to.equal(3600);
+  });
+
+  it('serves a new month once it completes, without waiting for the cache', async () => {
+    await year(2026);
+    const read = () => chai.request(server).get('/api/transaction/recap/year?year=2026').set('Cookie', authCookie);
+    at('2026-11-30T23:59:00Z');
+    expect((await read()).body.data.monthsCovered).to.equal(10);
+    at('2026-12-01T00:01:00Z');
+    expect((await read()).body.data.monthsCovered).to.equal(11);
+  });
+
+  it('rebuilds an old month that has a total but no category rows', async () => {
+    at('2027-01-05T12:00:00Z');
+    await year(2026);
+    await Category.updateOne({ user: userId, name: 'stocks' }, { $set: { group: 'savings', type: 'expense' } }, { upsert: true });
+    await Snapshot.updateOne({ user: userId, yearMonth: '2026-03' }, { $set: { byCategory: [] } });
+    const row = { user: userId, description: 'x', currency: 'usd', time: new Date('2026-03-10T00:00:00Z'), transaction_timezone: 'UTC' };
+    await Transaction.insertMany([
+      { ...row, type: 'income', category: 'salary', amount: 1000 },
+      { ...row, type: 'expense', category: 'food', amount: 300 },
+      { ...row, type: 'expense', category: 'stocks', amount: 200 },
+    ]);
+    expect(tile(await get('?year=2026'), 'expense').value).to.equal(3600);
+  });
+
   it('takes the nearest earlier net-worth reading at each end', async () => {
     at('2027-01-05T12:00:00Z');
     await year(2026);
@@ -97,6 +137,14 @@ describe('Year Recap Integration Tests', () => {
     await worth('2025-11', 1000);
     await worth('2026-04', 1500);
     expect(tile(await get('?year=2026'), 'netWorth')).to.equal(undefined);
+  });
+
+  it('compares with no opening reading older than the limit', async () => {
+    at('2027-01-05T12:00:00Z');
+    await year(2026);
+    await worth('2025-08', 1000);
+    await worth('2026-12', 1500);
+    expect(tile(await get('?year=2026'), 'netWorth')).to.include({ baseline: null, value: 1500 });
   });
 
   it('rejects a malformed year and requires authentication', async () => {

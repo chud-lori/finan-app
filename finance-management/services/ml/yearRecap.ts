@@ -77,7 +77,7 @@ export const rollUpCategories = (rows: MonthSnap[]): CategoryTotal[] => {
       }
     }
   }
-  return [...merged.values()].sort((a, b) => b.total - a.total);
+  return [...merged.values()].sort((a, b) => b.total - a.total || a.category.localeCompare(b.category));
 };
 
 export const buildYearRecap = (input: YearRecapInput) => {
@@ -133,10 +133,14 @@ export const buildYearRecap = (input: YearRecapInput) => {
     ? spendMonths.reduce((a, b) => ((b.expense || 0) < (a.expense || 0) ? b : a))
     : null;
 
-  const nwDelta = pctChange(netWorth.end, netWorth.start);
+  // A tiny opening figure would turn any growth into a meaningless percentage.
+  const nwDelta = isMaterial(netWorth.start, materialityFloor(netWorth.start, netWorth.end))
+    ? pctChange(netWorth.end, netWorth.start)
+    : null;
 
   const narrative: string[] = [];
   const n = months.length;
+  const span = inProgress ? 'so far this year' : n < 12 ? 'across those months' : 'across the year';
   if (inProgress) narrative.push(`Here is your ${year} so far, across ${n} complete months.`);
   else if (n < 12) narrative.push(`Here is your ${year}, across the ${n} months you logged.`);
   else narrative.push(`Here is your ${year}, all twelve months of it.`);
@@ -144,9 +148,9 @@ export const buildYearRecap = (input: YearRecapInput) => {
   if (net >= 0) {
     narrative.push(savingsRate != null
       ? `You kept ${savingsRate}% of everything you earned.`
-      : 'Your income covered your spending across the year.');
+      : `Your income covered your spending ${span}.`);
   } else {
-    narrative.push('You spent more than you earned across the year.');
+    narrative.push(`You spent more than you earned ${span}.`);
   }
 
   if (yoyChange != null) {
@@ -178,8 +182,8 @@ export const buildYearRecap = (input: YearRecapInput) => {
   }
 
   if (nwDelta != null) {
-    if (nwDelta > 0) narrative.push(`Your net worth grew ${nwDelta}% across the year.`);
-    else if (nwDelta < 0) narrative.push(`Your net worth slipped ${Math.abs(nwDelta)}% across the year.`);
+    if (nwDelta > 0) narrative.push(`Your net worth grew ${nwDelta}% ${span}.`);
+    else if (nwDelta < 0) narrative.push(`Your net worth slipped ${Math.abs(nwDelta)}% ${span}.`);
   }
 
   narrative.push(`Altogether you logged ${txCount} transaction${txCount === 1 ? '' : 's'}.`);

@@ -7,6 +7,7 @@ const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
 const cache = require('../helpers/cache');
+const { refreshSnapshot } = require('../helpers/snapshot');
 const Snapshot = require('../models/snapshot.model');
 const Preference = require('../models/preference.model');
 const Budget = require('../models/budget.model');
@@ -914,11 +915,16 @@ const getRecap = async (req, res) => {
 };
 
 // ── GET /api/transaction/recap/year ───────────────────────────────────────────
-// Reads Snapshots and net-worth readings only, never the ledger. The running month
-// is left out, because a part-month in a yearly total reads as a collapse in spend.
+// Reads Snapshots and net-worth readings. The running month is left out, because a
+// part-month in a yearly total reads as a collapse in spend.
 const NET_WORTH_MAX_AGE_MONTHS = 2;
 
 const shiftMonth = (yearMonth, by) => moment.utc(`${yearMonth}-01`).add(by, 'month').format('YYYY-MM');
+
+// Older snapshots can hold an expense total with missing category rows, which would hide
+// savings inside spending. The slack covers per-category rounding.
+const lacksCategoryRows = ({ expense = 0, byCategory = [] }) =>
+    expense - byCategory.reduce((sum, c) => sum + (c.total || 0), 0) > byCategory.length + 1;
 
 const getYearRecap = async (req, res) => {
     try {
@@ -941,15 +947,19 @@ const getYearRecap = async (req, res) => {
         const cached = cache.get(userId, 'recapYear', cacheParams);
         if (cached) return res.status(200).json(cached);
 
-        const [snaps, savingsNames] = await Promise.all([
-            // Deleting a month's last row leaves a zeroed snapshot, which is not a month the user logged.
-            Snapshot.find({
-                user: userId,
-                yearMonth: { $gte: `${year - 1}-01`, $lte: `${year}-12` },
-                txCount: { $gt: 0 },
-            }).select('yearMonth income expense txCount byCategory').lean(),
-            getSavingsCategoryNames(userId),
-        ]);
+        // Deleting a month's last row leaves a zeroed snapshot, which is not a month the user logged.
+        const readSnaps = () => Snapshot.find({
+            user: userId,
+            yearMonth: { $gte: `${year - 1}-01`, $lte: `${year}-12` },
+            txCount: { $gt: 0 },
+        }).select('yearMonth income expense txCount byCategory').lean();
+
+        let [snaps, savingsNames] = await Promise.all([readSnaps(), getSavingsCategoryNames(userId)]);
+        const incomplete = snaps.filter(lacksCategoryRows);
+        if (incomplete.length) {
+            for (const s of incomplete) await refreshSnapshot(userId, s.yearMonth, userTz);
+            snaps = await readSnaps();
+        }
 
         // Savings-group outflow is retained, not spent, exactly as the monthly recap treats it.
         const isSavingsRow = (c) => savingsNames.has((c.category || '').toLowerCase());

@@ -161,6 +161,11 @@ describe('services/ml/yearRecap: buildYearRecap', () => {
       expect(nw.tone).to.equal('positive');
     });
 
+    it('quotes no percentage from a tiny starting figure', () => {
+      const r = buildYearRecap({ year: 2026, months: twelve(2026), netWorth: { start: 1000, end: 50_000_000 } });
+      expect(r.narrative.join(' ')).to.not.contain('net worth');
+    });
+
     it('quotes no percentage without a starting reading', () => {
       const r = buildYearRecap({ year: 2026, months: twelve(2026), netWorth: { start: null, end: 150_000_000 } });
       expect(r.narrative.join(' ')).to.not.contain('net worth grew');
@@ -181,6 +186,28 @@ describe('services/ml/yearRecap: buildYearRecap', () => {
     it('uses no em dash', () => {
       const r = buildYearRecap({ year: 2026, months: twelve(2026) });
       expect(r.narrative.join(' ')).to.not.contain('\u2014');
+    });
+  });
+
+  describe('wording and ordering', () => {
+    it('claims a whole year only when it has one', () => {
+      const months = twelve(2026, 12_000_000).slice(0, 4);
+      const text = (over) => buildYearRecap({ year: 2026, months, ...over }).narrative.join(' ');
+      expect(text({ inProgress: true })).to.contain('more than you earned so far this year');
+      expect(text({})).to.contain('more than you earned across those months');
+    });
+
+    it('orders tied categories the same way whatever the stored order', () => {
+      const months = twelve(2026).map((m) => ({ ...m, byCategory: [{ category: 'rent', total: 5, count: 1 }, { category: 'food', total: 5, count: 1 }] }));
+      const flipped = months.map((m) => ({ ...m, byCategory: [...m.byCategory].reverse() }));
+      expect(buildYearRecap({ year: 2026, months })).to.deep.equal(buildYearRecap({ year: 2026, months: flipped }));
+    });
+
+    it('carries how many purchases the biggest climb rests on', () => {
+      const one = (total) => (m) => ({ ...m, byCategory: [{ category: 'laptop', total, count: m.yearMonth.endsWith('-01') ? 1 : 0 }] });
+      const r = buildYearRecap({ year: 2026, months: twelve(2026).map(one(900_000)), priorMonths: twelve(2025).map(one(100_000)) });
+      expect(r.tiles.find((t) => t.key === 'topMover').count).to.equal(1);
+      expect(r.narrative.join(' ')).to.contain('on a single purchase');
     });
   });
 
