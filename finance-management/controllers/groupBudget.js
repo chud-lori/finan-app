@@ -3,7 +3,7 @@ const Transaction = require('../models/transaction.model');
 const Category    = require('../models/category.model');
 const GroupBudget = require('../models/groupBudget.model');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 const CAPPABLE = GroupBudget.CAPPABLE_GROUPS;
 
 // Same name→group join as getGroupSummary, kept local so the two features stay independent.

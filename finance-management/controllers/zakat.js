@@ -4,7 +4,7 @@ const Category    = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
 const { estimateZakat } = require('../helpers/zakat');
 
-const validTz = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
+const validTz = require('../helpers/validTz');
 
 const getZakat = async (req, res) => {
     const userId   = req.user.id;

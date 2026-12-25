@@ -2,10 +2,11 @@ const moment   = require('moment-timezone');
 const mongoose  = require('mongoose');
 const Category  = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
+const Snapshot = require('../models/snapshot.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
+const validTz = require('../helpers/validTz');
 
-const validTz   = (tz) => (tz && moment.tz.zone(tz)) ? tz : 'UTC';
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 const classifyAll = async (req, res) => {
@@ -197,13 +198,19 @@ const renameCategory = async (req, res) => {
         });
         if (conflict) return res.status(409).json({ status: 0, message: 'A category with that name already exists' });
 
-        await Category.updateOne({ _id: id, user: userId }, { $set: { name: newName } });
-
         const oldEscaped = cat.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         await Transaction.updateMany(
             { user: userId, category: { $regex: new RegExp(`^${oldEscaped}$`, 'i') } },
             { $set: { category: newName } }
         );
+        // Savings are matched by name, so history left under the old one would count as spending.
+        await Snapshot.updateMany(
+            { user: userId, 'byCategory.category': { $regex: new RegExp(`^${oldEscaped}$`, 'i') } },
+            { $set: { 'byCategory.$[row].category': newName } },
+            { arrayFilters: [{ 'row.category': { $regex: new RegExp(`^${oldEscaped}$`, 'i') } }] }
+        );
+        // Last, so a rename that failed partway still finds the old name when it is retried.
+        await Category.updateOne({ _id: id, user: userId }, { $set: { name: newName } });
 
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, oldName: cat.name, name: newName } });
