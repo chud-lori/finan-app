@@ -227,15 +227,14 @@ test.describe('Year in review', () => {
     await page.getByRole('button', { name: 'Save video' }).click();
     await page.evaluate(() => { window.videoWords.length = 0; });
     const started = Date.now();
+    // The video saves itself, on a phone as well.
+    const saving = page.waitForEvent('download', { timeout: 90_000 });
     await choices.first().click();
-    const send = page.getByRole('button', { name: /^(Save video|Save or share)$/ });
-    await expect(page.getByText('Your video is ready.').first()).toBeVisible({ timeout: 90_000 });
+    const download = await saving;
+    await expect(page.getByText('Your video is ready. Look for it in your downloads.')).toBeVisible();
     const took = (Date.now() - started) / 1000;
     expect(await videoWords()).toContain('28%');
     expect(await videoWords()).not.toContain('$');
-    // The share sheet is outside the page, so a refusal stands in for it and the file is saved instead.
-    await page.evaluate(() => { navigator.share = () => Promise.reject(new Error('refused')); });
-    const [download] = await Promise.all([page.waitForEvent('download'), send.click()]);
     expect(download.suggestedFilename()).toBe('my-2026.mp4');
     const file = readFileSync(await download.path());
     const { order, tracks } = readMovie(file);
@@ -247,6 +246,25 @@ test.describe('Year in review', () => {
     expect(Math.abs(tracks[1].seconds - seconds)).toBeLessThan(0.2);
     expect(sent).toEqual([]);
     info.annotations.push({ type: 'video', description: `${(file.length / 1e6).toFixed(1)} MB in ${took.toFixed(1)} s` });
+  });
+
+  test('opens the share sheet for the video on an iPhone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X)' });
+      window.shared = [];
+      navigator.canShare = () => true;
+      navigator.share = async ({ files }) => { window.shared.push(files[0].name); };
+    });
+    let saved = 0;
+    page.on('download', () => { saved += 1; });
+    await play(page, yearRecap({ story: SHORT }));
+    await skipToEnding(page);
+    await page.getByRole('button', { name: 'Save video' }).click();
+    await page.getByRole('button', { name: 'Without amounts' }).click();
+    await page.getByRole('button', { name: 'Save or share' }).click({ timeout: 90_000 });
+    expect(await page.evaluate(() => window.shared)).toEqual(['my-2026.mp4']);
+    expect(saved).toBe(0);
   });
 
   test('makes the video without music when the sound encoder fails', async ({ page }) => {
