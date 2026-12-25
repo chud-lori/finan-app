@@ -2106,6 +2106,10 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
+### A failed session check is not a logout
+
+`AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
+
 ### Spending calendar is derived client-side
 
 The Analytics spending heatmap adds **no backend endpoint**. `SpendingCalendar` fetches the selected month once through the existing `GET /api/transaction/range/:start/:end` (unpaginated — the paginated list endpoint caps at 100 rows and would silently truncate a busy month's day totals) plus `GET /api/category/group-summary` for the savings-group names, then derives everything locally in `lib/spendingCalendar.js`:

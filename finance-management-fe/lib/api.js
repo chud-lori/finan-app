@@ -4,7 +4,7 @@
  * Shapes crossing the wire. The backend answers with BaseResponseDTO
  * (finance-management/dtos/base.dto.js), so status is 1 for success and 0 for failure.
  * @typedef {{ status: number, message: string, data?: any, error?: any, code?: string }} ApiResponse
- * @typedef {Error & { code?: string }} ApiError
+ * @typedef {Error & { code?: string, status?: number }} ApiError
  * @typedef {{ month?: string, category?: string, search?: string, sortBy?: string,
  *   order?: string, page?: number, limit?: number, type?: string }} TransactionQuery
  */
@@ -56,6 +56,7 @@ const handleResponse = async (res) => {
     /** @type {ApiError} */
     const err = new Error(data.message || `Request failed: ${res.status}`);
     err.code = data.code;
+    err.status = res.status;
     throw err;
   }
   return data;

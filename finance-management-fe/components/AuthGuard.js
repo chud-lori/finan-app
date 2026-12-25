@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { checkAuth } from '@/lib/api';
 import { SkeletonLine } from '@/components/Skeleton';
@@ -40,19 +40,43 @@ function PageSkeleton() {
   );
 }
 
+function Unreachable({ onRetry }) {
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <Navbar />
+      <main role="alert" className="max-w-md mx-auto px-6 py-24 text-center">
+        <h1 className="text-lg font-bold text-gray-900">Can&apos;t reach the server</h1>
+        <p className="mt-2 text-sm text-gray-500">Check your connection, then try again.</p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-6 px-5 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700"
+        >
+          Retry
+        </button>
+      </main>
+    </div>
+  );
+}
+
 export default function AuthGuard({ children }) {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
+  const [state, setState] = useState('checking');
 
-  useEffect(() => {
+  const check = useCallback(() => {
     checkAuth()
       .then((data) => {
         if (data?.data?.user?.name) {
           try { localStorage.setItem('username', data.data.user.name); } catch {}
         }
-        setReady(true);
+        setState('ready');
       })
-      .catch(() => {
+      .catch((err) => {
+        // Only the API's own refusal means signed out. Anything else is a bad connection or a restart.
+        if (err.status !== 401 && err.status !== 403) {
+          setState('unreachable');
+          return;
+        }
         try { localStorage.removeItem('username'); } catch {}
         const next = typeof window !== 'undefined'
           ? `${window.location.pathname}${window.location.search}${window.location.hash}`
@@ -61,6 +85,20 @@ export default function AuthGuard({ children }) {
       });
   }, [router]);
 
-  if (!ready) return <PageSkeleton />;
+  useEffect(() => { check(); }, [check]);
+
+  const retry = useCallback(() => {
+    setState('checking');
+    check();
+  }, [check]);
+
+  useEffect(() => {
+    if (state !== 'unreachable') return;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [state, retry]);
+
+  if (state === 'unreachable') return <Unreachable onRetry={retry} />;
+  if (state === 'checking') return <PageSkeleton />;
   return children;
 }
