@@ -11,6 +11,8 @@ class AnalyticsCache {
         /** @type {Map<string, { value: any, expiresAt: number }>} */
         this._store = new Map();
         this._ttl = ttlMs;
+        /** @type {Map<string, number>} */
+        this._versions = new Map();
         setInterval(() => this._sweep(), ttlMs).unref();
     }
 
@@ -31,13 +33,20 @@ class AnalyticsCache {
         return entry.value;
     }
 
-    /** @param {string|import('mongoose').Types.ObjectId} userId @param {string} endpoint @param {string} params @param {any} value */
-    set(userId, endpoint, params, value) {
+    // Take this before querying and hand it to `set`, which then drops a result that a write has outdated.
+    /** @param {string|import('mongoose').Types.ObjectId} userId */
+    version(userId) {
+        return this._versions.get(String(userId)) || 0;
+    }
+
+    /** @param {string|import('mongoose').Types.ObjectId} userId @param {string} endpoint @param {string} params @param {any} value @param {number} [version] */
+    set(userId, endpoint, params, value, version) {
         // Without this, a caller that omits `value` caches undefined under a real key.
         if (value === undefined) {
             logger.warn(`Analytics cache: ignoring a set with no value for endpoint "${endpoint}"`);
             return;
         }
+        if (version !== undefined && version !== this.version(userId)) return;
         this._store.set(this._key(userId, endpoint, params), {
             value,
             expiresAt: Date.now() + this._ttl,
@@ -47,6 +56,7 @@ class AnalyticsCache {
     // Call after any write that changes the user's transaction data.
     /** @param {string|import('mongoose').Types.ObjectId} userId */
     invalidateUser(userId) {
+        this._versions.set(String(userId), this.version(userId) + 1);
         const prefix = `${userId}:`;
         for (const key of this._store.keys()) {
             if (key.startsWith(prefix)) this._store.delete(key);

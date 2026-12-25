@@ -24,7 +24,9 @@ export const topMover = (
   priorByCat?: CategoryTotal[] | null,
   floor = 0,
 ) => {
-  const prior = new Map((priorByCat || []).map((c): [string, number] => [c.category, c.total]));
+  // A rename can leave two rows with one name in the same month.
+  const prior = new Map<string, number>();
+  for (const c of priorByCat || []) prior.set(c.category, (prior.get(c.category) || 0) + c.total);
   let best: {
     category: string;
     change: number;

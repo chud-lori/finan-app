@@ -26,6 +26,16 @@ describe('helpers/cache — AnalyticsCache', () => {
         expect(cache.get(userId, 'analytics', 'tz=Asia/Jakarta')).to.equal(null);
     });
 
+    it('drops a result whose reads began before an invalidation', () => {
+        const version = cache.version(userId);
+        cache.invalidateUser(userId);
+        cache.set(userId, 'recap', 'x', { stale: true }, version);
+        expect(cache.get(userId, 'recap', 'x')).to.equal(null);
+
+        cache.set(userId, 'recap', 'x', { fresh: true }, cache.version(userId));
+        expect(cache.get(userId, 'recap', 'x')).to.deep.equal({ fresh: true });
+    });
+
     it('refuses a set that omits the value instead of caching undefined', () => {
         // A three-argument call binds the params to `params` and leaves `value` undefined.
         cache.set(userId, 'analytics', 'tz=UTC');

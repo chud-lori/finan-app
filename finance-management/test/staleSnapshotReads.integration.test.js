@@ -23,8 +23,13 @@ describe('Reads that depend on snapshots', () => {
     });
 
     it('drops cached analytics once a snapshot has been rebuilt', async () => {
-        cache.set(userId, 'recap', 'x', { stale: true });
-        await refreshSnapshot(userId, '2026-02');
+        const write = Snapshot.findOneAndUpdate;
+        // Stands in for a request that lands while the rebuild is still running.
+        Snapshot.findOneAndUpdate = function (...args) {
+            cache.set(userId, 'recap', 'x', { stale: true });
+            return write.apply(this, args);
+        };
+        try { await refreshSnapshot(userId, '2026-02'); } finally { Snapshot.findOneAndUpdate = write; }
         expect(cache.get(userId, 'recap', 'x')).to.equal(null);
     });
 
@@ -51,10 +56,28 @@ describe('Reads that depend on snapshots', () => {
         expect(await names(other)).to.deep.equal(['Stocks', 'stocks etf']);
     });
 
+    it('can be retried after failing partway', async () => {
+        const cat = await Category.findOneAndUpdate(
+            { user: userId, name: 'c++ books' }, { $set: { type: 'expense' } }, { upsert: true, returnDocument: 'after' });
+        await Snapshot.create({ user: userId, yearMonth: '2026-02', income: 0, expense: 9, txCount: 1,
+            byCategory: [{ category: 'c++ books', total: 9, count: 1 }] });
+        const rename = () => chai.request(server).patch(`/api/category/${cat._id}/rename`).set('Cookie', cookie).send({ name: 'books' });
+
+        const update = Snapshot.updateMany;
+        Snapshot.updateMany = () => Promise.reject(new Error('down'));
+        try { expect(await rename()).to.have.status(500); } finally { Snapshot.updateMany = update; }
+        expect(await rename()).to.have.status(200);
+        expect((await Snapshot.findOne({ user: userId }).lean()).byCategory[0].category).to.equal('books');
+    });
+
     it('treats a repeated tz parameter as unknown instead of failing', async () => {
-        for (const path of ['/api/transaction/recap', '/api/category/group-summary', '/api/profile/export', '/api/recommendations/zakat', '/api/recommendations/windfall']) {
+        for (const path of ['/api/transaction/recap', '/api/category/group-summary', '/api/profile/export', '/api/recommendations/zakat', '/api/recommendations/windfall',
+            '/api/recommendations', '/api/group-budget', '/api/gamification/summary']) {
             const res = await chai.request(server).get(`${path}?tz[]=a`).set('Cookie', cookie);
             expect(res.status, path).to.equal(200);
         }
+        const saved = await chai.request(server).put('/api/networth?tz[]=a').set('Cookie', cookie)
+            .send({ assets: [{ label: 'Cash', amount: 100, type: 'cash' }], liabilities: [] });
+        expect(saved).to.have.status(200);
     });
 });

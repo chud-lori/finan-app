@@ -42,6 +42,7 @@ const getAnalytics = async (req, res) => {
         const userTz = validTz(req.query.tz);
 
         const cacheParams = `${year}:${month ?? 'all'}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'analytics', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -132,7 +133,7 @@ const getAnalytics = async (req, res) => {
             categories,
             availableYears,
         });
-        cache.set(userId, 'analytics', cacheParams, analyticsResponse);
+        cache.set(userId, 'analytics', cacheParams, analyticsResponse, cacheVersion);
         res.status(200).json(analyticsResponse);
     } catch (error) {
         logger.error(`Get analytics error: ${error.message}`);
@@ -156,6 +157,7 @@ const getMerchants = async (req, res) => {
         const userTz   = validTz(req.query.tz);
 
         const cacheParams = `${year}:${month ?? 'all'}:${limit}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'merchants', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -187,7 +189,7 @@ const getMerchants = async (req, res) => {
 
         const response = BaseResponseDTO.success('Merchants retrieved',
             new MerchantsResponseDTO(result, { year, month, limit }));
-        cache.set(userId, 'merchants', cacheParams, response);
+        cache.set(userId, 'merchants', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get merchants error: ${error.message}`);
@@ -199,6 +201,7 @@ const getAnomalies = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'anomalies', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -313,7 +316,7 @@ const getAnomalies = async (req, res) => {
         anomalies.sort((a, b) => new Date(b.time) - new Date(a.time));
 
         const anomalyResponse = BaseResponseDTO.success('Anomaly detection complete', { count: anomalies.length, anomalies });
-        cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse);
+        cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse, cacheVersion);
         res.status(200).json(anomalyResponse);
     } catch (error) {
         logger.error(`Get anomalies error: ${error.message}`);
@@ -327,6 +330,7 @@ const getExplainability = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${req.query.month ?? 'current'}:${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'explain', cacheParams);
         if (cached) return res.status(200).json(cached);
         const now = moment().tz(userTz);
@@ -463,7 +467,7 @@ const getExplainability = async (req, res) => {
         const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: Math.round(rollingTotals.current), priorTotal: Math.round(rollingTotals.prior) };
 
         const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: Math.round(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
-        cache.set(req.user.id, 'explain', cacheParams, explainResponse);
+        cache.set(req.user.id, 'explain', cacheParams, explainResponse, cacheVersion);
         res.status(200).json(explainResponse);
     } catch (error) {
         logger.error(`Get explainability error: ${error.message}`);
@@ -477,6 +481,7 @@ const getRecurring = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'recurring', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -510,7 +515,7 @@ const getRecurring = async (req, res) => {
             utilityCategories,
         });
         const response = BaseResponseDTO.success('Recurring analysis complete', result);
-        cache.set(req.user.id, 'recurring', cacheParams, response);
+        cache.set(req.user.id, 'recurring', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get recurring error: ${error.message}`);
@@ -522,6 +527,7 @@ const getTimeToZero = async (req, res) => {
     try {
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(req.user.id);
         const cached = cache.get(req.user.id, 'ttz', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -558,7 +564,7 @@ const getTimeToZero = async (req, res) => {
             projectedZeroDate,
             status,
         });
-        cache.set(req.user.id, 'ttz', cacheParams, ttzResponse);
+        cache.set(req.user.id, 'ttz', cacheParams, ttzResponse, cacheVersion);
         res.status(200).json(ttzResponse);
     } catch (error) {
         logger.error(`Get time to zero error: ${error.message}`);
@@ -854,6 +860,7 @@ const getRecap = async (req, res) => {
         const monthLabel = moment.tz(targetYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
 
         const cacheParams = `${targetYm}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'recap', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -903,7 +910,7 @@ const getRecap = async (req, res) => {
         });
 
         const response = BaseResponseDTO.success('Money recap', recap);
-        cache.set(userId, 'recap', cacheParams, response);
+        cache.set(userId, 'recap', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get recap error: ${error.message}`);
@@ -932,6 +939,7 @@ const getYearOverYear = async (req, res) => {
         const baseLabel  = moment.tz(baseYm + '-01', 'YYYY-MM-DD', userTz).format('MMMM YYYY');
 
         const cacheParams = `${targetYm}:${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'yoy', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -951,7 +959,7 @@ const getYearOverYear = async (req, res) => {
                 monthLabel,
                 baselineLabel: baseLabel,
             });
-            cache.set(userId, 'yoy', cacheParams, payload);
+            cache.set(userId, 'yoy', cacheParams, payload, cacheVersion);
             return res.status(200).json(payload);
         }
 
@@ -1000,7 +1008,7 @@ const getYearOverYear = async (req, res) => {
             movers,
         });
 
-        cache.set(userId, 'yoy', cacheParams, response);
+        cache.set(userId, 'yoy', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get year-over-year error: ${error.message}`);
@@ -1019,6 +1027,7 @@ const getRunway = async (req, res) => {
         const userId = req.user.id;
         const userTz = validTz(req.query.tz);
         const cacheParams = `${userTz}`;
+        const cacheVersion = cache.version(userId);
         const cached = cache.get(userId, 'runway', cacheParams);
         if (cached) return res.status(200).json(cached);
 
@@ -1082,7 +1091,7 @@ const getRunway = async (req, res) => {
         });
 
         const response = BaseResponseDTO.success('Payday runway calculated', runway);
-        cache.set(userId, 'runway', cacheParams, response);
+        cache.set(userId, 'runway', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
         logger.error(`Get runway error: ${error.message}`);
