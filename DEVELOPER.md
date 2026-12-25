@@ -162,6 +162,7 @@ finan-app/                          ← monorepo root
     │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
     │   ├── recommendation/page.js  ← 11 financial planning tools (incl. Windfall Planner, Zakat Estimator)
     │   ├── profile/page.js         ← Financial identity, preferences, import/export
+    │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
     │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
     ├── components/
     │   ├── GamificationBanner.js   ← streaks, budget wins, goal rings
@@ -169,6 +170,7 @@ finan-app/                          ← monorepo root
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
     │   ├── MoneyFlow.js            ← income → group → category flow (hand-rolled SVG on lg+, composition bar below)
+    │   ├── recap/                  ← StoryPlayer, RecapTextView and the seasonal YearRecapBanner
     │   ├── Tooltip.js              ← fixed prop for portal rendering on mobile
     │   └── ...
     ├── lib/
@@ -177,9 +179,13 @@ finan-app/                          ← monorepo root
     │   ├── spendingCalendar.js     ← pure day bucketing / grid / intensity math for SpendingCalendar
     │   ├── moneyFlow.js            ← pure money-flow aggregation + SVG geometry for MoneyFlow
     │   ├── insightFeed.js          ← pure insight composer, materiality floor, ranking, shared change formatter
+    │   ├── yearRecapSlides.js      ← pure year-in-review payload → slides, each with its text alternative
+    │   ├── recapCanvas.js          ← pure drawSlide(ctx, slide, t, palette, size) for the year in review
+    │   ├── recapSeason.js          ← banner window and the per-year "seen" flag
     │   └── format.js               ← formatCurrency(), date helpers
     └── e2e/
         ├── public-pages.spec.js
+        ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         └── auth-flow.spec.js
 ```
 
@@ -1104,6 +1110,18 @@ Materiality and the low base effect: tiles no longer carry a bare `delta` percen
 
 Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`. On the frontend it renders only in the dashboard's month-turn slot (`components/MonthTurnRecap.js`), for days 1 to 7 of the month on the viewer's own calendar; `lib/monthTurn.test.js` pins the boundaries in zones ahead of and behind UTC.
 
+### Year in review story (`app/recap/page.js`)
+
+Plays `GET /api/transaction/recap/year` back as up to nine slides of 4 seconds each. The page never sends `year`, so the server decides which one to tell; in January that is the year that just ended. If the endpoint is missing or fails, the page offers a retry and the dashboard banner stays away.
+
+- **Slides** come from `lib/yearRecapSlides.js#buildYearRecapSlides(recap, { formatAmount, formatCount, hideAmounts })`. A slide without data behind it is left out. Each slide carries `title` and `text[]`, which the live region and the "Read as text" view both render, so the two views cannot disagree. Changes go through `lib/materiality.js#describeChange`: an immaterial change shows both amounts and nothing derived from them, and a climb carried by one purchase shows no percentage.
+- **`hideAmounts`** has no control in the UI yet. It drops the last-year, biggest-climb and net-worth slides and keeps rates, shares and unlabelled bars elsewhere.
+- **Drawing** is `lib/recapCanvas.js#drawSlide(ctx, slide, t, palette, size)`, where `t` runs from 0 to 1 and 1 is the finished state. It reads no DOM and no clock, so the same arguments always give the same frame. Text shrinks to fit, and a stack taller than the frame is scaled down as a whole. A month outside the review has no `width` and gets no bar; a covered month with no spending gets a sliver.
+- **Player** (`components/recap/StoryPlayer.js`): arrow keys move, Space pauses, Escape closes. It pauses when the tab is hidden. Under reduced motion there is no auto-advance and no Pause button, and slides are drawn finished.
+- **Entry points:** a permanent row on Profile, and `components/recap/YearRecapBanner.js` on the dashboard from 1 December to 31 January. The banner asks the endpoint first and shows only when there is a story to play. Opening the story or dismissing the banner sets `year_recap_seen_<year>` in localStorage, which holds no financial data.
+
+Covered by `lib/yearRecapSlides.test.js`, `lib/recapCanvas.test.js`, `lib/recapSeason.test.js` and `e2e/year-recap.spec.js`.
+
 ### Payday Runway (`services/ml/runway.ts`)
 
 A forward-looking "safe to spend before your next income". Pure math, fully in-process. `detectIncomeCadence(incomeEvents, asOf)` reads the income rhythm (weekly / biweekly / monthly) from the median gap between income transactions and projects the next pay date; `computeRunway(input)` walks the balance forward day by day — subtracting a discretionary daily run-rate, subtracting recurring bills on their due dates (from `services/ml/recurring.ts` `nextDue` + `typicalAmount`), and adding projected income on pay dates — to answer two questions: how much is safe to spend before the next payday, and the day the balance would go negative (the runway).
@@ -1657,7 +1675,7 @@ Currently opted in:
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, all 8 files |
 | `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
 | `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The 13 pure decision modules behind the dashboard: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit` |
+| `finance-management-fe/lib/` | The 16 pure decision modules: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `recapCanvas`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`, `yearRecapSlides` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is

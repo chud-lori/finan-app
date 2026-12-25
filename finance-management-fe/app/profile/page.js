@@ -1133,6 +1133,17 @@ export default function ProfilePage() {
                 )}
               </Card>
 
+              <Link href="/recap?from=profile"
+                className="flex items-center justify-between gap-3 bg-white rounded-2xl border border-gray-200 shadow-sm px-5 py-4 hover:bg-gray-50 transition-colors">
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-gray-900">Year in review</span>
+                  <span className="block text-xs text-gray-500 mt-0.5">Play your year back as a short story</span>
+                </span>
+                <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+              </Link>
+
               {/* Net Worth: the stat above is read-only, this is where it is declared. */}
               <NetWorthCard netWorth={netWorth} status={netWorthLoad} onSaved={setNetWorth} />
 

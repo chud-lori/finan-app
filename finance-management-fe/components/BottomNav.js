@@ -53,7 +53,7 @@ const PUBLIC_ROUTES = ['/', '/login', '/register', '/forgot-password', '/privacy
 export default function BottomNav() {
   const pathname = usePathname();
 
-  if (PUBLIC_ROUTES.includes(pathname) || pathname.startsWith('/reset-password') || pathname.startsWith('/verify-email')) {
+  if (PUBLIC_ROUTES.includes(pathname) || pathname === '/recap' || pathname.startsWith('/reset-password') || pathname.startsWith('/verify-email')) {
     return null;
   }
 
