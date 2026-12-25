@@ -1,6 +1,7 @@
 const mongoose    = require('mongoose');
 const moment      = require('moment-timezone');
 const Project     = require('../models/project.model');
+const cache = require('../helpers/cache');
 const Transaction = require('../models/transaction.model');
 const logger      = require('../helpers/logger');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
@@ -149,6 +150,7 @@ const updateProject = async (req, res) => {
             return res.status(404).json(BaseResponseDTO.error('Project not found'));
         }
         const totals = await totalsFor(userId, project._id);
+        cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Project updated', { project: new ProjectResponseDTO(project, totals) }));
     } catch (err) {
         if (err.code === 11000) {
@@ -180,6 +182,7 @@ const deleteProject = async (req, res) => {
         );
         await Project.deleteOne({ _id: id, user: userId });
 
+        cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Project deleted', {
             id,
             untagged: cleared.matchedCount ?? 0,
@@ -225,6 +228,7 @@ const tagTransactions = async (req, res) => {
         // matchedCount, not modifiedCount: the schema has timestamps, so an already-tagged row still counts as modified.
         const result = await Transaction.updateMany(filter, { $set: { project: id } });
 
+        cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Transactions tagged', {
             id,
             tagged: result.matchedCount ?? 0,
@@ -250,6 +254,7 @@ const untagTransaction = async (req, res) => {
         if ((result.matchedCount ?? 0) === 0) {
             return res.status(404).json(BaseResponseDTO.error('Tagged transaction not found'));
         }
+        cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Transaction untagged', { id, transactionId: txId }));
     } catch (err) {
         logger.error(`Untag project transaction error: ${err.message}`);
