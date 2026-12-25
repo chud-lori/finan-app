@@ -25,7 +25,7 @@ const nativeMlRecurring = require('../services/ml/recurring');
 const { topMerchants } = require('../services/ml/merchants');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const { buildRecap } = require('../services/ml/recap');
-const { buildYearRecap, rollUpCategories, MIN_MONTHS } = require('../services/ml/yearRecap');
+const { buildYearRecap, rollUpCategories, defaultRecapYear, MIN_MONTHS } = require('../services/ml/yearRecap');
 const Goal = require('../models/goal.model');
 const Project = require('../models/project.model');
 const { computeRunway } = require('../services/ml/runway');
@@ -996,11 +996,9 @@ const getYearRecap = async (req, res) => {
             return res.status(400).json(BaseResponseDTO.error('Invalid year, expected YYYY'));
         }
 
-        // Until a new year has enough complete months, the default is the one that just ended.
-        const lastComplete = now.clone().subtract(1, 'month');
-        const defaultYear  = lastComplete.month() + 1 < MIN_MONTHS ? lastComplete.year() - 1 : lastComplete.year();
-        const year         = yearParam ? Number(yearParam) : defaultYear;
-        const lastYm       = lastComplete.format('YYYY-MM');
+        const lastYm      = now.clone().subtract(1, 'month').format('YYYY-MM');
+        const defaultYear = defaultRecapYear(lastYm);
+        const year        = yearParam ? Number(yearParam) : defaultYear;
 
         const cacheParams = `${year}:${lastYm}:${userTz}`;
         const cacheVersion = cache.version(userId);

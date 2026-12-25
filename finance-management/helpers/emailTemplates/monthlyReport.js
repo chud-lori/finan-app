@@ -127,7 +127,7 @@ const section = (inner) => `<tr><td class="pad" style="padding:24px 30px 0">${in
 
 const divider = `<tr><td class="pad" style="padding:24px 30px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="1" bgcolor="${RULE}" style="height:1px;font-size:0;line-height:0">&nbsp;</td></tr></table></td></tr>`;
 
-const shell = ({ preheader, monthLabel, headlineLabel, headline, caption, badge, sections, ctaLabel, ctaUrl, secondary, footnote }) => `<!doctype html>
+const shell = ({ kind = 'Monthly report', preheader, monthLabel, headlineLabel, headline, caption, badge, sections, ctaLabel, ctaUrl, secondary, footnote }) => `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -155,7 +155,7 @@ const shell = ({ preheader, monthLabel, headlineLabel, headline, caption, badge,
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td style="color:#ffffff;font-size:14px;line-height:20px;font-weight:700;letter-spacing:2px;text-transform:uppercase;font-family:${FONT}">Finan</td>
-                    <td align="right" style="color:#a7ded6;font-size:12px;line-height:20px;letter-spacing:.8px;text-transform:uppercase;font-weight:600;font-family:${FONT}">Monthly report</td>
+                    <td align="right" style="color:#a7ded6;font-size:12px;line-height:20px;letter-spacing:.8px;text-transform:uppercase;font-weight:600;font-family:${FONT}">${escapeHtml(kind)}</td>
                   </tr>
                 </table>
               </td>
@@ -270,4 +270,4 @@ const nothingRecordedEmail = ({ monthLabel, subjectMonth, appUrl, lastActive = n
   }),
 });
 
-module.exports = { monthlyReportEmail, nothingRecordedEmail };
+module.exports = { monthlyReportEmail, nothingRecordedEmail, shell, heading, paragraph, escapeHtml };
