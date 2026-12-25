@@ -18,6 +18,7 @@ const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
+const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const NetWorth = require('../models/netWorth.model');
 // Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
 // the 6-month window the anomaly baselines are built from — the current month too.
@@ -70,37 +71,6 @@ const updateStreak = (userId, tz) => {
         }).catch(() => {});
     }).catch(() => {});
 };
-/**
- * Runs `fn(session)` inside a MongoDB multi-document transaction.
- * If sessions are unavailable (standalone MongoDB — e.g. local dev without a
- * replica set), falls back to `fn(null)` so the $inc-based balance update
- * still executes atomically at the document level.
- *
- * Error handling: business-logic errors thrown inside fn() should be tagged
- * with `err.statusCode` so callers can distinguish them from system errors.
- */
-const withOptionalTransaction = async (fn) => {
-    let session = null;
-    try {
-        session = await mongoose.startSession();
-        let result;
-        await session.withTransaction(async () => { result = await fn(session); });
-        return result;
-    } catch (err) {
-        // Code 20 = "Transaction numbers are only allowed on a replica set member or mongos"
-        // Thrown when MongoDB is running as standalone (common in local dev)
-        // Driver 7 reports standalone as "does not support retryable writes", naming neither of the above.
-        if (err.code === 20 || /transaction|session|retryable writes/i.test(err.message || '')) {
-            logger.warn(`MongoDB sessions unavailable — falling back to non-transactional write: ${err.message}`);
-            return fn(null);
-        }
-        throw err;
-    } finally {
-        if (session) await session.endSession().catch(() => {});
-    }
-};
-
-
 // Accepted inbound time formats, shared by addTransaction and patchTransaction.
 const TIME_FORMATS = ['M/D/YYYY H:mm:ss', 'M/D/YYYY HH:mm:ss', 'YYYY-MM-DD HH:mm:ss', 'D/M/YYYY H:mm:ss', 'D/M/YYYY HH:mm:ss', moment.ISO_8601];
 

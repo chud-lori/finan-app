@@ -341,6 +341,10 @@ export const getProfile = () =>
 export const updateIdentity = (body) =>
   apiFetch('/api/profile/identity', { method: 'PATCH', body: JSON.stringify(body) });
 
+/** States what the user really has. No transaction is written. @param {number} amount */
+export const setBalance = (amount) =>
+  apiFetch('/api/profile/balance', { method: 'PUT', body: JSON.stringify({ amount }) });
+
 /** @param {Record<string, any>} body */
 export const updatePreferences = (body) =>
   apiFetch('/api/profile/preferences', { method: 'PATCH', body: JSON.stringify(body) });

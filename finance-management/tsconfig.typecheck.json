@@ -15,6 +15,7 @@
     "dtos/base.dto.ts",
     "dtos/allocation.dto.ts",
     "dtos/auth.dto.ts",
+    "dtos/balance.dto.ts",
     "dtos/goal.dto.ts",
     "dtos/insightDismissal.dto.ts",
     "dtos/netWorth.dto.ts",

@@ -561,9 +561,10 @@ Collection: balances
 |-------|------|-------------|-------|
 | `user` | ObjectId | ref: User | |
 | `amount` | Number | required | running balance; updated via atomic `$inc` on every transaction add/delete |
+| `starting` | Number | default 0 | money held before the first recorded transaction; never income |
 | `updatedAt` | Date | auto | |
 
-Never read-modify-write. Always use `Balance.findOneAndUpdate({ user }, { $inc: { amount: delta } })`.
+`amount` is `starting` plus the ledger net. For a transaction, never read-modify-write. Always use `Balance.findOneAndUpdate({ user }, { $inc: { amount: delta } })`.
 
 ---
 
@@ -1902,7 +1903,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
 | PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget |
 | GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
-| POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance from raw transaction ledger |
+| POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
+| PUT | `/api/profile/balance` | 10/min | ✓ | Body `{ amount }`, what the user really has. Sets the balance and moves `starting` to absorb the difference. Writes no transaction |
 
 ### Category management
 
@@ -2044,7 +2046,9 @@ Single-node `rs0` (`--replSet rs0`) so multi-document transactions are available
 
 ### Balance updates
 
-Use atomic `$inc` — never read-modify-write. Balance is a derived value. `POST /api/profile/reconcile-balance` recomputes from the transaction ledger if the balance ever drifts.
+Use atomic `$inc` — never read-modify-write. Balance is a derived value. `POST /api/profile/reconcile-balance` recomputes it as the starting balance plus the ledger net if it ever drifts. It and `PUT /api/profile/balance` are the only two writers that use `$set`, inside a transaction that also reads the ledger.
+
+Multi-document writes go through `helpers/withOptionalTransaction.js`. The normal test database is standalone, so transactions and their retries run only in `test/concurrentWrites.integration.test.js`, which starts a replica set.
 
 ### Input sanitization
 

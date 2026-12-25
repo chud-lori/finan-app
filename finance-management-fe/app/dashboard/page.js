@@ -10,6 +10,7 @@ import { formatDate, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
+import BalanceCard from '@/components/BalanceCard';
 import { useToast } from '@/components/ToastContext';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import GamificationBanner from '@/components/GamificationBanner';
@@ -226,6 +227,7 @@ export default function DashboardPage() {
   const [order, setOrder]     = useState('desc');
   const [page, setPage]       = useState(1);
 
+  const [checkingBalance, setCheckingBalance] = useState(false);
   const [activeMonths, setActiveMonths] = useState([]);
   const [categories,   setCategories]   = useState([]);
   const [editingId,    setEditingId]     = useState(null);
@@ -413,8 +415,7 @@ export default function DashboardPage() {
           {/* Stats */}
           {loading && !data.transactions.length ? <SkeletonStatCards /> : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
-              <StatCard label="Balance" value={formatAmount(data.balance?.amount ?? 0)} icon="💰"
-                tip="Your all-time net balance: total income ever received minus total expenses ever recorded. Not limited to this month." />
+              <BalanceCard balance={data.balance?.amount ?? 0} checking={checkingBalance} onCheck={setCheckingBalance} onSaved={load} />
               <StatCard label="Income this month" value={formatAmount(income)} icon="📈"
                 tip="Total income transactions recorded in the selected month." />
               <BudgetCard expense={expense} budget={budget} month={month} onSaved={load} />
@@ -573,6 +574,13 @@ export default function DashboardPage() {
                       </svg>
                       Add your first transaction
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() => setCheckingBalance(true)}
+                      className="block mx-auto mt-3 px-5 py-2 text-sm font-semibold text-teal-700 hover:underline"
+                    >
+                      Set your starting balance
+                    </button>
                   </>
                 ) : (
                   <>
