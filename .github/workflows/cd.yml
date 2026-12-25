@@ -68,11 +68,18 @@ jobs:
         with:
           context: ./finance-management
           push: true
-          tags: |
-            ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
-            ${{ env.BACKEND_IMAGE }}:latest
+          tags: ${{ env.BACKEND_IMAGE }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Runs for quick merges overlap, and the last to finish is not always the newest.
+      - name: Move latest to this image unless main has newer code
+        run: |
+          git fetch -q --depth=1 origin main
+          if git diff --quiet HEAD FETCH_HEAD -- finance-management; then
+            docker buildx imagetools create -t "$BACKEND_IMAGE:latest" "$BACKEND_IMAGE:$GITHUB_SHA"
+          else
+            echo "::notice::main has newer code here, so its own run publishes latest"
+          fi
 
   lint-frontend:
     name: Frontend — lint gate
@@ -114,15 +121,22 @@ jobs:
         with:
           context: ./finance-management-fe
           push: true
-          tags: |
-            ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
-            ${{ env.FRONTEND_IMAGE }}:latest
+          tags: ${{ env.FRONTEND_IMAGE }}:${{ github.sha }}
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
             NEXT_PUBLIC_GOOGLE_CLIENT_ID=${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
             NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_SENTRY_DSN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Runs for quick merges overlap, and the last to finish is not always the newest.
+      - name: Move latest to this image unless main has newer code
+        run: |
+          git fetch -q --depth=1 origin main
+          if git diff --quiet HEAD FETCH_HEAD -- finance-management-fe; then
+            docker buildx imagetools create -t "$FRONTEND_IMAGE:latest" "$FRONTEND_IMAGE:$GITHUB_SHA"
+          else
+            echo "::notice::main has newer code here, so its own run publishes latest"
+          fi
 
   # Watchtower used to do this by polling :latest, which meant mounting
   # /var/run/docker.sock into a long-running container: root-equivalent control
@@ -135,6 +149,10 @@ jobs:
       always() && !cancelled() && !failure() &&
       (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true')
     runs-on: ubuntu-latest
+    # One deploy on the server at a time. A waiting one can be dropped: the next pulls the same latest.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
       - name: Pull and restart on the VPS
         uses: appleboy/ssh-action@v1.2.2
