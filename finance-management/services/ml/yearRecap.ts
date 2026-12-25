@@ -9,7 +9,7 @@ const round = (n: number): number => Math.round(n);
 const cap = (s: string | null | undefined) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : s);
 
 // Fewer than this and "your year" is a sentence about a quarter. The monthly recap
-// already covers short histories, so this degrades to unavailable rather than lying.
+// already covers short histories.
 export const MIN_MONTHS = 3;
 
 const MONTH_NAMES = [
@@ -46,17 +46,15 @@ interface YearTile {
   baseline?: number | null;
   count?: number | null;
   floor?: number;
-  max?: number;
-  unit?: string;
 }
 
 interface YearRecapInput {
-  year?: number | null;
+  year: number;
+  // The year has not finished yet, so its totals are "so far".
+  inProgress?: boolean;
   months?: MonthSnap[];
   priorMonths?: MonthSnap[];
   netWorth?: { start?: number | null; end?: number | null };
-  streak?: { longest?: number };
-  health?: { score?: number | null } | null;
 }
 
 const sum = (rows: MonthSnap[], field: 'income' | 'expense' | 'txCount'): number =>
@@ -74,8 +72,7 @@ export const rollUpCategories = (rows: MonthSnap[]): CategoryTotal[] => {
         seen.total += row.total || 0;
         seen.count = (seen.count || 0) + (row.count || 0);
       } else {
-        // Keyed and stored lowercase: topMover matches on the exact string, so a
-        // "Food" row one year and "food" the next would otherwise never pair up.
+        // Stored lowercase because topMover pairs the two years on the exact string.
         merged.set(key, { category: key, total: row.total || 0, count: row.count || 0 });
       }
     }
@@ -83,13 +80,11 @@ export const rollUpCategories = (rows: MonthSnap[]): CategoryTotal[] => {
   return [...merged.values()].sort((a, b) => b.total - a.total);
 };
 
-export const buildYearRecap = (input: YearRecapInput = {}) => {
-  const year = input.year ?? null;
+export const buildYearRecap = (input: YearRecapInput) => {
+  const { year, inProgress = false } = input;
   const months = [...(input.months || [])].sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
   const priorMonths = input.priorMonths || [];
   const netWorth = input.netWorth || { start: null, end: null };
-  const streak = input.streak || { longest: 0 };
-  const health = input.health || null;
 
   if (months.length < MIN_MONTHS) {
     return {
@@ -97,7 +92,8 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
       year,
       monthsCovered: months.length,
       coverage: months.map((m) => m.yearMonth),
-      reason: `A year in review needs at least ${MIN_MONTHS} complete months. This year has ${months.length} so far.`,
+      inProgress,
+      reason: `A year in review needs at least ${MIN_MONTHS} complete months. ${year} has ${months.length}.`,
       narrative: [],
       tiles: [],
       months: [],
@@ -111,24 +107,23 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
   const net = income - expense;
   const savingsRate = income > 0 ? round((net / income) * 100) : null;
 
-  // Last year is compared over the SAME months, so a partial year is never read as a
-  // collapse against a full one.
+  // Compared over the SAME months, and only when the prior year has every one of them,
+  // so a partial year is never read as a collapse against a full one.
   const covered = new Set(months.map((m) => m.yearMonth.slice(5, 7)));
   const priorComparable = priorMonths.filter((m) => covered.has(m.yearMonth.slice(5, 7)));
-  const priorExpense = priorComparable.length ? round(sum(priorComparable, 'expense')) : null;
-  const sameSpan = priorComparable.length === months.length;
+  const comparable = priorComparable.length === months.length;
+  const priorExpense = comparable ? round(sum(priorComparable, 'expense')) : null;
 
   const floor = materialityFloor(expense, priorExpense || 0);
   const yoyChange = priorExpense == null ? null : expense - priorExpense;
-  const yoyMoved = yoyChange != null && sameSpan && isMaterial(yoyChange, floor);
-  const yoyPct = yoyMoved ? pctChange(expense, priorExpense) : null;
+  const yoyMoved = yoyChange != null && isMaterial(yoyChange, floor);
+  // A percentage on a near-zero base is noise, so it needs a material base too.
+  const yoyPct = yoyMoved && isMaterial(priorExpense, floor) ? pctChange(expense, priorExpense) : null;
 
   const categories = rollUpCategories(months);
   const top = categories[0] || null;
   const topPct = top && expense > 0 ? round((top.total / expense) * 100) : null;
-  const mover = sameSpan
-    ? topMover(categories, rollUpCategories(priorComparable), floor)
-    : null;
+  const mover = comparable ? topMover(categories, rollUpCategories(priorComparable), floor) : null;
 
   const spendMonths = months.filter((m) => (m.expense || 0) > 0);
   const busiest = spendMonths.length
@@ -141,12 +136,10 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
   const nwDelta = pctChange(netWorth.end, netWorth.start);
 
   const narrative: string[] = [];
-  const spanLabel = year == null ? 'this year' : String(year);
-  const partial = months.length < 12;
-
-  narrative.push(partial
-    ? `Here is your ${spanLabel} so far, across ${months.length} complete months.`
-    : `Here is your ${spanLabel}, all twelve months of it.`);
+  const n = months.length;
+  if (inProgress) narrative.push(`Here is your ${year} so far, across ${n} complete months.`);
+  else if (n < 12) narrative.push(`Here is your ${year}, across the ${n} months you logged.`);
+  else narrative.push(`Here is your ${year}, all twelve months of it.`);
 
   if (net >= 0) {
     narrative.push(savingsRate != null
@@ -156,12 +149,15 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
     narrative.push('You spent more than you earned across the year.');
   }
 
-  if (yoyMoved && yoyPct != null) {
-    narrative.push(yoyChange! > 0
-      ? `That is ${yoyPct}% more than the same months last year.`
-      : `That is ${Math.abs(yoyPct)}% less than the same months last year, which is real restraint.`);
-  } else if (priorExpense != null && sameSpan) {
-    narrative.push('Your spending landed close to the same months last year.');
+  if (yoyChange != null) {
+    const base = `the same months of ${year - 1}`;
+    if (!yoyMoved) {
+      narrative.push(`Your spending landed close to ${base}.`);
+    } else {
+      const direction = yoyChange > 0 ? 'more' : 'less';
+      const size = yoyPct == null ? '' : `${Math.abs(yoyPct)}% `;
+      narrative.push(`You spent ${size}${direction} than in ${base}.`);
+    }
   }
 
   if (top && topPct != null) {
@@ -177,17 +173,13 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
 
   if (mover) {
     narrative.push(mover.count === 1
-      ? `${cap(mover.category)} climbed the most against last year, on a single purchase.`
-      : `${cap(mover.category)} climbed the most against last year.`);
+      ? `${cap(mover.category)} climbed the most against ${year - 1}, on a single purchase.`
+      : `${cap(mover.category)} climbed the most against ${year - 1}.`);
   }
 
   if (nwDelta != null) {
     if (nwDelta > 0) narrative.push(`Your net worth grew ${nwDelta}% across the year.`);
     else if (nwDelta < 0) narrative.push(`Your net worth slipped ${Math.abs(nwDelta)}% across the year.`);
-  }
-
-  if ((streak.longest || 0) > 1) {
-    narrative.push(`Your longest logging streak ran ${streak.longest} days.`);
   }
 
   narrative.push(`Altogether you logged ${txCount} transaction${txCount === 1 ? '' : 's'}.`);
@@ -197,7 +189,7 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
     { key: 'income', label: 'Earned', value: income, format: 'currency', tone: 'neutral' },
     {
       key: 'expense', label: 'Spent', value: expense, format: 'currency',
-      baseline: sameSpan ? priorExpense : null,
+      baseline: priorExpense,
       floor,
       tone: !yoyMoved ? 'neutral' : yoyChange! < 0 ? 'positive' : 'negative',
     },
@@ -225,17 +217,13 @@ export const buildYearRecap = (input: YearRecapInput = {}) => {
       tone: change == null ? 'neutral' : change >= 0 ? 'positive' : 'negative',
     });
   }
-  if (health && health.score != null) {
-    tiles.push({ key: 'health', label: 'Health score', value: health.score, format: 'number', max: 100, tone: 'neutral' });
-  }
   tiles.push({ key: 'txCount', label: 'Transactions', value: txCount, format: 'number', tone: 'neutral' });
-  tiles.push({ key: 'streak', label: 'Longest streak', value: streak.longest || 0, format: 'number', unit: 'days', tone: 'neutral' });
 
   return {
     available: true,
     year,
     monthsCovered: months.length,
-    partial,
+    inProgress,
     coverage: months.map((m) => m.yearMonth),
     materialityFloor: round(floor),
     narrative,

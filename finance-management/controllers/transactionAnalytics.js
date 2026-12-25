@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const moment = require('moment-timezone');
 // Returns tz if it's a valid IANA timezone, otherwise 'UTC'
 const Balance = require('../models/balance.model');
@@ -913,10 +914,12 @@ const getRecap = async (req, res) => {
 };
 
 // ── GET /api/transaction/recap/year ───────────────────────────────────────────
-// The year in review. Reads only Snapshots plus two net-worth readings, so it
-// costs the same whether the user logged 50 transactions or 50,000.
-// Complete months only: on 25 December a 2026 recap covers January to November,
-// because a part-month dragged into a yearly total reads as a collapse in spend.
+// Reads Snapshots and net-worth readings only, never the ledger. The running month
+// is left out, because a part-month in a yearly total reads as a collapse in spend.
+const NET_WORTH_MAX_AGE_MONTHS = 2;
+
+const shiftMonth = (yearMonth, by) => moment.utc(`${yearMonth}-01`).add(by, 'month').format('YYYY-MM');
+
 const getYearRecap = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -927,51 +930,30 @@ const getYearRecap = async (req, res) => {
         if (yearParam && !/^\d{4}$/.test(yearParam)) {
             return res.status(400).json(BaseResponseDTO.error('Invalid year, expected YYYY'));
         }
-        const year = yearParam ? Number(yearParam) : now.year();
 
-        // The current month is still running, so it is never part of any total.
-        const lastComplete = now.clone().subtract(1, 'month').format('YYYY-MM');
-        const inYear = (ym) => ym.slice(0, 4) === String(year) && ym <= lastComplete;
+        // Until a new year has enough complete months, the default is the one that just ended.
+        const lastComplete = now.clone().subtract(1, 'month');
+        const defaultYear  = lastComplete.month() + 1 < MIN_MONTHS ? lastComplete.year() - 1 : lastComplete.year();
+        const year         = yearParam ? Number(yearParam) : defaultYear;
+        const lastYm       = lastComplete.format('YYYY-MM');
 
-        const cacheParams = `${year}:${userTz}`;
+        const cacheParams = `${year}:${lastYm}`;
         const cached = cache.get(userId, 'recapYear', cacheParams);
         if (cached) return res.status(200).json(cached);
 
-        const [snaps, priorSnaps, user, savingsNames] = await Promise.all([
-            Snapshot.find({ user: userId, yearMonth: { $regex: `^${year}-` } }).lean(),
-            Snapshot.find({ user: userId, yearMonth: { $regex: `^${year - 1}-` } }).lean(),
-            User.findById(userId).select('longestStreak').lean(),
+        const [snaps, savingsNames] = await Promise.all([
+            // Deleting a month's last row leaves a zeroed snapshot, which is not a month the user logged.
+            Snapshot.find({
+                user: userId,
+                yearMonth: { $gte: `${year - 1}-01`, $lte: `${year}-12` },
+                txCount: { $gt: 0 },
+            }).select('yearMonth income expense txCount byCategory').lean(),
             getSavingsCategoryNames(userId),
         ]);
 
-        const months = snaps.filter((s) => inYear(s.yearMonth)).sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
-
-        // Net worth is read at the ends of the covered span, not the calendar year,
-        // so the change quoted matches the months the rest of the recap describes.
-        let nwStart = null;
-        let nwEnd = null;
-        if (months.length) {
-            const firstYm = months[0].yearMonth;
-            const lastYm  = months[months.length - 1].yearMonth;
-            const beforeYm = moment.tz(`${firstYm}-01`, 'YYYY-MM-DD', userTz).subtract(1, 'month').format('YYYY-MM');
-            const [a, b] = await Promise.all([
-                NetWorthSnapshot.findOne({ user: userId, yearMonth: beforeYm }).select('netWorth').lean(),
-                NetWorthSnapshot.findOne({ user: userId, yearMonth: lastYm }).select('netWorth').lean(),
-            ]);
-            nwStart = a ? a.netWorth : null;
-            nwEnd   = b ? b.netWorth : null;
-        }
-
-        // A current-standing score. Non-fatal: a failure just drops that one tile.
-        let health = null;
-        try { health = await computeHealth(userId, userTz); } catch (e) {
-            logger.warn(`Year recap health compute failed for ${userId}: ${e.message}`);
-        }
-
-        // Savings-group outflow is retained, not spent, so it leaves both the spend
-        // total and the category rows, exactly as the monthly recap does it.
+        // Savings-group outflow is retained, not spent, exactly as the monthly recap treats it.
         const isSavingsRow = (c) => savingsNames.has((c.category || '').toLowerCase());
-        const toSnapInput = (s) => {
+        const toMonth = (s) => {
             const rows = s.byCategory || [];
             const savingsTotal = rows.filter(isSavingsRow).reduce((sum, c) => sum + (c.total || 0), 0);
             return {
@@ -983,19 +965,39 @@ const getYearRecap = async (req, res) => {
                     .map((c) => ({ category: c.category, total: c.total, count: c.count })),
             };
         };
+        const inYear = (y) => snaps
+            .filter((s) => s.yearMonth.startsWith(`${y}-`) && s.yearMonth <= lastYm)
+            .map(toMonth)
+            .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth));
+        const months = inYear(year);
+
+        // Readings exist only for months the user saved holdings, so each end of the span
+        // takes the nearest earlier one, up to NET_WORTH_MAX_AGE_MONTHS back.
+        const netWorth = { start: null, end: null };
+        if (months.length) {
+            const opening = shiftMonth(months[0].yearMonth, -1);
+            const closing = months[months.length - 1].yearMonth;
+            const readings = await NetWorthSnapshot.find({
+                user: userId,
+                yearMonth: { $gte: shiftMonth(opening, -NET_WORTH_MAX_AGE_MONTHS), $lte: closing },
+            }).select('yearMonth netWorth').sort({ yearMonth: -1 }).lean();
+            const start = readings.find((r) => r.yearMonth <= opening);
+            const end   = readings.find((r) => r.yearMonth > opening
+                && r.yearMonth >= shiftMonth(closing, -NET_WORTH_MAX_AGE_MONTHS));
+            netWorth.start = start ? start.netWorth : null;
+            netWorth.end   = end ? end.netWorth : null;
+        }
 
         const recap = buildYearRecap({
             year,
-            months:      months.map(toSnapInput),
-            priorMonths: priorSnaps.map(toSnapInput),
-            netWorth:    { start: nwStart, end: nwEnd },
-            streak:      { longest: user?.longestStreak || 0 },
-            health:      health && health.score != null ? { score: health.score } : null,
+            inProgress: year === now.year(),
+            months,
+            priorMonths: inYear(year - 1),
+            netWorth,
         });
 
-        // Lets a client cache the rendered video and know when to throw it away:
-        // it moves whenever a covered month gains a transaction or the span grows.
-        recap.fingerprint = `${year}:${months.length}:${months.reduce((n, s) => n + (s.txCount || 0), 0)}`;
+        // Covers every figure shown, so a client holding a rendered copy can tell it is out of date.
+        recap.fingerprint = crypto.createHash('sha256').update(JSON.stringify(recap)).digest('hex').slice(0, 16);
 
         const response = BaseResponseDTO.success('Year in review', recap);
         cache.set(userId, 'recapYear', cacheParams, response);

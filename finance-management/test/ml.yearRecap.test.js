@@ -12,7 +12,7 @@ const twelve = (year, expense = 5_000_000) =>
       { category: 'transport', total: expense * 0.3, count: 5 },
     ]));
 
-describe('services/ml/yearRecap — buildYearRecap', () => {
+describe('services/ml/yearRecap: buildYearRecap', () => {
   describe('not-enough-history guard', () => {
     it(`is unavailable below ${MIN_MONTHS} complete months`, () => {
       const r = buildYearRecap({ year: 2026, months: [month('2026-01', 1_000), month('2026-02', 1_000)] });
@@ -35,8 +35,7 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
       const r = buildYearRecap({ year: 2026, months: twelve(2026) });
       expect(r.available).to.equal(true);
       expect(r.monthsCovered).to.equal(12);
-      expect(r.partial).to.equal(false);
-      expect(r.income).to.equal(undefined); // totals ride on tiles, never the top level
+      expect(r.narrative[0]).to.contain('all twelve months');
       const byKey = Object.fromEntries(r.tiles.map((t) => [t.key, t]));
       expect(byKey.income.value).to.equal(120_000_000);
       expect(byKey.expense.value).to.equal(60_000_000);
@@ -44,9 +43,11 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
       expect(byKey.savingsRate.value).to.equal(50);
     });
 
-    it('marks a part-year as partial and says so', () => {
-      const r = buildYearRecap({ year: 2026, months: twelve(2026).slice(0, 5) });
-      expect(r.partial).to.equal(true);
+    it('says "so far" only while the year is running', () => {
+      const months = twelve(2026).slice(0, 5);
+      expect(buildYearRecap({ year: 2026, months }).narrative[0]).to.not.contain('so far');
+      const r = buildYearRecap({ year: 2026, inProgress: true, months });
+      expect(r.narrative[0]).to.contain('so far');
       expect(r.monthsCovered).to.equal(5);
       expect(r.coverage).to.deep.equal(['2026-01', '2026-02', '2026-03', '2026-04', '2026-05']);
       expect(r.narrative[0]).to.contain('5 complete months');
@@ -65,7 +66,7 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
       const expenseTile = r.tiles.find((t) => t.key === 'expense');
       expect(expenseTile.value).to.equal(10_000_000);
       expect(expenseTile.baseline).to.equal(5_000_000);
-      expect(r.narrative.join(' ')).to.contain('100% more than the same months last year');
+      expect(r.narrative.join(' ')).to.contain('You spent 100% more than in the same months of 2025');
     });
 
     it('withholds the comparison when the prior year has fewer of those months', () => {
@@ -77,7 +78,7 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
       const expenseTile = r.tiles.find((t) => t.key === 'expense');
       expect(expenseTile.baseline).to.equal(null);
       expect(expenseTile.tone).to.equal('neutral');
-      expect(r.narrative.join(' ')).to.not.contain('last year');
+      expect(r.narrative.join(' ')).to.not.contain('2025');
     });
 
     it('says nothing about a change below the materiality floor', () => {
@@ -86,7 +87,29 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
         months: twelve(2026, 5_000_000),
         priorMonths: twelve(2025, 5_000_100),
       });
-      expect(r.narrative.join(' ')).to.contain('close to the same months last year');
+      expect(r.narrative.join(' ')).to.contain('close to the same months of 2025');
+    });
+
+    it('quotes no percentage on a zero or near-zero base', () => {
+      for (const base of [0, 10_000]) {
+        const r = buildYearRecap({ year: 2026, months: twelve(2026, 5_000_000), priorMonths: twelve(2025, base) });
+        const text = r.narrative.join(' ');
+        expect(text).to.contain('You spent more than in the same months of 2025');
+        expect(text).to.not.contain('close to');
+        expect(r.tiles.find((t) => t.key === 'expense').tone).to.equal('negative');
+      }
+    });
+
+    it('names the category that climbed the most, with both ends', () => {
+      const r = buildYearRecap({ year: 2026, months: twelve(2026, 2_000_000), priorMonths: twelve(2025, 1_000_000) });
+      const mover = r.tiles.find((t) => t.key === 'topMover');
+      expect(mover).to.include({ text: 'Food', baseline: 6_000_000, value: 12_000_000 });
+    });
+
+    it('calls a fall in spending positive', () => {
+      const r = buildYearRecap({ year: 2026, months: twelve(2026, 1_000_000), priorMonths: twelve(2025, 2_000_000) });
+      expect(r.tiles.find((t) => t.key === 'expense').tone).to.equal('positive');
+      expect(r.narrative.join(' ')).to.contain('50% less');
     });
   });
 
@@ -158,6 +181,20 @@ describe('services/ml/yearRecap — buildYearRecap', () => {
     it('uses no em dash', () => {
       const r = buildYearRecap({ year: 2026, months: twelve(2026) });
       expect(r.narrative.join(' ')).to.not.contain('\u2014');
+    });
+  });
+
+  describe('the monthly series', () => {
+    it('keeps income and spending apart, in calendar order', () => {
+      const r = buildYearRecap({ year: 2026, months: twelve(2026).reverse() });
+      expect(r.months[0]).to.deep.equal({ yearMonth: '2026-01', label: 'January', income: 10_000_000, expense: 5_000_000 });
+      expect(r.months[11].yearMonth).to.equal('2026-12');
+    });
+
+    it('says so when the year ended in a shortfall', () => {
+      const r = buildYearRecap({ year: 2026, months: twelve(2026, 12_000_000) });
+      expect(r.narrative.join(' ')).to.contain('spent more than you earned');
+      expect(r.tiles.find((t) => t.key === 'net')).to.include({ label: 'Net shortfall', tone: 'negative' });
     });
   });
 
