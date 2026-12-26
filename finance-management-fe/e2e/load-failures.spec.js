@@ -152,3 +152,13 @@ test('preferences cannot be saved until they have loaded', async ({ page }) => {
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect.poll(() => sent.at(-1)?.body).toEqual(PREFS);
 });
+
+test('moving an entry to a savings category updates the budget card', async ({ page }) => {
+  await serve(page, { down: null, txn: { ...TXN }, expense: 125 });
+  await page.goto('/dashboard');
+  await expect(page.getByText('$1,675 remaining')).toBeVisible();
+  await page.locator('button:has(path[d^="M15.232 5.232"])').filter({ visible: true }).last().click();
+  await page.getByRole('combobox').filter({ visible: true }).selectOption('fund');
+  await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+  await expect(page.getByText('$1,800 remaining')).toBeVisible();
+});

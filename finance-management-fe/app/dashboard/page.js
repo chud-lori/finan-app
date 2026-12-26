@@ -309,13 +309,13 @@ export default function DashboardPage() {
       setEditingId(null);
       toast('Transaction updated', 'success');
       // Refetch: patching locally leaves the summary cards and ordering stale.
-      if (amountChanged || timeChanged) {
+      if (amountChanged || timeChanged || original?.category !== patch.category) {
         load();
       } else {
         setData(prev => ({
           ...prev,
           transactions: prev.transactions.map(t =>
-            (t.id || t._id) === id ? { ...t, description: patch.description, category: patch.category, amount } : t
+            (t.id || t._id) === id ? { ...t, description: patch.description } : t
           ),
         }));
       }
