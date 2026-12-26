@@ -30,6 +30,7 @@ const validTz = require('../helpers/validTz');
 const {
     MAX_DESCRIPTION_LENGTH,
     MAX_CATEGORY_LENGTH,
+    MAX_AMOUNT,
     AddTransactionRequestDTO,
     AddTransactionResponseDTO,
     GetTransactionsResponseDTO,
@@ -41,7 +42,6 @@ const {
     SeedCategoryResponseDTO,
     BaseResponseDTO,
 } = require('../dtos/transaction.dto');
-const { MAX_AMOUNT } = require('../dtos/netWorth.dto');
 
 const invalidateMLInsight = (userId, yearMonth, tz = 'UTC') => {
     const months = new Set([yearMonth]);

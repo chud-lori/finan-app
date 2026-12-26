@@ -1,9 +1,9 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
-import { MAX_AMOUNT } from './netWorth.dto';
 
 // Mirrors the schema caps on Transaction.description and Category.name.
 export const MAX_DESCRIPTION_LENGTH = 500;
 export const MAX_CATEGORY_LENGTH = 100;
+export const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // Strip HTML tags and null bytes from text — prevents stored XSS
 export const sanitizeText = (s: any) => typeof s === 'string'
