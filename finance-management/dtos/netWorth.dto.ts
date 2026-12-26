@@ -3,7 +3,7 @@ import { ASSET_TYPES, LIABILITY_TYPES } from '../models/netWorth.model';
 
 const MAX_ROWS   = 50;
 const MAX_LABEL  = 60;
-const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
+export const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // Same treatment as transaction.dto.js#sanitizeText — a label must never round-trip as markup.
 const sanitizeLabel = (value: any) =>

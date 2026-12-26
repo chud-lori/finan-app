@@ -41,6 +41,7 @@ const {
     SeedCategoryResponseDTO,
     BaseResponseDTO,
 } = require('../dtos/transaction.dto');
+const { MAX_AMOUNT } = require('../dtos/netWorth.dto');
 
 const invalidateMLInsight = (userId, yearMonth, tz = 'UTC') => {
     const months = new Set([yearMonth]);
@@ -451,6 +452,9 @@ const patchTransaction = async (req, res) => {
             const nextAmount = Number(amount);
             if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
                 return res.status(400).json(BaseResponseDTO.error('amount must be a positive number'));
+            }
+            if (nextAmount > MAX_AMOUNT) {
+                return res.status(400).json(BaseResponseDTO.error(`amount must be ${MAX_AMOUNT} or less`));
             }
             update.amount = nextAmount;
             // Income adds to the balance, expense subtracts — so the correction is
@@ -891,13 +895,16 @@ const IMPORT_CHUNK_SIZE = 100;
 
 // Bank words read from the account holder's side: credit is money in, debit is money out.
 const INCOME_WORDS = new Set(['income', 'credit', 'cr', 'in', 'deposit', 'pemasukan', 'pendapatan', 'kredit', 'masuk', 'uang masuk', 'dana masuk']);
-const EXPENSE_WORDS = new Set(['', 'expense', 'debit', 'dr', 'db', 'out', 'withdrawal', 'spending', 'pengeluaran', 'debet', 'keluar', 'uang keluar', 'dana keluar']);
+const EXPENSE_WORDS = new Set(['', 'expense', 'expenses', 'debit', 'dr', 'db', 'out', 'withdraw', 'withdrawal', 'purchase', 'spending', 'pengeluaran', 'debet', 'keluar', 'uang keluar', 'dana keluar']);
 
 const importedType = (raw) => {
     const word = raw.toLowerCase();
     if (INCOME_WORDS.has(word)) return 'income';
     return EXPENSE_WORDS.has(word) ? 'expense' : null;
 };
+
+// A cell can be megabytes long, so an error repeats only its start.
+const shortCell = (text) => text.slice(0, 40);
 
 // Returns the fields to save, or { rowNum, error } for a row that cannot be used.
 const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
@@ -914,10 +921,10 @@ const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
     if (!description) return { rowNum, error: 'description is empty' };
 
     const amount = parseAmount(amountRaw);
-    if (isNaN(amount) || amount <= 0) return { rowNum, error: `invalid amount "${amountRaw}"` };
+    if (isNaN(amount) || amount <= 0 || amount > MAX_AMOUNT) return { rowNum, error: `invalid amount "${shortCell(amountRaw)}"` };
 
     const type = importedType(typeRaw);
-    if (!type) return { rowNum, error: `unknown type "${typeRaw}", use income or expense` };
+    if (!type) return { rowNum, error: `unknown type "${shortCell(typeRaw)}", use income or expense` };
 
     if (!category) return { rowNum, error: 'category is empty' };
     if (category.length > MAX_CATEGORY_LENGTH) return { rowNum, error: `category must be ${MAX_CATEGORY_LENGTH} characters or fewer` };
@@ -932,7 +939,7 @@ const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
         const t = moment.tz(timeRaw, timezone);
         if (t.isValid()) time = t;
     }
-    if (!time) return { rowNum, error: `invalid time "${timeRaw}"` };
+    if (!time) return { rowNum, error: `invalid time "${shortCell(timeRaw)}"` };
 
     return {
         rowNum,
@@ -947,10 +954,12 @@ const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
     };
 };
 
-// The export writes whole seconds and puts a quote before a leading = + - or @, so both are ignored here.
+// The export writes whole seconds and quotes a leading = + - or @, and the import joins lines with \n, so none of these count.
 const wholeSecond = (time) => Math.floor(time.getTime() / 1000);
-const entryKey = ({ time, amount, type, description }) =>
-    `${wholeSecond(time)}|${amount}|${type}|${description.trim().replace(/^'(?=[=+\-@])/, '')}`;
+const entryKey = ({ time, amount, currency, type, description }) => {
+    const text = description.trim().replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
+    return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
+};
 
 // How many times each entry is already in the ledger, over the dates the rows cover.
 const countLedgerEntries = async (userId, rows) => {
@@ -965,7 +974,9 @@ const countLedgerEntries = async (userId, rows) => {
     if (first > last) return counts;
 
     const range = { $gte: new Date(first * 1000), $lt: new Date((last + 1) * 1000) };
-    const saved = Transaction.find({ user: userId, time: range }).select('time amount type description -_id').lean().cursor();
+    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description -_id').lean()
+        // The default batch of 1000 raised peak memory by about 200 MB on a large ledger.
+        .cursor({ batchSize: 100 });
     for await (const entry of saved) {
         const key = entryKey(entry);
         counts.set(key, (counts.get(key) || 0) + 1);
@@ -973,15 +984,18 @@ const countLedgerEntries = async (userId, rows) => {
     return counts;
 };
 
+const SAVE_FAILED = 'this row could not be saved, try importing the file again';
+
 const signedAmount = ({ type, amount }) => (type === 'income' ? amount : -amount);
 
-// Saves the docs and moves the balance by what was saved, together. Resolves to a Map of doc to the error that refused it.
+// Saves the docs and moves the balance by what was saved, together. Resolves to the Set of docs that were refused.
 const saveBatch = async (userId, docs) => {
-    const refused = new Map();
+    const refused = new Set();
     // No writeErrors means nothing says which rows landed, so none of them count.
     const refuse = (tried, err) => {
-        if (err.writeErrors?.length) err.writeErrors.forEach(e => refused.set(tried[e.index], e));
-        else tried.forEach(doc => refused.set(doc, err));
+        logger.error(`Import CSV: user ${userId}, batch refused: ${err.message}`);
+        if (err.writeErrors?.length) err.writeErrors.forEach(e => refused.add(tried[e.index]));
+        else tried.forEach(doc => refused.add(doc));
     };
     const addToBalance = async (rows, sign, session) => {
         const change = sign * rows.reduce((sum, doc) => sum + signedAmount(doc), 0);
@@ -1000,7 +1014,7 @@ const saveBatch = async (userId, docs) => {
                     if (session) throw err;
                     // Without a transaction the good rows are already in, so only the refused ones come back out.
                     refuse(left, err);
-                    await addToBalance([...refused.keys()], -1, null);
+                    await addToBalance([...refused], -1, null);
                 }
             });
             return refused;
@@ -1098,18 +1112,22 @@ const importCsv = async (req, res, next) => {
                 try {
                     row.doc = await toDoc(row);
                 } catch (rowErr) {
-                    row.error = rowErr.message;
+                    if (rowErr.name === 'ValidationError') {
+                        row.error = rowErr.message;
+                    } else {
+                        logger.error(`Import CSV: user ${user.id}, row ${row.rowNum}: ${rowErr.message}`);
+                        row.error = SAVE_FAILED;
+                    }
                 }
             }
 
             const refused = await saveBatch(user.id, rows.filter(row => row.doc).map(row => row.doc));
             for (const row of rows) {
-                const refusal = refused.get(row.doc);
                 if (row.skipped) {
                     results.skipped++;
-                } else if (row.error || refusal) {
+                } else if (row.error || refused.has(row.doc)) {
                     results.failed++;
-                    pushError(results, `Row ${row.rowNum}: ${row.error ?? refusal.errmsg ?? refusal.message}`);
+                    pushError(results, `Row ${row.rowNum}: ${row.error ?? SAVE_FAILED}`);
                 } else {
                     results.success++;
                     if (!affectedMonths.has(row.ym)) affectedMonths.set(row.ym, row.timezone);

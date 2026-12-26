@@ -5,8 +5,10 @@ const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const server = require('./server');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
+const cache = require('../helpers/cache');
 const Balance = require('../models/balance.model');
 const Category = require('../models/category.model');
+const Snapshot = require('../models/snapshot.model');
 const Transaction = require('../models/transaction.model');
 
 chai.use(chaiHttp);
@@ -56,13 +58,13 @@ describe('CSV import', () => {
             });
         }
 
-        for (const word of ['Expense', 'debit', 'DB', 'Withdrawal', 'Pengeluaran', 'debet', 'Uang Keluar', '']) {
+        for (const word of ['Expense', 'debit', 'DB', 'Withdrawal', 'Pengeluaran', 'debet', 'Uang Keluar', 'expenses', 'Withdraw', 'purchase', '']) {
             it(`reads "${word}" as an expense`, async () => {
                 expect((await typeOf(word)).saved.type).to.equal('expense');
             });
         }
 
-        for (const word of ['Transfer', 'constructor']) {
+        for (const word of ['Transfer', 'constructor', 'payment', 'refund']) {
             it(`reports "${word}" and saves nothing for it`, async () => {
                 const { file, saved } = await typeOf(word);
                 expect(file).to.include({ success: 0, failed: 1 });
@@ -113,6 +115,13 @@ describe('CSV import', () => {
             expect(res.body.data).to.include({ totalSuccess: 4, totalSkipped: 0 });
         });
 
+        it('imports the same entry in another currency', async () => {
+            await importFiles([coffee]);
+            await Transaction.updateMany({ user }, { $set: { currency: 'eur' } });
+
+            expect((await importFiles([coffee])).body.data).to.include({ totalSuccess: 1, totalSkipped: 0 });
+        });
+
         it('creates no category for a skipped row', async () => {
             await importFiles([coffee]);
             await Transaction.updateMany({ user }, { $set: { category: 'cafe' } });
@@ -122,6 +131,26 @@ describe('CSV import', () => {
 
             expect(res.body.data.totalSkipped).to.equal(1);
             expect(await Category.countDocuments({ user, name: 'food' })).to.equal(0);
+        });
+
+        it('recognises amounts with three decimals and text over several lines', async () => {
+            for (const [amount, description] of [[1.234, 'Fuel'], [1234.567, 'Gold'], [3, 'Lunch\r\nwith tea']]) {
+                const res = await chai.request(server).post('/api/transaction').set('Cookie', cookie).send({
+                    description, amount, type: 'expense', category: 'food', currency: 'usd',
+                    time: '2026-01-05 10:00:00', transaction_timezone: 'UTC',
+                });
+                expect(res).to.have.status(201);
+            }
+
+            const exported = await chai.request(server).get('/api/profile/export').set('Cookie', cookie);
+            const again = () => chai.request(server).post('/api/transaction/import/csv').set('Cookie', cookie)
+                .attach('files', Buffer.from(exported.text), 'export.csv');
+            expect((await again()).body.data).to.include({ totalSuccess: 0, totalSkipped: 3 });
+
+            await Transaction.deleteMany({ user });
+            await again();
+            const amounts = (await Transaction.find({ user }).lean()).map(t => t.amount).sort((a, b) => a - b);
+            expect(amounts).to.deep.equal([1.234, 3, 1234.567]);
         });
 
         it('recognises its own export, including text the export had to quote and part seconds', async () => {
@@ -147,6 +176,103 @@ describe('CSV import', () => {
             expect(filters[0].time.$gte.toISOString()).to.equal('2026-01-05T10:00:00.000Z');
             expect(filters[0].time.$lt.toISOString()).to.equal('2026-01-06T09:00:01.000Z');
         });
+    });
+
+    describe('an amount that is too large', () => {
+        for (const amount of ['9'.repeat(400), '1000000000000001']) {
+            it(`is a row error at ${amount.length} digits, with a short message`, async () => {
+                const res = await importFiles([`2026-01-05 10:00:00,Row,food,${amount},expense`, coffee]);
+
+                const file = res.body.data.files[0];
+                expect(file).to.include({ success: 1, failed: 1 });
+                expect(file.errors).to.deep.equal([`Row 2: invalid amount "${amount.slice(0, 40)}"`]);
+                await expectBalanceToMatchLedger(1);
+            });
+        }
+
+        it('imports the largest amount allowed', async () => {
+            await importFiles(['2026-01-05 10:00:00,Row,food,1000000000000000,expense']);
+            await expectBalanceToMatchLedger(1);
+        });
+
+        for (const amount of ['1e999', '1000000000000001']) {
+            it(`is refused when an entry is added or edited with ${amount}`, async () => {
+                await importFiles([coffee]);
+                const { _id } = await Transaction.findOne({ user }).lean();
+                const body = `{"description":"Row","amount":${amount},"type":"expense","category":"food","currency":"usd","time":"2026-01-05 10:00:00","transaction_timezone":"UTC"}`;
+
+                const added = await chai.request(server).post('/api/transaction').set('Cookie', cookie).type('json').send(body);
+                const edited = await chai.request(server).patch(`/api/transaction/${_id}`).set('Cookie', cookie).type('json').send(`{"amount":${amount}}`);
+
+                expect(added.status).to.be.oneOf([400, 422]);
+                expect(edited).to.have.status(400);
+                await expectBalanceToMatchLedger(1);
+            });
+        }
+    });
+
+    it('repeats at most 40 characters of a cell in an error', async () => {
+        const word = 'x'.repeat(60);
+        const res = await importFiles([
+            `2026-01-05 10:00:00,Row,food,10,${word}`,
+            `2026-01-05 10:00:00,Row,food,${word},expense`,
+            `${word},Row,food,10,expense`,
+        ]);
+        const short = 'x'.repeat(40);
+        expect(res.body.data.files[0].errors).to.deep.equal([
+            `Row 2: unknown type "${short}", use income or expense`,
+            `Row 3: invalid amount "${short}"`,
+            `Row 4: invalid time "${short}"`,
+        ]);
+    });
+
+    it('hides a database error raised while a category is created', async () => {
+        const real = Category.findOneAndUpdate;
+        Category.findOneAndUpdate = async () => { throw new Error('connect ECONNREFUSED'); };
+        let res;
+        try {
+            res = await importFiles([coffee]);
+        } finally {
+            Category.findOneAndUpdate = real;
+        }
+        expect(res.body.data.files[0].errors).to.deep.equal(['Row 2: this row could not be saved, try importing the file again']);
+    });
+
+    it('accepts an import again after one that was refused', async () => {
+        expect(await importFiles()).to.have.status(400);
+        expect(await importFiles([coffee])).to.have.status(200);
+    });
+
+    // The second file fails to load, after the first one was saved.
+    const failOnSecondFile = async () => {
+        const real = Transaction.find;
+        let calls = 0;
+        Transaction.find = function (...args) {
+            calls += 1;
+            if (calls === 2) throw new Error('connection lost');
+            return real.apply(this, args);
+        };
+        try {
+            return await importFiles([coffee], [salary]);
+        } finally {
+            Transaction.find = real;
+        }
+    };
+
+    it('accepts an import again after one that failed', async () => {
+        expect(await failOnSecondFile()).to.have.status(500);
+        expect((await importFiles([coffee], [salary])).body.data).to.include({ totalSuccess: 1, totalSkipped: 1 });
+    });
+
+    it('refreshes the month and the cache after a failure part way', async () => {
+        cache.set(user, 'analytics', '', { stale: true });
+
+        expect(await failOnSecondFile()).to.have.status(500);
+        await drainBackgroundJobs();
+
+        expect(cache.get(user, 'analytics')).to.equal(null);
+        expect((await Snapshot.findOne({ user, yearMonth: '2026-01' }).lean())?.expense).to.equal(4);
+        await expectBalanceToMatchLedger(1);
     });
 
     it('refuses a second import while one is still running', async () => {
@@ -219,6 +345,7 @@ describe('CSV import on a replica set', () => {
             Transaction.insertMany = real;
         }
         expect(res.body.data).to.include({ totalSuccess: 150, totalFailed: 100 });
+        expect(res.body.data.files[0].errors[0]).to.equal('Row 102: this row could not be saved, try importing the file again');
         await expectBalanceToMatchLedger(150);
     });
 
@@ -250,8 +377,7 @@ describe('CSV import on a replica set', () => {
             const file = res.body.data.files[0];
             expect(file).to.include({ success: 247, failed: 3, skipped: 0 });
             expect(file.errors[0]).to.equal('Row 44: description is empty');
-            expect(file.errors[1]).to.match(/^Row 45: E11000 duplicate key error/);
-            expect(file.errors[2]).to.match(/^Row 162: E11000 duplicate key error/);
+            expect(file.errors.slice(1)).to.deep.equal([45, 162].map(n => `Row ${n}: this row could not be saved, try importing the file again`));
             await expectBalanceToMatchLedger(247);
         } finally {
             await Transaction.collection.dropIndex('test_dup_row');

@@ -1,4 +1,5 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
+import { MAX_AMOUNT } from './netWorth.dto';
 
 // Mirrors the schema caps on Transaction.description and Category.name.
 export const MAX_DESCRIPTION_LENGTH = 500;
@@ -41,6 +42,8 @@ export class AddTransactionRequestDTO extends BaseRequestDTO {
         }
         if (!this.amount || typeof this.amount !== 'number' || this.amount <= 0) {
             errors.push('Amount is required and must be a positive number');
+        } else if (this.amount > MAX_AMOUNT) {
+            errors.push(`Amount must be ${MAX_AMOUNT} or less`);
         }
         if (!this.category || typeof this.category !== 'string') {
             errors.push('Category is required and must be a string');

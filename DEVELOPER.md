@@ -1899,8 +1899,8 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | CSV header | Field | Notes |
 |------------|-------|-------|
 | `Title` or `Description` | description | sanitized |
-| `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four |
-| `Type` | type | any case. Income: `income`, `credit`, `cr`, `in`, `deposit`, `pemasukan`, `pendapatan`, `kredit`, `masuk`, `uang masuk`, `dana masuk`. Expense: `expense`, `debit`, `dr`, `db`, `out`, `withdrawal`, `spending`, `pengeluaran`, `debet`, `keluar`, `uang keluar`, `dana keluar`, or empty. Anything else is a row error |
+| `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four. The export therefore writes that amount as `1.2340`. Above 1e15 is a row error, and `POST` and `PATCH /api/transaction` refuse it too |
+| `Type` | type | any case. Income: `income`, `credit`, `cr`, `in`, `deposit`, `pemasukan`, `pendapatan`, `kredit`, `masuk`, `uang masuk`, `dana masuk`. Expense: `expense`, `expenses`, `debit`, `dr`, `db`, `out`, `withdraw`, `withdrawal`, `purchase`, `spending`, `pengeluaran`, `debet`, `keluar`, `uang keluar`, `dana keluar`, or empty. Anything else is a row error |
 | `Category` | category | created if not exists, only for a row that is saved. An empty name or one over 100 characters is a row error |
 | `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
 | `Timezone` | transaction_timezone | IANA, defaults to `Asia/Jakarta` |
@@ -1911,9 +1911,11 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 
 **CSV import rules**
 
-- **Rows already in the ledger are skipped.** Two entries are the same when time (to the second), amount, type and description match. Category is left out, because the user may have moved the entry since. Counts are compared per file, not presence: a file with three identical coffees against a ledger with two adds one. Only the dates the file covers are read, on the `(user, time)` index.
-- **A row without a `Timezone` is matched in the zone it is read in**, so the same file imported from a browser in another zone gives different times and is not recognised.
-- **Each batch of 100 rows and its balance change are saved together** in one `withOptionalTransaction` call, so an import that stops part way leaves a balance equal to the ledger, and importing the file again adds only the rest. A row the database refuses undoes its batch, which is then saved again without that row.
+- **Rows already in the ledger are skipped.** Two entries are the same when all of these match: time to the second, amount, currency, type, and description (trimmed, line ends as `\n`, without the quote the export puts before a leading `=`, `+`, `-` or `@`). Category is left out, because the user may have moved the entry since. Counts are compared per file, not presence: a file with three identical coffees against a ledger with two adds one. Only the dates the file covers are read, on the `(user, time)` index.
+- **A row without a `Timezone` or `Currency` is matched with the values it is read with**, the browser's zone and the preferred currency, so the same file is not recognised after either one changes. A row timed inside the hour that repeats when clocks go back may not be recognised either.
+- **Older imports read `credit` as an expense.** Those entries are still stored as expenses, so importing the same file again adds the rows as income instead of recognising them. Delete the old entries first.
+- **Each batch of 100 rows and its balance change are saved together** through `withOptionalTransaction`. A row the database refuses undoes its batch, which is then saved again without that row. After an import that did not finish, importing the file again adds only what is missing.
+- A row the database refuses gets one plain sentence; the original error goes to the log. An error repeats at most 40 characters of a cell.
 - One import per user at a time, held in the backend process.
 
 ### Goals
