@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isMonthTurn, dayOfMonthIn } from './monthTurn';
+import { isMonthTurn, dayOfMonthIn, monthRecapKey } from './monthTurn';
 
 describe('isMonthTurn', () => {
   it('opens at local midnight on the 1st in a zone ahead of UTC', () => {
@@ -21,5 +21,13 @@ describe('isMonthTurn', () => {
 
   it('closes on a later local date even when UTC is still inside the window', () => {
     expect(isMonthTurn(new Date('2026-12-07T23:00:00Z'), 'Pacific/Auckland')).to.equal(false);
+  });
+});
+
+describe('monthRecapKey', () => {
+  it('exists only while the recap is offered, and is new every month', () => {
+    expect(monthRecapKey(new Date(2026, 5, 7))).to.equal('month_recap_hidden_2026_6');
+    expect(monthRecapKey(new Date(2026, 5, 8))).to.equal(null);
+    expect(monthRecapKey(new Date(2027, 5, 7))).to.equal('month_recap_hidden_2027_6');
   });
 });

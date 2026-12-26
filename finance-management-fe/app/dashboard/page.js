@@ -6,6 +6,7 @@ import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
+import { dailyAllowance } from '@/lib/dailyAllowance';
 import { formatDate, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components/Skeleton';
@@ -13,10 +14,7 @@ import Tooltip from '@/components/Tooltip';
 import BalanceCard from '@/components/BalanceCard';
 import { useToast } from '@/components/ToastContext';
 import SwipeToDelete from '@/components/SwipeToDelete';
-import GamificationBanner from '@/components/GamificationBanner';
-import SmartNudges from '@/components/SmartNudges';
-import MonthTurnRecap from '@/components/MonthTurnRecap';
-import YearRecapBanner from '@/components/recap/YearRecapBanner';
+import BannerSlot from '@/components/BannerSlot';
 
 const MONTH_LABELS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LIMIT = 20;
@@ -358,7 +356,7 @@ export default function DashboardPage() {
         category: categoryFilter || undefined,
         type: typeFilter === 'all' ? undefined : typeFilter,
       });
-      if (thisLoad === latestLoad.current) setData(res.data);
+      if (thisLoad === latestLoad.current) setData({ ...res.data, month });
     } catch (err) {
       if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
@@ -400,6 +398,8 @@ export default function DashboardPage() {
   const income  = data.monthlyIncome  ?? 0;
   const expense = data.monthlyExpense ?? 0;
   const budget  = data.monthlyBudget  ?? 0;
+  // The month the figures came from, which trails the picker while a new month loads.
+  const perDay  = dailyAllowance({ budget, expense, month: data.month });
 
   return (
     <AuthGuard>
@@ -407,10 +407,7 @@ export default function DashboardPage() {
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
 
-          <YearRecapBanner />
-          <GamificationBanner />
-          <SmartNudges />
-          <MonthTurnRecap />
+          <BannerSlot />
 
           {/* Stats */}
           {loading && !data.transactions.length ? <SkeletonStatCards /> : (
@@ -418,7 +415,7 @@ export default function DashboardPage() {
               <BalanceCard balance={data.balance?.amount ?? 0} checking={checkingBalance} onCheck={setCheckingBalance} onSaved={load} />
               <StatCard label="Income this month" value={formatAmount(income)} icon="📈"
                 tip="Total income transactions recorded in the selected month." />
-              <BudgetCard expense={expense} budget={budget} month={month} onSaved={load} />
+              <BudgetCard expense={expense} budget={budget} perDay={perDay} month={month} onSaved={load} />
             </div>
           )}
 
@@ -863,7 +860,7 @@ function StatCard({ label, value, icon, tip }) {
   );
 }
 
-function BudgetCard({ expense, budget, month, onSaved }) {
+function BudgetCard({ expense, budget, perDay, month, onSaved }) {
   const formatAmount = useFormatAmount();
   const { numberFormat } = useCurrency();
   const [editing, setEditing]         = useState(false);
@@ -975,6 +972,9 @@ function BudgetCard({ expense, budget, month, onSaved }) {
             <p className="text-xs font-medium text-amber-600">{formatAmount(remaining)} remaining, watch it</p>
           ) : (
             <p className="text-xs text-gray-400">{formatAmount(remaining)} remaining</p>
+          )}
+          {perDay !== null && (
+            <p className="text-xs text-gray-500 mt-0.5">About {formatAmount(perDay)} a day until the month ends</p>
           )}
         </>
       )}

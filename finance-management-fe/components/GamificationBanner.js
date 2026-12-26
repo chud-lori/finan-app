@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { getGamificationSummary } from '@/lib/api';
+import { inTime } from '@/lib/inTime';
+import { SkeletonBanner } from '@/components/Skeleton';
 import { useFormatAmount } from '@/components/CurrencyContext';
 
 const STYLES = `
@@ -59,18 +61,15 @@ function StreakBadge({ streak, onDismiss }) {
         animation: 'gam-slide-in 0.4s ease both',
       }}
     >
-      {/* Dismiss — only shown when already logged today (not actionable) */}
-      {onDismiss && (
-        <button
-          onClick={onDismiss}
-          className="absolute top-2 right-2 w-6 h-6 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 transition-colors z-10"
-          aria-label="Dismiss"
-        >
-          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      )}
+      <button
+        onClick={onDismiss}
+        className="absolute top-2 right-2 w-6 h-6 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 transition-colors z-10"
+        aria-label="Dismiss"
+      >
+        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
       {/* Shimmer sweep */}
       <div
         className="absolute inset-0 pointer-events-none"
@@ -283,14 +282,14 @@ const MILESTONE_THEME = {
   25:  { ring: '#f59e0b', glow: 'rgba(245,158,11,0.35)', label: 'First 25%!',        bg: 'from-amber-500/10 to-amber-500/5',  border: 'border-amber-200',  text: 'text-amber-700'  },
 };
 
-function GoalRing({ goal, index, onDismiss }) {
+function GoalRing({ goal, onDismiss }) {
   const r            = 26;
   const circ         = +(2 * Math.PI * r).toFixed(2);
   const filled       = +(circ * Math.min(goal.progress, 100) / 100).toFixed(2);
   const finalOffset  = +(circ - filled).toFixed(2);
 
   const theme = MILESTONE_THEME[goal.milestone] ?? MILESTONE_THEME[25];
-  const delay = `${0.2 + index * 0.12}s`;
+  const delay = '0.2s';
 
   return (
     <div
@@ -378,7 +377,7 @@ function lsSet(key, val) { try { localStorage.setItem(key, val);   } catch {}   
 const HEALTH_BAND_RANK = { needs_attention: 0, building: 1, healthy: 2, excellent: 3 };
 const HEALTH_ACK_KEY = 'gam_health_ack_band';
 
-export default function GamificationBanner() {
+export default function GamificationBanner({ onDone }) {
   const [data, setData] = useState(null);
   const [levelUp, setLevelUp] = useState(null); // band the user just reached
   const [dismissed, setDismissed] = useState({
@@ -394,8 +393,10 @@ export default function GamificationBanner() {
       budgetWin: !!lsGet(BUDGET_DISMISS_KEY + thisMonth()),
       goals:     {},
     });
-    getGamificationSummary()
+    let alive = true;
+    inTime(getGamificationSummary())
       .then(res => {
+        if (!alive) return;
         const d = res.data;
         const goalDismissals = {};
         (d?.goals || []).forEach(g => {
@@ -414,9 +415,10 @@ export default function GamificationBanner() {
           }
         }
 
-        setData(d);
+        setData(d ?? {});
       })
-      .catch(() => {});
+      .catch(() => { if (alive) setData({}); });
+    return () => { alive = false; };
   }, []);
 
   const dismissLevelUp = () => {
@@ -440,9 +442,7 @@ export default function GamificationBanner() {
     setDismissed(prev => ({ ...prev, goals: { ...prev.goals, [key]: true } }));
   };
 
-  if (!data) return null;
-
-  const streak = data.streak;
+  const streak = data?.streak;
 
   // Always show when NOT logged today; once logged, only on milestone days.
   const isMilestoneStreak = MILESTONE_DAYS.has(streak?.current);
@@ -451,42 +451,32 @@ export default function GamificationBanner() {
     !dismissed.streak &&
     (!streak.todayLogged || isMilestoneStreak);
 
-  const showBudgetWin = data.budgetWin?.won && !dismissed.budgetWin;
+  const showBudgetWin = data?.budgetWin?.won && !dismissed.budgetWin;
 
-  const activeGoals = (data.goals || [])
-    .filter(g => g.milestone >= 25 && !g.achieved && !dismissed.goals[`${g.id}_${g.milestone}`])
-    .slice(0, 3);
-  const showGoals = activeGoals.length > 0;
+  const goal = (data?.goals || [])
+    .find(g => g.milestone >= 25 && !g.achieved && !dismissed.goals[`${g.id}_${g.milestone}`]);
 
-  if (!levelUp && !showStreak && !showBudgetWin && !showGoals) return null;
+  const nothingLeft = data && !levelUp && !showStreak && !showBudgetWin && !goal;
+  useEffect(() => { if (nothingLeft) onDone(); }, [nothingLeft, onDone]);
+
+  if (!data || nothingLeft) return <SkeletonBanner />;
 
   return (
     <>
       <StyleInjector />
-      <div className="flex flex-col gap-3 mb-6">
-        {levelUp && (
+      <div className="mb-6">
+        {levelUp ? (
           <HealthLevelUpBanner to={levelUp} onDismiss={dismissLevelUp} />
-        )}
-        {showStreak && (
-          <StreakBadge
-            streak={streak}
-            onDismiss={streak.todayLogged ? dismissStreak : null}
-          />
-        )}
-        {showBudgetWin && (
+        ) : showStreak ? (
+          <StreakBadge streak={streak} onDismiss={dismissStreak} />
+        ) : showBudgetWin ? (
           <BudgetWinBanner win={data.budgetWin} formatAmount={formatAmount} onDismiss={dismissBudgetWin} />
-        )}
-        {showGoals && (
-          <div className={`grid gap-2.5 ${activeGoals.length > 1 ? 'sm:grid-cols-2' : ''}`}>
-            {activeGoals.map((g, i) => (
-              <GoalRing
-                key={`${g.id}_${g.milestone}`}
-                goal={g}
-                index={i}
-                onDismiss={() => dismissGoal(g.id, g.milestone)}
-              />
-            ))}
-          </div>
+        ) : (
+          <GoalRing
+            key={`${goal.id}_${goal.milestone}`}
+            goal={goal}
+            onDismiss={() => dismissGoal(goal.id, goal.milestone)}
+          />
         )}
       </div>
     </>

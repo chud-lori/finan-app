@@ -2,19 +2,27 @@
 
 import { useEffect, useState } from 'react';
 import MoneyRecap from '@/components/MoneyRecap';
-import { isMonthTurn } from '@/lib/monthTurn';
+import { SkeletonBanner } from '@/components/Skeleton';
+import { hideMonthRecap, shouldOfferMonthRecap } from '@/lib/monthTurn';
 
-export default function MonthTurnRecap() {
+export default function MonthTurnRecap({ onDone }) {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    setShow(isMonthTurn(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone));
-  }, []);
+    if (shouldOfferMonthRecap()) setShow(true);
+    else onDone();
+  }, [onDone]);
 
-  if (!show) return null;
+  if (!show) return <SkeletonBanner />;
+
+  const dismiss = () => {
+    hideMonthRecap();
+    onDone();
+  };
+
   return (
     <div id="month-recap">
-      <MoneyRecap />
+      <MoneyRecap onEmpty={onDone} onDismiss={dismiss} />
     </div>
   );
 }

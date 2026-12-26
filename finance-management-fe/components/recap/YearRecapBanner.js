@@ -1,27 +1,33 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { SkeletonBanner } from '@/components/Skeleton';
 import { getYearRecap } from '@/lib/api';
+import { inTime } from '@/lib/inTime';
 import { hideRecap, shouldOfferRecap } from '@/lib/recapSeason';
 
-export default function YearRecapBanner() {
+export default function YearRecapBanner({ onDone }) {
   const [recap, setRecap] = useState(null);
 
   useEffect(() => {
-    if (!shouldOfferRecap()) return;
+    if (!shouldOfferRecap()) { onDone(); return; }
     let alive = true;
     // Asked first, so the banner never leads to a year with nothing to play.
-    getYearRecap()
-      .then((res) => { if (alive && res.data?.available) setRecap(res.data); })
-      .catch(() => {});
+    inTime(getYearRecap())
+      .then((res) => res.data, () => null)
+      .then((data) => {
+        if (!alive) return;
+        if (data?.available) setRecap(data);
+        else onDone();
+      });
     return () => { alive = false; };
-  }, []);
+  }, [onDone]);
 
-  if (!recap) return null;
+  if (!recap) return <SkeletonBanner />;
 
   const dismiss = () => {
     hideRecap();
-    setRecap(null);
+    onDone();
   };
 
   const most = Math.max(...recap.months.map(m => m.expense), 1);
