@@ -14,6 +14,8 @@ Comprehensive integration tests for the Finance Management API.
 | `transaction.integration.test.js` | Add/delete transactions, balance updates, category management, CSV import, analytics, date range queries, budget recommendation |
 | `goal.integration.test.js` | Create goals, savings calculations, goal detail, multi-goal per user |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
+| `sessions.integration.test.js` | Logout, password change and log out everywhere; listing and revoking devices |
+| `categoryRules.integration.test.js` | Deleting a category in use, group totals for a month |
 
 ---
 
@@ -22,12 +24,8 @@ Comprehensive integration tests for the Finance Management API.
 ```bash
 cd finance-management
 
-npm test                   # all suites
-npm run test:auth          # auth only
-npm run test:transaction   # transaction only
-npm run test:goal          # goal only
-npm run test:e2e           # end-to-end only
-npm run test:app           # app/infra only
+bun run test                                      # all suites
+bun run test:file test/auth.integration.test.js   # one file
 ```
 
 ---

@@ -1555,11 +1555,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 cd finance-management
 
 bun run test            # all suites (mocha runs via `bun x mocha` under the hood)
-bun run test:auth
-bun run test:transaction
-bun run test:goal
-bun run test:e2e
-bun run test:app
+bun run test:file test/auth.integration.test.js   # one file
 ```
 
 | File | What it covers |
@@ -1572,6 +1568,8 @@ bun run test:app
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
+| `sessions.integration.test.js` | Logout, password change and log out everywhere end sessions; listing and revoking stay inside one user |
+| `categoryRules.integration.test.js` | A category in use cannot be deleted; group totals for a month |
 | `insightDismissal.integration.test.js` | Insight dismissal: typed record, expiry windows, per-user isolation, undo, pace suppression in `/explain` |
 
 Tests run against `mongodb-memory-server` — no real DB connection required. Rate limiting is disabled in `NODE_ENV=test`.
@@ -1590,6 +1588,7 @@ npm run test:watch        # Vitest watch mode
 
 npm run test:e2e          # requires running app on localhost:3000
 npm run test:e2e:ui       # Playwright UI mode
+                          # with CI=1, tests tagged @timing are left out
 
 # Authenticated tests
 TEST_EMAIL=you@example.com TEST_PASSWORD=yourpass npm run test:e2e
@@ -1665,7 +1664,8 @@ Conversion rules, settled while converting `services/ml`:
   the harness reports mismatches: a differential that reports zero without a
   passing negative control proves nothing.
 
-To run a single mocha file, pass `--no-config --file ./test/setup.js`. The
+To run a single mocha file, use `bun run test:file test/<file>`. It passes
+`--no-config` because the
 `spec` glob in `.mocharc.json` is merged with positional arguments rather than
 overridden by them, so naming one test file otherwise runs the whole suite.
 
@@ -2304,7 +2304,7 @@ Two workflows in `.github/workflows/`:
 
 **`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. CI installs Bun via `oven-sh/setup-bun@v1`.
 
-**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
+**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
 
 **Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — those changes require a manual `git pull` + `docker compose up -d` on the server.
 
