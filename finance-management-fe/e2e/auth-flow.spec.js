@@ -50,10 +50,13 @@ test.describe('Authenticated flows', () => {
   test('logout-all invalidates session', async ({ page }) => {
     await login(page);
     await page.goto('/settings');
-    const logoutAllBtn = page.getByRole('button', { name: /logout all|sign out all/i });
-    if (await logoutAllBtn.isVisible()) {
-      await logoutAllBtn.click();
-      await expect(page).toHaveURL(/\/login/, { timeout: 8000 });
-    }
+    const signOutAll = page.getByRole('button', { name: 'Sign out all' });
+    await signOutAll.click();
+    await expect(page.getByRole('heading', { name: 'Sign out all devices?' })).toBeVisible();
+    // The dialog sits before the page content.
+    await signOutAll.first().click();
+    await expect(page).toHaveURL(/\/login/, { timeout: 8000 });
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/login/, { timeout: 8000 });
   });
 });

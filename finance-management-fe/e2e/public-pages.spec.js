@@ -46,13 +46,11 @@ test.describe('Login page', () => {
     await expect(page.locator('a[href="/forgot-password"]')).toBeVisible();
   });
 
-  test('shows error on empty submit', async ({ page }) => {
+  test('keeps an empty form and marks both fields as missing', async ({ page }) => {
     await page.goto('/login');
     await page.getByRole('button', { name: /log in|sign in/i }).click();
-    const hasValidation =
-      (await page.locator('input:invalid').count()) > 0 ||
-      (await page.locator('text=/required|username|password/i').count()) > 0;
-    expect(hasValidation).toBe(true);
+    await expect(page.locator('input:user-invalid')).toHaveCount(2);
+    await expect(page).toHaveURL(/\/login$/);
   });
 });
 
