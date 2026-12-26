@@ -12,20 +12,20 @@ export function isMonthTurn(now, timeZone, days = MONTH_TURN_DAYS) {
   return dayOfMonthIn(now, timeZone) <= days;
 }
 
-/** @param {Date} now @returns {string|null} */
-export const monthRecapKey = (now) =>
-  isMonthTurn(now) ? `month_recap_hidden_${now.getFullYear()}_${now.getMonth() + 1}` : null;
+/** @param {Date} now @param {string|null} username @returns {string|null} */
+export const monthRecapKey = (now, username) =>
+  isMonthTurn(now) ? `month_recap_hidden_${now.getFullYear()}_${now.getMonth() + 1}_${username}` : null;
 
 /** @param {Date} [now] @returns {boolean} */
 export const shouldOfferMonthRecap = (now = new Date()) => {
-  const key = monthRecapKey(now);
-  if (!key) return false;
-  try { return localStorage.getItem(key) === null; } catch { return true; }
+  if (!isMonthTurn(now)) return false;
+  try { return localStorage.getItem(/** @type {string} */ (monthRecapKey(now, localStorage.getItem('username')))) === null; } catch { return true; }
 };
 
 /** @param {Date} [now] */
 export const hideMonthRecap = (now = new Date()) => {
-  const key = monthRecapKey(now);
-  if (!key) return;
-  try { localStorage.setItem(key, '1'); } catch {}
+  try {
+    const key = monthRecapKey(now, localStorage.getItem('username'));
+    if (key) localStorage.setItem(key, '1');
+  } catch {}
 };

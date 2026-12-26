@@ -37,7 +37,7 @@ async function openDashboard(page, answers, now = '2027-01-03T12:00:00') {
     if (answer === HANGS) return;
     const data = banner ? answer
       : pathname.endsWith('/api/transaction') ? { transactions: [], balance: { amount: 100 }, total: 0, page: 1, totalPages: 1 }
-      : { user: { name: 'sam' }, preferences: { currency: 'USD', numberFormat: 'dot' } };
+      : { user: { name: answers.user ?? 'sam' }, preferences: { currency: 'USD', numberFormat: 'dot' } };
     await route.fulfill({
       status: answer === FAILS ? 500 : 200,
       headers: {
@@ -85,6 +85,34 @@ test('shows one banner, and dismissing it shows the next', async ({ page }) => {
 
   await page.reload();
   await expectOnly(page, 'nudge');
+});
+
+test('opening the year recap makes room for the next banner', async ({ page }) => {
+  await openDashboard(page, FULL);
+  await bannersOf(page).year.click();
+  await expect(page).toHaveURL(/\/recap$/);
+  await page.goto('/dashboard');
+  await expectOnly(page, 'month');
+});
+
+test('dismissing "log today" keeps the milestone and the next person\'s streak', async ({ page }) => {
+  const summary = { streak: { current: 6, longest: 6, todayLogged: false } };
+  const answers = { ...FULL, '/gamification/summary': summary };
+  await openDashboard(page, answers, '2026-06-20T12:00:00');
+  await expectOnly(page, 'streak');
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expectOnly(page, 'nudge');
+  await page.reload();
+  await expectOnly(page, 'nudge');
+
+  summary.streak = { current: 7, longest: 7, todayLogged: true };
+  await page.reload();
+  await expectOnly(page, 'streak');
+
+  summary.streak = { current: 6, longest: 6, todayLogged: false };
+  answers.user = 'kim';
+  await page.reload();
+  await expectOnly(page, 'streak');
 });
 
 test('a banner that fails, hangs or has nothing to say does not block the next', async ({ page }) => {

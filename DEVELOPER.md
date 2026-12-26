@@ -1126,7 +1126,7 @@ Plays `GET /api/transaction/recap/year` back as up to nine chapters with music, 
 - **Image:** 1080x1440 PNG of the closing picture, always without amounts.
 - **Video:** `lib/recapVideo.js` draws, encodes (WebCodecs) and muxes (`mediabunny`, loaded on demand) a 720x1280 H.264 MP4 at 30 frames a second with AAC sound. It runs on the device: the file is kept in memory only and nothing is uploaded. Without an H.264 encoder the option is hidden, and without a working AAC encoder the video has no sound and the page says so. Firefox reports H.264 as supported but writes a header other players reject, so it is excluded by name. When it is ready it downloads by itself, except on an iPhone or iPad, where only the share sheet can put a video in Photos and opening it needs a tap.
 - **Fonts:** two cuts of Bricolage Grotesque in `public/fonts/recap/` with their licence, loaded by the recap alone. Other scripts use the system font.
-- **Entry points:** a permanent row on Profile, and `components/recap/YearRecapBanner.js` at the top of the dashboard from 1 December to 31 January. The banner asks the endpoint first and shows only when there is a story to play. It draws spending by month as bars without amounts. It stays after the story is played, so it can be replayed. Only dismissing it sets `year_recap_hidden_<year>_<month>` in localStorage, which holds no financial data. December and January have separate flags, so dismissing the year so far does not hide the finished one.
+- **Entry points:** a permanent row on Profile, and `components/recap/YearRecapBanner.js` at the top of the dashboard from 1 December to 31 January. The banner asks the endpoint first and shows only when there is a story to play. It draws spending by month as bars without amounts. Opening or dismissing it sets `year_recap_hidden_<year>_<month>` in localStorage, which holds no financial data. December and January have separate flags, so dismissing the year so far does not hide the finished one.
 
 Covered by the unit tests in `lib/recap/`, `lib/recapSeason.test.js`, `e2e/year-recap.spec.js` (the page, including a real video export) and `e2e/recap-frames.spec.js` (finished frames of every kind of year in `lib/recap/fixtures.js`: words cut off or touching, contrast, areas against amounts). The frame test reads the modules from disk and needs no server.
 
@@ -2174,7 +2174,7 @@ The Analytics *Money flow* card adds **no backend endpoint**. It reuses the payl
 
 | Export | Signature | Purpose |
 |---|---|---|
-| `buildInsights` | `(explain, ttz, anomaly, ml, recurring, formatAmount) → Insight[]` | every candidate, unranked and uncut |
+| `buildInsights` | `(explain, runway, anomaly, ml, recurring, formatAmount) → Insight[]` | every candidate, unranked and uncut |
 | `insightKey` | `(insight) → 'kind:subject'` | stable identity — `subject` is a lowercased category name or merchant, never prose |
 | `formatChange` | `(topCategoryRow, formatAmount) → Change \| null` | the single delta formatter, shared by the feed and the "Where It's Going" badge |
 | `moneyAtStake` | `(topCategoryRow) → number` | `\|windowTotal − baseline\|`, the one correct sizing of a category move |
@@ -2265,12 +2265,13 @@ Recorded from the Insights ADR (issue #91). Each card on Insights answers one qu
 `components/BannerSlot.js` shows at most one banner, in this order: year in review (December and January), Money Recap (first 7 days of a month), `GamificationBanner` (health level-up, streak, budget win, goal milestones, also one at a time), then `SmartNudges`. The shortest-lived go first. Nudges go last because the endpoint nearly always returns one and it cannot be dismissed, so anything after it would never be seen.
 
 - A banner is asked for its content only when its turn comes, and calls `onDone` when it has none, when its request fails or takes longer than 5 seconds (`lib/inTime.js`), or when it is dismissed. Until it knows, it draws a placeholder. So a banner is never swapped for a more important one that answered later.
+- Opening the year in review clears its banner until the next month, like dismissing it. Profile keeps a permanent link to the story.
 - A new banner must be dismissible or end by itself, or it hides everything after it. For this reason the streak can now be dismissed for the day before anything is logged.
 - Dismissals are flags in localStorage and hold no financial data. Money Recap uses `month_recap_hidden_<year>_<month>`.
 
 ### Dashboard: budget left per day
 
-The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance.js`): budget minus spending, divided by the days left with today included, rounded down to three figures. It uses the numbers already on the card and shows only for the current month, with a budget that is not used up. It replaced the Planner's Daily Budget tool; an old `?tool=daily` link opens "Can I Afford This?".
+The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance.js`): budget minus spending, divided by the days left with today included, rounded down to three figures, or to the cent below 10 in a currency that has cents. It uses the numbers already on the card and shows only for the current month, with a budget that is not used up. It replaced the Planner's Daily Budget tool; an old `?tool=daily` link opens "Can I Afford This?".
 
 ## CI/CD pipeline
 

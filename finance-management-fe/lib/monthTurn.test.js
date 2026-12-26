@@ -26,8 +26,12 @@ describe('isMonthTurn', () => {
 
 describe('monthRecapKey', () => {
   it('exists only while the recap is offered, and is new every month', () => {
-    expect(monthRecapKey(new Date(2026, 5, 7))).to.equal('month_recap_hidden_2026_6');
-    expect(monthRecapKey(new Date(2026, 5, 8))).to.equal(null);
-    expect(monthRecapKey(new Date(2027, 5, 7))).to.equal('month_recap_hidden_2027_6');
+    expect(monthRecapKey(new Date(2026, 5, 7), 'sam')).to.equal('month_recap_hidden_2026_6_sam');
+    expect(monthRecapKey(new Date(2026, 5, 8), 'sam')).to.equal(null);
+    expect(monthRecapKey(new Date(2027, 5, 7), 'sam')).to.equal('month_recap_hidden_2027_6_sam');
+  });
+
+  it('is not shared by two people on one browser', () => {
+    expect(monthRecapKey(new Date(2026, 5, 7), 'kim')).to.not.equal(monthRecapKey(new Date(2026, 5, 7), 'sam'));
   });
 });

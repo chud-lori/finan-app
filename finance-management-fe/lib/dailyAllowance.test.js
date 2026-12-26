@@ -22,6 +22,12 @@ describe('dailyAllowance', () => {
     expect(dailyAllowance({ ...june, budget: 2_469_800, expense: 0 })).to.equal(123_000);
   });
 
+  it('keeps cents for a small amount, where the currency has them', () => {
+    expect(dailyAllowance({ ...june, budget: 57, expense: 20, cents: true })).to.equal(1.85);
+    expect(dailyAllowance({ ...june, budget: 57, expense: 45, cents: true })).to.equal(0.6);
+    expect(dailyAllowance({ ...june, budget: 57, expense: 20 })).to.equal(1);
+  });
+
   it('has no figure for another month', () => {
     expect(dailyAllowance({ ...june, month: '2026-05' })).to.equal(null);
     expect(dailyAllowance({ ...june, month: '2026-07' })).to.equal(null);

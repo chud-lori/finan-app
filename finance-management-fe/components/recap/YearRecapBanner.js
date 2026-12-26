@@ -34,7 +34,7 @@ export default function YearRecapBanner({ onDone }) {
 
   return (
     <section className="relative mb-6 rounded-3xl bg-teal-800 text-white overflow-hidden">
-      <Link href="/recap" className="flex flex-col sm:flex-row sm:items-end gap-6 sm:gap-12 px-6 pt-6 sm:px-8 sm:pt-8 rounded-3xl focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-white">
+      <Link href="/recap" onClick={() => hideRecap()} className="flex flex-col sm:flex-row sm:items-end gap-6 sm:gap-12 px-6 pt-6 sm:px-8 sm:pt-8 rounded-3xl focus:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-white">
         <span className="shrink-0 pr-10 sm:pr-0 sm:pb-8">
           <span className="block text-3xl sm:text-4xl font-extrabold tracking-tight">
             {recap.inProgress ? `Your ${recap.year} so far` : `Your ${recap.year} in review`}

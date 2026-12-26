@@ -361,11 +361,12 @@ function GoalRing({ goal, onDismiss }) {
   );
 }
 
-const STREAK_DISMISS_KEY  = 'gam_streak_dismissed_';   // + YYYY-MM-DD
 const BUDGET_DISMISS_KEY  = 'gam_budget_dismissed_';   // + YYYY-MM
 const GOAL_DISMISS_KEY    = 'gam_goal_dismissed_';     // + goalId_milestone
 
-const today = () => new Date().toISOString().slice(0, 10);      // YYYY-MM-DD
+// "Log today" and the milestone it leads to are dismissed separately, on the user's own calendar day.
+const streakKey = (logged) =>
+  `gam_streak_dismissed_${new Date().toLocaleDateString('sv')}_${logged ? 'done' : 'open'}_${lsGet('username')}`;
 const thisMonth = () => new Date().toISOString().slice(0, 7);   // YYYY-MM
 
 const MILESTONE_DAYS = new Set([7, 14, 30, 60, 100, 365]);
@@ -389,7 +390,7 @@ export default function GamificationBanner({ onDone }) {
 
   useEffect(() => {
     setDismissed({
-      streak:    !!lsGet(STREAK_DISMISS_KEY + today()),
+      streak:    false,
       budgetWin: !!lsGet(BUDGET_DISMISS_KEY + thisMonth()),
       goals:     {},
     });
@@ -403,7 +404,7 @@ export default function GamificationBanner({ onDone }) {
           const key = `${g.id}_${g.milestone}`;
           goalDismissals[key] = !!lsGet(GOAL_DISMISS_KEY + key);
         });
-        setDismissed(prev => ({ ...prev, goals: goalDismissals }));
+        setDismissed(prev => ({ ...prev, goals: goalDismissals, streak: !!lsGet(streakKey(d?.streak?.todayLogged)) }));
 
         const band = d?.health?.band;
         if (band && HEALTH_BAND_RANK[band] != null) {
@@ -427,7 +428,7 @@ export default function GamificationBanner({ onDone }) {
   };
 
   const dismissStreak = () => {
-    lsSet(STREAK_DISMISS_KEY + today(), '1');
+    lsSet(streakKey(data.streak.todayLogged), '1');
     setDismissed(prev => ({ ...prev, streak: true }));
   };
 

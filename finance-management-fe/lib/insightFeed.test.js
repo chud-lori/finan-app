@@ -310,6 +310,14 @@ describe('insightFeed: runway', () => {
     expect(empty.text).to.not.match(/\d/);
   });
 
+  it('does not call an empty balance trouble while the card says on track', () => {
+    expect(lineFor({ currentBalance: 0, regularIncome: true })).to.equal(undefined);
+  });
+
+  it('does not reassure someone whose usual income covers the count', () => {
+    expect(lineFor({ runwayDays: null, regularIncome: true })).to.equal(undefined);
+  });
+
   it('reassures past 90 days, and claims only the days it looked at', () => {
     expect(lineFor({ runwayDays: 90 })).to.equal(undefined);
     expect(lineFor({ runwayDays: 100 }).text).to.contain('lasts 100 days');

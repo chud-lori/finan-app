@@ -188,13 +188,14 @@ export function buildInsights(explain, runway, anomaly, ml, recurring, formatAmo
     const days = `${runwayDays ?? `at least ${runway.horizonDays}`} day${runwayDays === 1 ? '' : 's'}`;
     const counting = `counting your everyday spending, the bills due and ${runway.regularIncome ? 'your usual income' : 'no new income'}`;
     // The tone is the card's own status, so the feed never warns under a card that says on track.
-    if (currentBalance <= 0) {
+    if (status === 'negative' && currentBalance <= 0) {
       add({ ...line, level: 'danger', icon: '🔥', text: 'Your balance has nothing left in it. Pause any spending that can wait' });
     } else if (status === 'negative' && runwayDays != null) {
       add({ ...line, level: 'danger', icon: '🔥', text: `Your balance runs out in ${days}, ${counting}` });
     } else if (status === 'tight') {
       add({ ...line, level: 'warn', icon: '⚡', text: `Your balance runs out in ${days}, ${counting}. Consider cutting back` });
-    } else if (status === 'healthy' && (runwayDays ?? runway.horizonDays) > 90) {
+    } else if (status === 'healthy' && !runway.regularIncome && (runwayDays ?? runway.horizonDays) > 90) {
+      // Silent with regular income: the balance nearly always lasts then, and saying so pushes real warnings down.
       add({ ...line, level: 'good', icon: '✅', cta: 'See details', text: `Your balance lasts ${days}, ${counting}` });
     }
   }

@@ -7,7 +7,7 @@ import AuthGuard from '@/components/AuthGuard';
 import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { dailyAllowance } from '@/lib/dailyAllowance';
-import { formatDate, toTitleCase } from '@/lib/format';
+import { formatDate, hasCents, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
@@ -394,12 +394,13 @@ export default function DashboardPage() {
 
   const toast = useToast();
   const formatAmount = useFormatAmount();
+  const { currency } = useCurrency();
   const txns    = data.transactions || [];
   const income  = data.monthlyIncome  ?? 0;
   const expense = data.monthlyExpense ?? 0;
   const budget  = data.monthlyBudget  ?? 0;
   // The month the figures came from, which trails the picker while a new month loads.
-  const perDay  = dailyAllowance({ budget, expense, month: data.month });
+  const perDay  = dailyAllowance({ budget, expense, month: data.month, cents: hasCents(currency) });
 
   return (
     <AuthGuard>
