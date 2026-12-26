@@ -42,7 +42,7 @@ const TIMEZONES = [
 const CSV_COLUMNS = [
   { col: 'Title / Description', required: true,  note: 'Transaction description' },
   { col: 'Amount',              required: true,  note: 'Number or "Rp1,000,000" format' },
-  { col: 'Type',                required: true,  note: '"income" or "expense"' },
+  { col: 'Type',                required: true,  note: 'income or expense. Credit and debit also work.' },
   { col: 'Category',            required: true,  note: 'Auto-created if not found' },
   { col: 'Timestamp',           required: true,  note: 'M/D/YYYY H:mm:ss or YYYY-MM-DD or ISO 8601' },
   { col: 'Timezone',            required: false, note: 'IANA zone e.g. Asia/Tokyo. Defaults to browser.' },
@@ -113,8 +113,10 @@ function ImportSuccessModal({ result, onClose }) {
   const isMulti  = Array.isArray(result.files);
   const totalSuccess = isMulti ? result.totalSuccess : result.success;
   const totalFailed  = isMulti ? result.totalFailed  : result.failed;
+  const totalSkipped = (isMulti ? result.totalSkipped : result.skipped) || 0;
   const totalRows    = isMulti ? result.files.reduce((s, f) => s + f.total, 0) : result.total;
   const allOk        = totalFailed === 0;
+  const nothingNew   = allOk && totalSuccess === 0 && totalSkipped > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
@@ -122,14 +124,20 @@ function ImportSuccessModal({ result, onClose }) {
         <div className={`px-5 py-4 ${allOk ? 'bg-emerald-50' : 'bg-amber-50'}`}>
           <div className="text-2xl mb-1">{allOk ? '✅' : '⚠️'}</div>
           <h2 className="text-base font-bold text-gray-900">
-            {allOk ? 'Import complete!' : 'Finished with some errors'}
+            {nothingNew ? 'Nothing new to import' : allOk ? 'Import complete!' : 'Finished with some errors'}
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">{totalSuccess} of {totalRows} rows imported</p>
+          {totalSkipped > 0 && (
+            <p className="text-xs text-gray-500 mt-0.5">
+              {totalSkipped === 1 ? '1 row was' : `${totalSkipped} rows were`} already in your transactions, so nothing was added twice.
+            </p>
+          )}
         </div>
-        <div className="px-5 py-3 grid grid-cols-3 gap-2">
+        <div className={`px-5 py-3 grid gap-2 ${totalSkipped > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
           {[
             { label: 'Total',    val: totalRows,    cls: 'bg-gray-50 border-gray-200 text-gray-900' },
             { label: 'Imported', val: totalSuccess, cls: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+            ...(totalSkipped > 0 ? [{ label: 'Skipped', val: totalSkipped, cls: 'bg-gray-50 border-gray-200 text-gray-600' }] : []),
             { label: 'Failed',   val: totalFailed,  cls: totalFailed > 0 ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-gray-50 border-gray-200 text-gray-400' },
           ].map(({ label, val, cls }) => (
             <div key={label} className={`rounded-xl border p-2.5 text-center ${cls}`}>
@@ -145,7 +153,7 @@ function ImportSuccessModal({ result, onClose }) {
               <div key={i} className="flex items-center justify-between text-xs rounded-lg bg-gray-50 px-3 py-1.5">
                 <span className="text-gray-600 truncate max-w-[160px]">{f.filename}</span>
                 <span className={f.failed > 0 ? 'text-amber-600 font-semibold' : 'text-emerald-600 font-semibold'}>
-                  {f.success}/{f.total}
+                  {f.success}/{f.total}{f.skipped > 0 && `, ${f.skipped} skipped`}
                 </span>
               </div>
             ))}
@@ -155,7 +163,7 @@ function ImportSuccessModal({ result, onClose }) {
         {(isMulti ? result.files.flatMap(f => f.errors) : result.errors)?.length > 0 && (
           <div className="px-5 pb-3">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 max-h-28 overflow-y-auto">
-              <p className="text-xs font-semibold text-amber-800 mb-1">Skipped rows</p>
+              <p className="text-xs font-semibold text-amber-800 mb-1">Rows with errors</p>
               <ul className="space-y-0.5">
                 {(isMulti ? result.files.flatMap(f => f.errors) : result.errors).map((e, i) => (
                   <li key={i} className="text-xs text-amber-700 flex gap-1.5">
