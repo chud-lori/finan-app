@@ -12,6 +12,7 @@ const { materialityFloor, isMaterial } = require('../helpers/materiality');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 
 const getSmartRecommendations = async (req, res) => {
     const userId = req.user.id;
@@ -194,7 +195,7 @@ const getSmartRecommendations = async (req, res) => {
                 Snapshot.findOne({ user: userId, yearMonth: lastMonthYM }).select('income expense').lean(),
                 Allocation.exists({ user: userId, source: 'surplus', sourceKey: lastMonthYM }),
             ]);
-            const surplus = lastSnap ? Math.round((lastSnap.income || 0) - (lastSnap.expense || 0)) : 0;
+            const surplus = lastSnap ? toCents((lastSnap.income || 0) - (lastSnap.expense || 0)) : 0;
             if (lastSnap && lastSnap.income > 0 && surplus > 0 && isMaterial(surplus, materialityFloor(lastSnap.expense)) && !alreadySwept) {
                 recs.push({
                     id:   'surplus_sweep',

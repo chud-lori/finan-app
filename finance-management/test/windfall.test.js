@@ -16,6 +16,11 @@ describe('windfall helper — detectWindfall (pure)', () => {
         expect(w.ratio).to.be.greaterThan(1.8);
     });
 
+    it('keeps cents in both amounts', () => {
+        const w = detectWindfall([{ _id: 'a', amount: 900.75, time: '2026-08-01' }], [100.5, 100.5, 100.5]);
+        expect(w).to.include({ amount: 900.75, typical: 100.5 });
+    });
+
     it('returns null when the largest recent income is within the normal range', () => {
         const baseline = [5_000_000, 5_000_000, 5_000_000];
         const recent = [{ _id: 'a', amount: 6_000_000, time: '2026-08-01' }];

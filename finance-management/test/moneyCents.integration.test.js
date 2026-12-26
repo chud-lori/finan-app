@@ -1,10 +1,12 @@
 // A currency with cents keeps them when a budget, a holding or a goal is stored.
 const chai = require('chai');
 const chaiHttp = require('chai-http');
+const moment = require('moment-timezone');
 const { expect } = require('chai');
 const server = require('./server');
 
 const Balance          = require('../models/balance.model');
+const Snapshot         = require('../models/snapshot.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 
 chai.use(chaiHttp);
@@ -68,5 +70,28 @@ describe('Amounts with cents', () => {
     it('stores nothing finer than a cent', async () => {
         const res = await send('put', '/api/networth', { assets: [{ label: 'Cash', amount: 10.005001, type: 'cash' }] });
         expect(res.body.data.assets[0].amount).to.equal(10.01);
+    });
+
+    it('keeps them in a project budget and in its totals', async () => {
+        await send('post', '/api/transaction', { description: 'Paint', category: 'supplies', amount: 20.35, type: 'expense', time: '2026-05-10T10:00:00', transaction_timezone: 'UTC', currency: 'USD' });
+        const { project } = (await send('post', '/api/projects', { name: 'Workshop', budget: 100.55, startDate: '2026-05-01' })).body.data;
+        expect(project.budget).to.equal(100.55);
+        await send('post', `/api/projects/${project.id}/tag`, { from: '2026-05-01', to: '2026-05-31' });
+        expect((await read('/api/projects')).projects[0]).to.include({ budget: 100.55, spend: 20.35, remaining: 80.2 });
+
+        const patched = await send('patch', `/api/projects/${project.id}`, { budget: 90.45 });
+        expect(patched.body.data.project.budget).to.equal(90.45);
+    });
+
+    it('keeps them in a group cap', async () => {
+        expect((await send('put', '/api/group-budget/social', { amount: 50.5 })).body.data.cap).to.equal(50.5);
+    });
+
+    it('keeps them in the surplus offered for a goal', async () => {
+        const yearMonth = moment.tz('UTC').subtract(1, 'month').format('YYYY-MM');
+        await Snapshot.create({ user: userId, yearMonth, income: 1000.75, expense: 400.5 });
+        await send('post', '/api/goal/add', { description: 'Laptop', price: 5000 });
+        const { recommendations } = await read('/api/recommendations?tz=UTC');
+        expect(recommendations.find(r => r.id === 'surplus_sweep').figures.amount).to.equal(600.25);
     });
 });
