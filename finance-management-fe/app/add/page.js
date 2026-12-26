@@ -3,6 +3,7 @@ import { useState, useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getTransactions, updatePreferences } from '@/lib/api';
 import { CURRENCIES, amountInputMode, amountToInput, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
@@ -270,6 +271,8 @@ function SidePanel() {
   const [todayIncome, setTodayIncome]   = useState(0);
   const [todayExpense, setTodayExpense] = useState(0);
   const [loadingPanel, setLoadingPanel] = useState(true);
+  const [failed, setFailed]   = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const now = new Date();
@@ -288,10 +291,19 @@ function SidePanel() {
         setTodayIncome(inc);
         setTodayExpense(exp);
         setRecent(txns.slice(0, 5));
+        setFailed(false);
       })
-      .catch(() => {})
+      .catch(() => setFailed(true))
       .finally(() => setLoadingPanel(false));
-  }, []);
+  }, [attempt]);
+
+  if (failed && !loadingPanel) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
+        <LoadFailed what="your recent transactions" onRetry={() => { setLoadingPanel(true); setAttempt(n => n + 1); }} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

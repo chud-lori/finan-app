@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import LoadFailed from '@/components/LoadFailed';
 import {
   getRecommendation, getProfile, addGoal, getAllGoals, updateGoal, deleteGoal,
   getGroupSummary, getAnalytics, getNetWorth,
@@ -276,6 +277,8 @@ function BudgetRuleTool({ identity }) {
   const { formatAmount, currency } = useCurrency();
   const [real,    setReal]    = useState(null);
   const [loading, setLoading] = useState(true);
+  const [failed,  setFailed]  = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [showWhatIf, setShowWhatIf] = useState(false);
   const [income,  setIncome]  = useState('');
   const [manual,  setManual]  = useState(null);
@@ -289,6 +292,7 @@ function BudgetRuleTool({ identity }) {
       getAnalytics(year, month).catch(() => null),
     ]).then(([groupRes, analyticsRes]) => {
       if (cancelled) return;
+      setFailed(!groupRes || !analyticsRes);
       const groups      = groupRes?.data ?? null;
       const monthIncome = Math.round(analyticsRes?.data?.monthStats?.income ?? 0);
       const avgIncome   = Math.round(identity?.avgMonthlyIncome ?? 0);
@@ -305,7 +309,7 @@ function BudgetRuleTool({ identity }) {
     });
 
     return () => { cancelled = true; };
-  }, [identity]);
+  }, [identity, attempt]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -325,7 +329,13 @@ function BudgetRuleTool({ identity }) {
         </ToolCard>
       )}
 
-      {!loading && hasReal && (
+      {!loading && failed && (
+        <ToolCard>
+          <LoadFailed what="your split" onRetry={() => { setLoading(true); setAttempt(n => n + 1); }} />
+        </ToolCard>
+      )}
+
+      {!loading && !failed && hasReal && (
         <>
           <div className="rounded-2xl border-2 border-teal-200 bg-teal-50 p-4">
             <p className="text-xs font-semibold text-teal-700 mb-1">Your actual split — {monthLabel(real.month)}</p>
@@ -418,7 +428,7 @@ function BudgetRuleTool({ identity }) {
         </>
       )}
 
-      {!loading && !hasReal && (
+      {!loading && !failed && !hasReal && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
           <p className="text-xs text-amber-700">
             Not enough data to personalise this yet — record some income and expenses and this will show your real split.
@@ -655,6 +665,7 @@ function SavingsGoalTool({ prefill }) {
 
   const [goals,       setGoals]       = useState([]);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [goalsFailed, setGoalsFailed] = useState(false);
 
   const [newName,   setNewName]   = useState(prefill?.name ?? '');
   const [newAmount, setNewAmount] = useState(prefill?.target ? fmtInput(String(prefill.target)) : '');
@@ -670,17 +681,13 @@ function SavingsGoalTool({ prefill }) {
   const [newSaved, setNewSaved] = useState('');
   const [prefillBanner, setPrefillBanner] = useState(null);
 
-  const reloadGoals = () =>
+  const reloadGoals = useCallback(() =>
     getAllGoals()
-      .then(res => setGoals(res.data?.goals ?? []))
-      .catch(() => {});
+      .then(res => { setGoals(res.data?.goals ?? []); setGoalsFailed(false); })
+      .catch(() => setGoalsFailed(true))
+      .finally(() => setGoalsLoaded(true)), []);
 
-  useEffect(() => {
-    getAllGoals()
-      .then(res => setGoals(res.data?.goals ?? []))
-      .catch(() => {})
-      .finally(() => setGoalsLoaded(true));
-  }, []);
+  useEffect(() => { reloadGoals(); }, [reloadGoals]);
 
   const handleAddGoal = async (e) => {
     e.preventDefault();
@@ -722,7 +729,7 @@ function SavingsGoalTool({ prefill }) {
   const activeGoals   = goals.filter(g => g.achieve !== 1);
   const achievedGoals = goals.filter(g => g.achieve === 1);
 
-  const showSweep = Boolean(sweepMonth) && sweepAmount > 0 && !swept && goalsLoaded;
+  const showSweep = Boolean(sweepMonth) && sweepAmount > 0 && !swept && goalsLoaded && !goalsFailed;
 
   return (
     <div className="space-y-4">
@@ -747,6 +754,8 @@ function SavingsGoalTool({ prefill }) {
 
         {!goalsLoaded ? (
           <p className="text-xs text-gray-400 text-center py-3">Loading…</p>
+        ) : goalsFailed ? (
+          <LoadFailed what="your goals" onRetry={reloadGoals} />
         ) : goals.length === 0 ? (
           <p className="text-xs text-gray-400 text-center py-3">No goals yet. Add one below.</p>
         ) : (
@@ -858,6 +867,7 @@ function EmergencyFundTool({ prefill }) {
   // Saving must write a real Goal, or the dashboard nudge never clears.
   const [goal,      setGoal]      = useState(null);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [goalsFailed, setGoalsFailed] = useState(false);
   const [savingGoal, setSavingGoal]   = useState(null); // 3 | 6 | null
   const [goalError, setGoalError] = useState('');
 
@@ -869,8 +879,9 @@ function EmergencyFundTool({ prefill }) {
         // `kind` is the structured signal — never match on the goal's name.
         const found = (res.data?.goals ?? []).find(g => g.kind === 'emergency');
         setGoal(found ?? null);
+        setGoalsFailed(false);
       })
-      .catch(() => {})
+      .catch(() => setGoalsFailed(true))
       .finally(() => setGoalsLoaded(true));
   }, []);
 
@@ -932,6 +943,8 @@ function EmergencyFundTool({ prefill }) {
 
   return (
     <div className="space-y-4">
+      {goalsFailed && <ToolCard><LoadFailed what="your goals" onRetry={loadGoal} /></ToolCard>}
+
       {/* Saved goal state — makes the dashboard nudge explainable and clearable */}
       {goalsLoaded && goal && (
         <div id="emergency-goal-banner" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
@@ -1011,7 +1024,7 @@ function EmergencyFundTool({ prefill }) {
                     fund that is already fully funded contradicts the "Goal reached"
                     line right above it, and would file a goal that is complete on
                     the day it is created. */}
-                {!goal && !reached && (
+                {goalsLoaded && !goalsFailed && !goal && !reached && (
                   <button
                     type="button"
                     onClick={() => handleSaveGoal(months_n, target)}

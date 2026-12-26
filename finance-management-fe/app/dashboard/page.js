@@ -228,6 +228,7 @@ export default function DashboardPage() {
 
   const [checkingBalance, setCheckingBalance] = useState(false);
   const [activeMonths, setActiveMonths] = useState(null); // null until known
+  const [monthsFailed, setMonthsFailed] = useState(false);
   const [categories,   setCategories]   = useState([]);
   const [editingId,    setEditingId]     = useState(null);
   const [editValues,   setEditValues]    = useState({ description: '', category: '', amount: '' });
@@ -245,8 +246,8 @@ export default function DashboardPage() {
 
   const loadLists = useCallback(() => {
     getActiveMonths()
-      .then(res => setActiveMonths(res.data?.months ?? []))
-      .catch(() => {});
+      .then(res => { setActiveMonths(res.data?.months ?? []); setMonthsFailed(false); })
+      .catch(() => setMonthsFailed(true));
     getCategories()
       .then(res => setCategories(res.data?.categories ?? []))
       .catch(() => {});
@@ -476,6 +477,13 @@ export default function DashboardPage() {
                 </Link>
               </div>
             </div>
+
+            {monthsFailed && !error && (
+              <div role="alert" className="flex items-center justify-between gap-3 px-5 py-2 border-b border-gray-100">
+                <p className="text-sm text-gray-700">Could not load your past months.</p>
+                <button type="button" onClick={loadLists} className="px-3 py-2 text-sm font-semibold text-teal-700 hover:text-teal-800">Retry</button>
+              </div>
+            )}
 
             {/* Active category filter badge */}
             {categoryFilter && (

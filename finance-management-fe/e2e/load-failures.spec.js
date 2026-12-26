@@ -72,10 +72,18 @@ test('the dashboard says it could not load, then recovers', async ({ page }) => 
 });
 
 test('an empty month is not called a new account when the months did not load', async ({ page }) => {
-  await serve(page, { down: /active-months/ });
+  /** @type {any} */
+  const state = { down: /active-months/ };
+  await serve(page, state);
   await page.goto('/dashboard');
   await expect(page.getByText('No transactions for this month')).toBeVisible();
   await expect(page.getByText('Welcome to Finan App!')).toHaveCount(0);
+  const failed = page.getByRole('alert').filter({ hasText: 'Could not load your past months.' });
+  await expect(failed).toBeVisible();
+
+  state.down = null;
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect(failed).toHaveCount(0);
 });
 
 test('analytics says it could not load, then recovers', async ({ page }) => {
@@ -161,4 +169,85 @@ test('moving an entry to a savings category updates the budget card', async ({ p
   await page.getByRole('combobox').filter({ visible: true }).selectOption('fund');
   await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
   await expect(page.getByText('$1,800 remaining')).toBeVisible();
+});
+
+test('a goal list that did not load is not an empty one', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /goal/ };
+  await serve(page, state);
+  await page.goto('/recommendation?tool=goal');
+  await expect(page.getByText('Could not load your goals.')).toBeVisible();
+  await expect(page.getByText(/No goals yet/)).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText(/No goals yet/)).toBeVisible();
+});
+
+test('the emergency fund is offered as a goal only once the goals are known', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /goal/ };
+  const sent = await serve(page, state);
+  await page.goto('/recommendation?tool=emergency');
+  await expect(page.getByText('Could not load your goals.')).toBeVisible();
+  await page.getByPlaceholder('4,000,000').fill('1000');
+  await page.getByRole('button', { name: 'Check My Fund' }).click();
+  await expect(page.getByText('3-Month Fund')).toBeVisible();
+  const track = page.getByRole('button', { name: /Track this as a goal/ });
+  await expect(track).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(track).toHaveCount(2);
+
+  // The goal is saved but the list does not come back, so a second one must not be offered.
+  state.down = /goal\/goals/;
+  await track.first().click();
+  await expect.poll(() => sent.at(-1)?.path).toMatch(/goal\/add/);
+  await expect(page.getByText('Could not load your goals.')).toBeVisible();
+  await expect(track).toHaveCount(0);
+});
+
+for (const path of ['group-summary', 'analytics']) {
+  test(`the budget rule does not blame missing data when ${path} fails`, async ({ page }) => {
+    /** @type {any} */
+    const state = { down: new RegExp(path) };
+    await serve(page, state);
+    await page.goto('/recommendation?tool=rule');
+    await expect(page.getByText('Could not load your split.')).toBeVisible();
+    await expect(page.getByText(/Not enough data/)).toHaveCount(0);
+    await expect(page.getByText(/Your actual split/)).toHaveCount(0);
+
+    state.down = null;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText(/Your actual split/)).toBeVisible();
+  });
+}
+
+test('the add page does not show zeros for entries that did not load', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /\/transaction$/ };
+  await serve(page, state);
+  await page.goto('/add');
+  await expect(page.getByText('Could not load your recent transactions.')).toBeVisible();
+  await expect(page.getByText('No transactions this month')).toHaveCount(0);
+  await expect(page.getByText('$0', { exact: true })).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('No transactions this month')).toBeVisible();
+});
+
+test('a net worth trend that did not load is not a missing one', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /networth\/history/ };
+  await serve(page, state);
+  await page.goto('/profile');
+  const failed = page.getByRole('alert').filter({ hasText: 'Could not load your net worth trend.' });
+  await expect(failed).toBeVisible();
+  await expect(page.getByText(/Save your holdings to start the trend/)).toHaveCount(0);
+
+  state.down = null;
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText(/Save your holdings to start the trend/)).toBeVisible();
 });

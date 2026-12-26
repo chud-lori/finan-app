@@ -560,6 +560,7 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
   const [assets,      setAssets]      = useState([blankRow('cash')]);
   const [liabilities, setLiabilities] = useState([blankRow('loan')]);
   const [history,     setHistory]     = useState([]);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [saving,      setSaving]      = useState(false);
   const [error,       setError]       = useState('');
   const [notice,      setNotice]      = useState('');
@@ -573,8 +574,8 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
 
   const loadHistory = useCallback(() => (
     getNetWorthHistory(24)
-      .then(res => setHistory(res.data?.history ?? []))
-      .catch(() => {})
+      .then(res => { setHistory(res.data?.history ?? []); setHistoryFailed(false); })
+      .catch(() => setHistoryFailed(true))
   ), []);
 
   useEffect(() => { loadHistory(); }, [loadHistory]);
@@ -622,7 +623,7 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
   }));
   const prev   = history.length > 1 ? history[history.length - 2] : null;
   const latest = history.length > 0 ? history[history.length - 1] : null;
-  const change = prev && latest ? latest.netWorth - prev.netWorth : null;
+  const change = !historyFailed && prev && latest ? latest.netWorth - prev.netWorth : null;
 
   if (status === 'loading') {
     return (
@@ -666,7 +667,9 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
           )}
         </div>
 
-        {chartData.length >= 2 ? (
+        {historyFailed ? (
+          <LoadFailed what="your net worth trend" onRetry={loadHistory} />
+        ) : chartData.length >= 2 ? (
           <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
             <p className="text-xs font-semibold text-gray-500 mb-2">Monthly trend</p>
             <NetWorthTrendChart data={chartData} height={200} />

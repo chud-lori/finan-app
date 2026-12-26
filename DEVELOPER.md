@@ -2159,7 +2159,9 @@ An empty list means the user has no entries at all. Only then does the form show
 
 ### A failed load is not an empty account
 
-When a request fails, the page shows `components/LoadFailed.js` with a Retry in place of the figures, the empty state or the form. Keep "failed" apart from "empty" in state: `null` means not known yet, and `[]` means the server said there is nothing. A form that saves what it holds (preferences, net worth, name and username) stays hidden until its data has loaded, because saving the defaults would overwrite the real values.
+On the dashboard, Analytics, Insights, Settings, Profile, `/add` and the planner's goal, emergency fund and 50/30/20 tools, a failed request shows a message with a Retry (`components/LoadFailed.js`) in place of the figures, the empty state or the form. Keep "failed" apart from "empty" in state: `null` means not known yet, and `[]` means the server said there is nothing. A form that saves what it holds (preferences, net worth, name and username) stays hidden until its data has loaded, because saving the defaults would overwrite the real values. The emergency fund tool offers to create its goal only once the goals have loaded, so a failure cannot lead to a second one.
+
+Still silent on failure: optional prefills and suggestions, such as the category list on `/add` and the averages the planner starts from.
 
 ### Currency
 
