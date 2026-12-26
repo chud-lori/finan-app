@@ -39,17 +39,19 @@ export default function MoneyInput({ value, onChange, onBlur, currency: ownCurre
       inputMode={amountInputMode(currency)}
       value={text}
       onChange={(e) => {
-        const next = formatAmountInput(e.target.value, ...format);
-        show(e.target, next, amountCaret(e.target.value, e.target.selectionStart, next, ...format));
-      }}
-      onPaste={(e) => {
-        const input = e.currentTarget;
-        if (input.selectionEnd - input.selectionStart < input.value.length) return;
-        e.preventDefault();
-        const amount = parsePastedAmount(e.clipboardData.getData('text'), currency);
-        if (amount === null) return;
-        const next = amountToInput(amount, ...format);
-        show(input, next, next.length);
+        const input = e.target;
+        const { data, inputType } = e.nativeEvent;
+        // A paste, a keyboard's clipboard or autofill fills the whole field at once; typing never does.
+        const arrivedWhole = input.value.length > 1
+          && (!text || !inputType || (inputType !== 'insertCompositionText' && data?.trim() === input.value.trim()));
+        if (arrivedWhole) {
+          const amount = parsePastedAmount(input.value, currency);
+          const next = amount === null ? text : amountToInput(amount, ...format);
+          show(input, next, next.length);
+          return;
+        }
+        const next = formatAmountInput(input.value, ...format);
+        show(input, next, amountCaret(input.value, input.selectionStart, next, ...format));
       }}
       onBlur={(e) => {
         setTyped(text && amountToInput(value, ...format));

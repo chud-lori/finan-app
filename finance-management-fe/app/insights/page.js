@@ -478,20 +478,17 @@ const CAP_GROUPS = ['essential', 'discretionary', 'savings', 'social'];
 function GroupBudgetCaps({ data, onSave, savingGroup }) {
   const formatAmount = useFormatAmount();
   const [editing, setEditing] = useState(false);
-  const [drafts, setDrafts]   = useState({}); // group -> amount, 0 for no cap
+  const [drafts, setDrafts]   = useState({}); // group -> amount changed and not yet saved, 0 for no cap
 
   if (!data?.groups) return null;
   const byGroup = Object.fromEntries(data.groups.map(g => [g.group, g]));
   const hasCaps = data.hasCaps;
 
-  const startEditing = () => {
-    const seed = {};
-    for (const g of CAP_GROUPS) seed[g] = byGroup[g]?.cap ?? 0;
-    setDrafts(seed);
-    setEditing(true);
+  const commit = async (group) => {
+    if (!(group in drafts)) return;
+    await onSave(group, drafts[group]);
+    setDrafts(({ [group]: _saved, ...rest }) => rest);
   };
-
-  const commit = (group) => onSave(group, drafts[group] ?? 0);
 
   if (!hasCaps && !editing) {
     return (
@@ -502,7 +499,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
             <Tooltip text="Optional soft caps for each spending group (essential, discretionary, savings, social), layered on top of your single monthly budget. Nothing is blocked — a cap just shows a progress bar so you can steer before month-end." align="left" fixed />
           </div>
           <button
-            onClick={startEditing}
+            onClick={() => setEditing(true)}
             className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 shrink-0"
           >
             Set caps
@@ -523,7 +520,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
           <Tooltip text="Optional soft caps per spending group, on top of your single monthly budget. Leave a cap blank to remove it." align="left" fixed />
         </div>
         <button
-          onClick={() => editing ? setEditing(false) : startEditing()}
+          onClick={() => setEditing(e => !e)}
           className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 shrink-0"
         >
           {editing ? 'Done' : 'Edit caps'}
@@ -554,7 +551,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
                     <MoneyInput
                       aria-label={`Monthly cap for ${meta.label}`}
                       placeholder="No cap"
-                      value={drafts[group] ?? 0}
+                      value={drafts[group] ?? row.cap ?? 0}
                       onChange={(amount) => setDrafts(d => ({ ...d, [group]: amount }))}
                       onBlur={() => commit(group)}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}

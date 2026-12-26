@@ -100,7 +100,7 @@ test('net worth keeps cents, and pasted amounts mean what they say', async ({ pa
   await page.getByRole('button', { name: '+ Add row' }).first().click();
   await page.getByLabel('Asset 2 name').fill('Fund');
   const amount = page.getByLabel('Asset 2 amount');
-  for (const [text, shown] of [['12,50', '12.50'], ['1,5', '1.50'], ['1.234.567', '1,234,567'], ['1.500', '1,500'], ['Rp 1.234,56', '1,234.56']]) {
+  for (const [text, shown] of [['12,50', '12.50'], ['1,5', '1.50'], ['1.234.567', '1,234,567'], ['1.500', '1,500'], ['13,75\n', '13.75'], ['Rp 1.234,56', '1,234.56']]) {
     await paste(amount, text);
     await expect(amount).toHaveValue(shown);
   }
@@ -231,4 +231,64 @@ test('a project budget and a group cap keep cents', async ({ page }) => {
   await cap.fill('50.5');
   await cap.press('Enter');
   await expect.poll(api.last).toEqual({ amount: 50.5 });
+});
+
+test('an amount that arrives at once without a paste event is read as written', async ({ page }) => {
+  await serve(page, USD);
+  await page.goto('/recommendation?tool=goal');
+  const target = page.getByPlaceholder('Target amount');
+  await target.focus();
+  await page.keyboard.insertText('12,50');
+  await expect(target).toHaveValue('12.50');
+  await target.selectText();
+  await page.keyboard.insertText('1.234,56');
+  await expect(target).toHaveValue('1,234.56');
+
+  await target.clear();
+  await target.evaluate((/** @type {HTMLInputElement} */ input) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '13,75');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(target).toHaveValue('13.75');
+
+  await target.clear();
+  await target.pressSequentially('1234');
+  await target.press('Backspace');
+  await expect(target).toHaveValue('123');
+});
+
+test('a group cap that was just saved is not undone by opening the caps again', async ({ page }) => {
+  const caps = (/** @type {number} */ cap) => ({ hasCaps: true, groups: [{ group: 'social', cap, spent: 0, pct: 0, over: false }] });
+  /** @type {Record<string, any>} */
+  const answers = {
+    '/group-budget': caps(40.25),
+    '/ml-insights': { unavailable: true },
+    '/runway': null,
+    '/anomalies': { count: 0, anomalies: [] },
+    '/explain': { topCategories: [], rolling: { currentTotal: 0, priorTotal: 0 } },
+    '/group-summary': { groups: [], total: 0 },
+  };
+  const api = await serve(page, USD, answers);
+  await page.goto('/insights');
+  await page.getByRole('button', { name: 'Edit caps' }).click();
+  const cap = page.getByLabel('Monthly cap for Social');
+  await expect(cap).toHaveValue('40.25');
+
+  /** @type {() => void} */
+  let refresh = () => {};
+  const held = new Promise((resolve) => { refresh = () => resolve(null); });
+  await page.route(/\/group-budget(\?|$)/, async (route) => { await held; return route.fallback(); });
+  await cap.fill('50.5');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(api.last).toEqual({ amount: 50.5 });
+  await page.getByRole('button', { name: 'Edit caps' }).click();
+  await expect(cap).toHaveValue('50.50');
+
+  answers['/group-budget'] = caps(50.5);
+  refresh();
+  await expect(cap).toBeEnabled();
+  await cap.focus();
+  await cap.blur();
+  await expect(cap).toHaveValue('50.50');
+  expect(api.sent.filter(({ path }) => path.includes('/group-budget'))).toHaveLength(1);
 });
