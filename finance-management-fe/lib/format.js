@@ -5,6 +5,9 @@ const CURRENCY_LOCALE = {
   VND: 'vi-VN', KRW: 'ko-KR', INR: 'en-IN', BRL: 'pt-BR',
 };
 
+// The currencies a user can pick as their own.
+export const CURRENCIES = ['IDR', 'USD', 'EUR', 'SGD', 'MYR', 'JPY', 'GBP', 'AUD', 'KRW', 'CNY'];
+
 // 'dot' uses the currency's natural locale (id-ID → 5.000.000), 'comma' forces en-US (5,000,000)
 const localeFor = (currency, numberFormat) =>
   numberFormat === 'comma' ? 'en-US' : CURRENCY_LOCALE[currency] ?? 'en-US';

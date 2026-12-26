@@ -19,7 +19,7 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { toTitleCase, timeAgo } from '@/lib/format';
+import { CURRENCIES, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
@@ -38,8 +38,6 @@ const TIMEZONES = [
   'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
   'America/Sao_Paulo', 'Australia/Sydney', 'Pacific/Auckland',
 ];
-
-const CURRENCIES = ['IDR', 'USD', 'EUR', 'SGD', 'MYR', 'JPY', 'GBP', 'AUD', 'KRW', 'CNY'];
 
 const CSV_COLUMNS = [
   { col: 'Title / Description', required: true,  note: 'Transaction description' },

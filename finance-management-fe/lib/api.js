@@ -194,7 +194,9 @@ export const getRangeTransactions = (start, end) =>
 
 /** @param {number} monthly @param {number} spend */
 export const getRecommendation = (monthly, spend) =>
-  apiFetch(`/api/transaction/recommendation/${monthly}/${spend}?tz=${encodeURIComponent(browserTz())}`);
+  apiFetch(`/api/transaction/recommendation?tz=${encodeURIComponent(browserTz())}`, {
+    method: 'POST', body: JSON.stringify({ monthly, spend }),
+  });
 
 /** @param {string|null} [type] */
 export const getCategorySuggestions = (type = null) => {
@@ -202,6 +204,10 @@ export const getCategorySuggestions = (type = null) => {
   if (type) qs.set('type', type);
   return apiFetch(`/api/transaction/category/suggestions?${qs}`);
 };
+
+// Everything at once and no search text, so what the user types never reaches a URL.
+export const getPastDescriptions = () =>
+  apiFetch('/api/transaction/descriptions');
 
 /** @param {string|null} [type] @param {{ recent?: boolean }} [opts] */
 export const getCategories = (type = null, { recent = false } = {}) => {

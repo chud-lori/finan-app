@@ -121,7 +121,8 @@ describe('Allocation & surplus-sweep Integration Tests', () => {
             const sweep = res.body.data.recommendations.find(r => r.id === 'surplus_sweep');
             expect(sweep, 'surplus_sweep nudge present').to.exist;
             expect(sweep.cta.href).to.contain('sweep=' + lastMonthYM());
-            expect(sweep.cta.href).to.contain('amount=3000000');
+            expect(sweep.cta.href).to.not.contain('3000000');
+            expect(sweep.cta.prefill).to.deep.equal({ amount: 3_000_000 });
         });
 
         it('does not surface the nudge when there is no active goal to feed', async () => {

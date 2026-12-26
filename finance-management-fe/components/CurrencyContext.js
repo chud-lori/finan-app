@@ -9,6 +9,7 @@ const CurrencyContext = createContext({
   weekStartsOn: 'monday',
   formatAmount: (v) => formatCurrency(v, 'IDR', 'dot'),
   refreshCurrency: () => {},
+  applyPreferences: () => {},
   clearCurrency: () => {},
 });
 
@@ -17,21 +18,24 @@ export function CurrencyProvider({ children }) {
   const [numberFormat, setNumberFormat] = useState('dot');
   const [weekStartsOn, setWeekStartsOn] = useState('monday');
 
+  const applyPreferences = useCallback((prefs) => {
+    const cur = prefs?.currency;
+    const fmt = prefs?.numberFormat;
+    const wk  = prefs?.weekStartsOn;
+    if (cur) { setCurrency(cur); localStorage.setItem('currency', cur); }
+    if (fmt) { setNumberFormat(fmt); localStorage.setItem('numberFormat', fmt); }
+    if (wk)  { setWeekStartsOn(wk); localStorage.setItem('weekStartsOn', wk); }
+  }, []);
+
   const refresh = useCallback(async () => {
     // Only fetch when a session is likely active — username is set on login, cleared on logout.
     const username = typeof window !== 'undefined' ? localStorage.getItem('username') : null;
     if (!username) return;
     try {
       const res = await getProfile();
-      const prefs = res.data?.preferences;
-      const cur = prefs?.currency;
-      const fmt = prefs?.numberFormat;
-      const wk  = prefs?.weekStartsOn;
-      if (cur) { setCurrency(cur); localStorage.setItem('currency', cur); }
-      if (fmt) { setNumberFormat(fmt); localStorage.setItem('numberFormat', fmt); }
-      if (wk)  { setWeekStartsOn(wk); localStorage.setItem('weekStartsOn', wk); }
+      applyPreferences(res.data?.preferences);
     } catch {}
-  }, []);
+  }, [applyPreferences]);
 
   useEffect(() => {
     try {
@@ -62,7 +66,7 @@ export function CurrencyProvider({ children }) {
   );
 
   return (
-    <CurrencyContext.Provider value={{ currency, numberFormat, weekStartsOn, formatAmount, refreshCurrency: refresh, clearCurrency: clear }}>
+    <CurrencyContext.Provider value={{ currency, numberFormat, weekStartsOn, formatAmount, refreshCurrency: refresh, applyPreferences, clearCurrency: clear }}>
       {children}
     </CurrencyContext.Provider>
   );

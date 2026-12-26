@@ -528,10 +528,10 @@ const patchTransaction = async (req, res) => {
 
 const getRecommendation = async (req, res, next) => {
     try {
-        const monthlyBudget = Number(req.params.monthly);
-        const desiredSpend = Number(req.params.spend);
+        const monthlyBudget = req.body.monthly;
+        const desiredSpend = req.body.spend;
 
-        if (!monthlyBudget || monthlyBudget <= 0) {
+        if (!Number.isFinite(monthlyBudget) || monthlyBudget <= 0) {
             return res.status(400).json(BaseResponseDTO.error('Invalid monthly budget'));
         }
         // Unchecked, a negative amount came back as "go ahead".
@@ -783,6 +783,43 @@ const getSuggestedCategories = async (req, res, next) => {
 
     } catch (error) {
         logger.error(`Get suggested categories error: ${error.message}`);
+        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    }
+}
+
+const PAST_ENTRIES_READ = 500;
+const PAST_DESCRIPTIONS_SENT = 200;
+
+const pastDescriptions = async (userId, type) => {
+    const entries = await Transaction.find({ user: userId, type })
+        .sort({ time: -1 }).limit(PAST_ENTRIES_READ).select('description category -_id').lean();
+
+    const seen = new Map();
+    for (const { description, category } of entries) {
+        const key = description.trim().toLowerCase();
+        if (!seen.has(key)) seen.set(key, { description, uses: new Map() });
+        const { uses } = seen.get(key);
+        uses.set(category, (uses.get(category) || 0) + 1);
+    }
+
+    // The sort is stable, so equal counts keep the newest category first.
+    return [...seen.values()].slice(0, PAST_DESCRIPTIONS_SENT).map(({ description, uses }) => ({
+        description,
+        category: [...uses].sort((a, b) => b[1] - a[1])[0][0],
+        type,
+    }));
+};
+
+// Takes no search text: the browser does the matching, so what is being typed never reaches a URL or a log.
+const getPastDescriptions = async (req, res, next) => {
+    try {
+        const [income, expense] = await Promise.all([
+            pastDescriptions(req.user.id, 'income'),
+            pastDescriptions(req.user.id, 'expense'),
+        ]);
+        res.status(200).json(BaseResponseDTO.success('Past descriptions', { descriptions: [...income, ...expense] }));
+    } catch (error) {
+        logger.error(`Get past descriptions error: ${error.message}`);
         res.status(500).json(BaseResponseDTO.error('Internal server error'));
     }
 }
@@ -1058,6 +1095,7 @@ module.exports = {
     seedCategory,
     getCategory,
     getSuggestedCategories,
+    getPastDescriptions,
     getByDate,
     getByTimeRange,
     deleteTransaction,
