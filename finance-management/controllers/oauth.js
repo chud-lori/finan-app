@@ -113,10 +113,10 @@ const readAuthorizeParams = (source) => ({
 // anywhere. A bad client_id or redirect_uri is shown to the user instead —
 // redirecting an unverified URI is how open-redirect phishing starts.
 const validateAuthorizeRequest = async (params) => {
-  // String() or a JSON body / bracketed query can smuggle a Mongo operator in
-  // and turn this lookup into a client enumerator.
-  const clientId = typeof params.client_id === 'string' ? params.client_id : null;
-  const client = clientId ? await OAuthClient.findOne({ clientId }).lean() : null;
+  if (Object.values(params).some(value => value != null && typeof value !== 'string')) {
+    return { fatal: 'Invalid request', detail: 'The application sent a request that Finan could not read.' };
+  }
+  const client = params.client_id ? await OAuthClient.findOne({ clientId: params.client_id }).lean() : null;
   if (!client) return { fatal: 'Unknown application', detail: 'The application asking for access is not registered with Finan.' };
   if (!params.redirect_uri || !client.redirectUris.some(uri => redirectUriMatches(params.redirect_uri, uri))) {
     return { fatal: 'Redirect mismatch', detail: 'The return address this application asked for is not one it registered.' };
@@ -267,6 +267,9 @@ const burnGrant = async (grant) => {
 const exchangeCode = async (req, res, client) => {
   const { code, redirect_uri, code_verifier } = req.body;
   if (!code || !code_verifier) return tokenError(res, 400, 'invalid_request', 'code and code_verifier are required');
+  if ([code, code_verifier, redirect_uri].some(value => typeof value !== 'string')) {
+    return tokenError(res, 400, 'invalid_request', 'code, code_verifier and redirect_uri must be strings');
+  }
 
   // Claim the code atomically. Checking `usedAt` and then writing it lets two
   // concurrent redemptions of a stolen code both pass the check and both mint
@@ -309,6 +312,7 @@ const exchangeCode = async (req, res, client) => {
 const refresh = async (req, res, client) => {
   const raw = req.body.refresh_token;
   if (!raw) return tokenError(res, 400, 'invalid_request', 'refresh_token is required');
+  if (typeof raw !== 'string') return tokenError(res, 400, 'invalid_request', 'refresh_token must be a string');
 
   // Revoke atomically for the same reason the authorization code is claimed
   // atomically: two concurrent refreshes must not both succeed.
@@ -346,8 +350,8 @@ const postToken = async (req, res) => {
     const client = await authenticateClient(req);
     if (!client) return tokenError(res, 401, 'invalid_client', 'Client authentication failed');
 
-    if (req.body.grant_type === 'authorization_code') return exchangeCode(req, res, client);
-    if (req.body.grant_type === 'refresh_token') return refresh(req, res, client);
+    if (req.body.grant_type === 'authorization_code') return await exchangeCode(req, res, client);
+    if (req.body.grant_type === 'refresh_token') return await refresh(req, res, client);
     return tokenError(res, 400, 'unsupported_grant_type', 'Supported: authorization_code, refresh_token');
   } catch (error) {
     logger.error(`OAuth token error: ${error.message}`);

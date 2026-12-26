@@ -83,18 +83,22 @@ const setGroupBudget = async (req, res) => {
     }
 
     const raw = req.body.amount;
-    if (raw == null || raw === '' || Number(raw) <= 0) {
-        await GroupBudget.deleteOne({ user: userId, group });
-        return res.json({ status: 1, data: { group, cap: null } });
-    }
-
-    const amount = Number(raw);
-    if (!Number.isFinite(amount) || amount < 0) {
+    if (raw != null && typeof raw !== 'number' && typeof raw !== 'string') {
         return res.status(400).json({ status: 0, message: 'amount must be a non-negative number' });
     }
-    const rounded = Math.round(amount);
 
     try {
+        if (raw == null || raw === '' || Number(raw) <= 0) {
+            await GroupBudget.deleteOne({ user: userId, group });
+            return res.json({ status: 1, data: { group, cap: null } });
+        }
+
+        const amount = Number(raw);
+        if (!Number.isFinite(amount)) {
+            return res.status(400).json({ status: 0, message: 'amount must be a non-negative number' });
+        }
+        const rounded = Math.round(amount);
+
         await GroupBudget.findOneAndUpdate(
             { user: userId, group },
             { $set: { amount: rounded } },
