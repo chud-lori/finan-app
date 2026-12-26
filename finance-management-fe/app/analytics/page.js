@@ -11,6 +11,7 @@ import Tooltip from '@/components/Tooltip';
 import RangeReport from '@/components/RangeReport';
 import AnalyticsFilterBar from '@/components/AnalyticsFilterBar';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
+import LoadFailed from '@/components/LoadFailed';
 import SpendingCalendar from '@/components/SpendingCalendar';
 import MoneyFlow from '@/components/MoneyFlow';
 import TopMerchants from '@/components/TopMerchants';
@@ -394,6 +395,9 @@ function AnalyticsPageInner() {
   const [periodTxns,  setPeriodTxns]  = useState(null);
   const [txnsLoading, setTxnsLoading] = useState(false);
   const [groupOf,     setGroupOf]     = useState(null); // lowercased category name → group; null = not loaded
+  const [txnsFailed,  setTxnsFailed]  = useState(false);
+  const [groupFailed, setGroupFailed] = useState(false);
+  const [filterAttempt, setFilterAttempt] = useState(0);
 
   const filtersActive = hasActiveFilters(filters);
   const periodKey     = `${tab}:${year}:${tab === 'Monthly' ? month : 'all'}`;
@@ -406,7 +410,10 @@ function AnalyticsPageInner() {
         key: periodKey,
         promise: getRangeTransactions(start, end)
           .then(res => res.data?.transactions ?? [])
-          .catch(() => []),
+          .catch(err => {
+            if (txnsCache.current.key === periodKey) txnsCache.current = { key: null, promise: null };
+            throw err;
+          }),
       };
     }
     return txnsCache.current.promise;
@@ -423,6 +430,7 @@ function AnalyticsPageInner() {
   useEffect(() => {
     // Clearing a filter mid-fetch must land the spinner — the in-flight `.then`
     // is cancelled and will never turn it off itself.
+    setTxnsFailed(false);
     if (tab === 'Range' || !filtersActive) { setTxnsLoading(false); return; }
     let cancelled = false;
     setTxnsLoading(true);
@@ -430,12 +438,17 @@ function AnalyticsPageInner() {
       if (cancelled) return;
       setPeriodTxns(txns);
       setTxnsLoading(false);
+    }).catch(() => {
+      if (cancelled) return;
+      setTxnsFailed(true);
+      setTxnsLoading(false);
     });
     return () => { cancelled = true; };
-  }, [tab, filtersActive, loadPeriodTxns]);
+  }, [tab, filtersActive, loadPeriodTxns, filterAttempt]);
 
   // Group lookup is only needed once a group filter is in play.
   useEffect(() => {
+    setGroupFailed(false);
     if (!filters.group || groupOf) return;
     listAllCategories()
       .then(res => {
@@ -443,8 +456,8 @@ function AnalyticsPageInner() {
         (res.data?.categories ?? []).forEach(c => { map[String(c.name).toLowerCase()] = c.group || 'other'; });
         setGroupOf(map);
       })
-      .catch(() => setGroupOf({}));
-  }, [filters.group, groupOf]);
+      .catch(() => setGroupFailed(true));
+  }, [filters.group, groupOf, filterAttempt]);
 
   // Filtering by group before the lookup lands would bucket everything as
   // "other" and flash a false empty state.
@@ -507,6 +520,7 @@ function AnalyticsPageInner() {
   // page must show the skeleton, not the unfiltered server payload under chips.
   const filteredView   = !!filteredTxns;
   const filterPending  = filtersActive && !filteredView;
+  const filterFailed   = filtersActive && (txnsFailed || (groupPending && groupFailed));
 
   // A group/category/amount filter can leave income only — deriving the chart
   // kind from `filters.type` alone would render an empty expense breakdown.
@@ -566,14 +580,19 @@ function AnalyticsPageInner() {
     });
     setDrilldownTxns([]);
     setLoadingDrilldown(true);
-    const txns = periodTxns ?? await loadPeriodTxns();
-    if (!periodTxns) setPeriodTxns(txns);
-    setDrilldownTxns(
-      applyFilters(txns, filters, groupOf ?? {})
-        .filter(t => t.type === kind && wanted.has(String(t.category ?? '').toLowerCase()))
-        .sort((a, b) => new Date(b.time) - new Date(a.time)),
-    );
-    setLoadingDrilldown(false);
+    try {
+      const txns = periodTxns ?? await loadPeriodTxns();
+      if (!periodTxns) setPeriodTxns(txns);
+      setDrilldownTxns(
+        applyFilters(txns, filters, groupOf ?? {})
+          .filter(t => t.type === kind && wanted.has(String(t.category ?? '').toLowerCase()))
+          .sort((a, b) => new Date(b.time) - new Date(a.time)),
+      );
+    } catch {
+      setDrilldown(d => d && { ...d, failed: true });
+    } finally {
+      setLoadingDrilldown(false);
+    }
   }, [periodTxns, loadPeriodTxns, filters, groupOf, periodLabel, kind, setDrilldown, setDrilldownTxns, setLoadingDrilldown]);
 
   // Merchant row → that merchant's own transactions. The card hands back the
@@ -584,14 +603,19 @@ function AnalyticsPageInner() {
     setDrilldown({ title: `Transactions — ${label}`, subtitle: periodLabel });
     setDrilldownTxns([]);
     setLoadingDrilldown(true);
-    const txns = periodTxns ?? await loadPeriodTxns();
-    if (!periodTxns) setPeriodTxns(txns);
-    setDrilldownTxns(
-      txns
-        .filter(t => wanted.has(String(t.id ?? t._id)))
-        .sort((a, b) => new Date(b.time) - new Date(a.time)),
-    );
-    setLoadingDrilldown(false);
+    try {
+      const txns = periodTxns ?? await loadPeriodTxns();
+      if (!periodTxns) setPeriodTxns(txns);
+      setDrilldownTxns(
+        txns
+          .filter(t => wanted.has(String(t.id ?? t._id)))
+          .sort((a, b) => new Date(b.time) - new Date(a.time)),
+      );
+    } catch {
+      setDrilldown(d => d && { ...d, failed: true });
+    } finally {
+      setLoadingDrilldown(false);
+    }
   }, [periodTxns, loadPeriodTxns, periodLabel, setDrilldown, setDrilldownTxns, setLoadingDrilldown]);
 
   // Yearly bar click → that month's transactions
@@ -612,7 +636,7 @@ function AnalyticsPageInner() {
         .sort((a, b) => new Date(b.time) - new Date(a.time));
       setDrilldownTxns(inMonth);
     } catch {
-      setDrilldownTxns([]);
+      setDrilldown(d => d && { ...d, failed: true });
     } finally {
       setLoadingDrilldown(false);
     }
@@ -713,12 +737,12 @@ function AnalyticsPageInner() {
             </div>
           )}
 
-          {error && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm border border-red-200">{error}</div>
-          )}
-
           {tab === 'Range' ? (
             <RangeReport />
+          ) : !loading && (error || filterFailed) ? (
+            <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+              <LoadFailed onRetry={() => { if (error) load(); if (filterFailed) setFilterAttempt(n => n + 1); }} />
+            </div>
           ) : loading || filterPending ? (
             <div className="space-y-5">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -991,6 +1015,7 @@ function AnalyticsPageInner() {
           subtitle={drilldown.subtitle}
           transactions={drilldownTxns}
           loading={loadingDrilldown}
+          failed={drilldown.failed}
           emptyText={filtersActive ? 'No transactions match these filters.' : 'No transactions here.'}
           onClose={() => setDrilldown(null)}
           footer={drilldownDashboardHref && (

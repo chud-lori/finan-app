@@ -2157,6 +2157,10 @@ An empty list means the user has no entries at all. Only then does the form show
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
 
+### A failed load is not an empty account
+
+When a request fails, the page shows `components/LoadFailed.js` with a Retry in place of the figures, the empty state or the form. Keep "failed" apart from "empty" in state: `null` means not known yet, and `[]` means the server said there is nothing. A form that saves what it holds (preferences, net worth, name and username) stays hidden until its data has loaded, because saving the defaults would overwrite the real values.
+
 ### Currency
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.

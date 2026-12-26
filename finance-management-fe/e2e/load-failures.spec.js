@@ -1,0 +1,154 @@
+// @ts-check
+// Every API call is answered here, so this runs without a backend or an account.
+const { test, expect } = require('@playwright/test');
+
+const PREFS = { currency: 'USD', numberFormat: 'dot', timezone: 'Europe/Paris', weekStartsOn: 'sunday', monthlyBudget: 1800, monthlyEmailReport: true };
+const TXN = { id: 't1', description: 'Fund top-up', category: 'food', type: 'expense', amount: 125, time: new Date().toISOString(), transaction_timezone: 'UTC' };
+
+/** @type {Record<string, any>} */
+const DATA = {
+  '/profile': { user: { name: 'sam', username: 'sam', email: 'sam@example.com' }, preferences: PREFS, identity: { monthsTracked: 3, avgMonthlyIncome: 4000, avgMonthlyExpense: 2500, avgSavingsRate: 37 }, account: {} },
+  '/networth': { assets: [{ label: 'Checking', amount: 4200, type: 'cash' }], liabilities: [], netWorth: 4200 },
+  '/networth/history': { history: [] },
+  '/transaction/active-months': { months: ['2026-05'] },
+  '/transaction/category': { categories: ['food', 'fund'] },
+  '/transaction/analytics': { monthStats: { income: 4000, expense: 2500 }, categories: [{ category: 'food', total: 2500, count: 3 }], monthly: [], availableYears: [2026] },
+  '/transaction/explain': { topCategories: [], rolling: { currentTotal: 0, priorTotal: 0 } },
+  '/transaction/runway': null,
+  '/transaction/anomalies': { count: 0, anomalies: [] },
+  '/transaction/ml-insights': { unavailable: true },
+  '/category/group-summary': { groups: [], total: 0 },
+  '/auth/sessions': { sessions: [{ id: 's1', isCurrent: true, lastSeen: new Date().toISOString(), device: { name: 'Work laptop', os: 'macOS' } }] },
+};
+
+/** `state.down` decides which paths fail, and can change while the page is open.
+ * @param {import('@playwright/test').Page} page @param {{ down: RegExp | null, txn?: any, expense?: number }} state */
+const serve = async (page, state) => {
+  /** @type {{ path: string, body: any }[]} */
+  const sent = [];
+  await page.addInitScript(() => { localStorage.setItem('username', 'sam'); localStorage.setItem('currency', 'USD'); });
+  await page.route(/\/api\//, (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const path = pathname.replace(/^.*\/api/, '');
+    if (!['GET', 'OPTIONS'].includes(request.method())) sent.push({ path, body: request.postDataJSON() });
+    if (request.method() === 'PATCH' && path.startsWith('/transaction/')) {
+      Object.assign(state.txn, request.postDataJSON());
+      state.expense = 0;
+    }
+    const fails = !path.startsWith('/auth/check') && state.down?.test(path);
+    const data = path === '/transaction'
+      ? { transactions: state.txn ? [state.txn] : [], balance: { amount: 900 }, monthlyIncome: 4000, monthlyExpense: state.expense ?? 0, monthlyBudget: 1800, total: state.txn ? 1 : 0, page: 1, totalPages: 1 }
+      : path in DATA ? DATA[path] : path.startsWith('/transaction/range') ? { transactions: [] } : {};
+    return route.fulfill({
+      status: fails ? 500 : 200,
+      headers: {
+        'access-control-allow-origin': new URL(request.frame().url()).origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE',
+      },
+      json: fails ? { status: 0, message: 'Internal server error' } : { status: 1, message: '', data },
+    });
+  });
+  return sent;
+};
+
+const EVERYTHING = /./;
+
+test('the dashboard says it could not load, then recovers', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: EVERYTHING, txn: { ...TXN } };
+  await serve(page, state);
+  await page.goto('/dashboard');
+  await expect(page.getByText('Could not load your data.')).toBeVisible();
+  await expect(page.getByText('Welcome to Finan App!')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('$0');
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Fund top-up').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('$900', { exact: true })).toBeVisible();
+});
+
+test('an empty month is not called a new account when the months did not load', async ({ page }) => {
+  await serve(page, { down: /active-months/ });
+  await page.goto('/dashboard');
+  await expect(page.getByText('No transactions for this month')).toBeVisible();
+  await expect(page.getByText('Welcome to Finan App!')).toHaveCount(0);
+});
+
+test('analytics says it could not load, then recovers', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: EVERYTHING };
+  await serve(page, state);
+  await page.goto('/analytics');
+  await expect(page.getByText('Could not load your data.')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('$0');
+  await expect(page.getByText('No income or spending recorded')).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('$4,000', { exact: true }).first()).toBeVisible();
+});
+
+test('a filter that could not load is not an empty result', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /range/ };
+  await serve(page, state);
+  await page.goto('/analytics?type=expense');
+  await expect(page.getByText('Could not load your data.')).toBeVisible();
+  await expect(page.getByText(/No transactions match/)).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText(/No transactions match/)).toBeVisible();
+});
+
+test('insights says what could not load, then recovers', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: EVERYTHING };
+  await serve(page, state);
+  await page.goto('/insights');
+  await expect(page.getByText('Could not load all of your insights.')).toBeVisible();
+  await expect(page.getByText('Could not load this section.')).toHaveCount(3);
+  await expect(page.getByText(/No spending data/)).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).first().click();
+  await expect(page.getByText(/No spending data/).first()).toBeVisible();
+  await expect(page.getByText(/Could not load/)).toHaveCount(0);
+});
+
+test('settings does not claim there are no sessions', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: EVERYTHING };
+  await serve(page, state);
+  await page.goto('/settings');
+  const sessions = page.getByRole('alert').filter({ hasText: 'Could not load your sessions.' });
+  await expect(sessions).toBeVisible();
+  await expect(page.getByText('No active sessions found.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+
+  state.down = null;
+  await sessions.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByText('Work laptop')).toBeVisible();
+});
+
+test('preferences cannot be saved until they have loaded', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: EVERYTHING };
+  const sent = await serve(page, state);
+  await page.goto('/profile');
+  const failed = page.getByRole('alert').filter({ hasText: 'Could not load your preferences.' });
+  await expect(failed).toBeVisible();
+  await expect(page.getByText('Add some transactions to see your financial identity.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save preferences' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /record this month/ })).toHaveCount(0);
+  await expect(page.getByTitle('Edit name & username')).toHaveCount(0);
+
+  state.down = null;
+  await failed.getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual(PREFS);
+});

@@ -23,6 +23,7 @@ import { CURRENCIES, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
+import LoadFailed from '@/components/LoadFailed';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
 import NetWorthTrendChart from '@/components/charts/NetWorthTrendChart';
@@ -554,7 +555,7 @@ function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, o
 
 // Net worth is declared profile data, so the editor lives beside the stat it feeds. Holdings come
 // from the page's own getNetWorth call; a save replaces both arrays and the server re-derives totals.
-function NetWorthCard({ netWorth, status, onSaved }) {
+function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
   const { formatAmount } = useCurrency();
   const [assets,      setAssets]      = useState([blankRow('cash')]);
   const [liabilities, setLiabilities] = useState([blankRow('loan')]);
@@ -593,9 +594,6 @@ function NetWorthCard({ netWorth, status, onSaved }) {
   const unencumbered = totalAssets > 0 ? Math.min(Math.round((Math.max(netTotal, 0) / totalAssets) * 100), 100) : 0;
 
   const handleSave = async () => {
-    // A failed read leaves the editor holding defaults, and saving is a full replace,
-    // so one save would write those defaults over real holdings.
-    if (status === 'error') return;
     setError(''); setNotice('');
     const half = [...assets, ...liabilities].find(r => !isBlankRow(r) && !r.label.trim());
     if (half) { setError('Every row needs a name before it can be saved.'); return; }
@@ -637,15 +635,18 @@ function NetWorthCard({ netWorth, status, onSaved }) {
     );
   }
 
+  // Saving replaces every holding, so the editor stays away until the real ones are here.
+  if (status === 'error') {
+    return (
+      <Card title="Net Worth" subtitle="What you own against what you owe">
+        <LoadFailed what="your net worth" onRetry={onRetry} />
+      </Card>
+    );
+  }
+
   return (
     <Card title="Net Worth" subtitle="What you own against what you owe, recorded once a month">
       <div className="space-y-4">
-        {status === 'error' && (
-          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm">
-            Your saved holdings could not be loaded, so saving is turned off to protect them. Reload the page to edit your net worth.
-          </div>
-        )}
-
         {/* Live headline, so the figure answers while you are still typing. */}
         <div className={`rounded-xl border p-4 text-center ${netTotal >= 0 ? 'border-teal-200 bg-teal-50' : 'border-rose-200 bg-rose-50'}`}>
           <p className="text-xs font-medium text-gray-500 mb-1">Net worth</p>
@@ -714,7 +715,7 @@ function NetWorthCard({ netWorth, status, onSaved }) {
               onAdd={() => setLiabilities(r => [...r, blankRow('loan')])} />
           </div>
 
-          <button type="button" onClick={handleSave} disabled={saving || status === 'error'}
+          <button type="button" onClick={handleSave} disabled={saving}
             className="w-full py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
             {saving && <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />}
             Save &amp; record this month
@@ -747,14 +748,13 @@ export default function ProfilePage() {
 
   const [profile,        setProfile]        = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const [profileError,   setProfileError]   = useState('');
 
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [identityFields,  setIdentityFields]  = useState({ name: '', username: '' });
   const [identitySaving,  setIdentitySaving]  = useState(false);
   const [identityError,   setIdentityError]   = useState('');
 
-  const [prefs,       setPrefs]       = useState({ currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false });
+  const [prefs,       setPrefs]       = useState(null); // null until loaded: saving defaults would overwrite the real ones
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [prefsSaved,  setPrefsSaved]  = useState(false);
   const [prefsError,  setPrefsError]  = useState('');
@@ -788,17 +788,29 @@ export default function ProfilePage() {
   // localStorage only — the backend keeps no export audit trail.
   const [lastExportAt, setLastExportAt] = useState(undefined); // undefined = not yet read
 
-  useEffect(() => {
-    setLastExportAt(getLastExportAt());
-
+  const loadProfile = useCallback(() => {
+    setLoadingProfile(true);
     getProfile()
       .then(res => {
         setProfile(res.data);
         if (res.data.preferences) setPrefs(res.data.preferences);
         if (res.data.user) setIdentityFields({ name: res.data.user.name || '', username: res.data.user.username || '' });
       })
-      .catch(e => setProfileError(e.message || 'Failed to load profile'))
+      .catch(() => {})
       .finally(() => setLoadingProfile(false));
+  }, []);
+
+  const loadNetWorth = useCallback(() => {
+    setNetWorthLoad('loading');
+    getNetWorth()
+      .then(res => { setNetWorth(res.data || null); setNetWorthLoad('ready'); })
+      .catch(() => setNetWorthLoad('error'));
+  }, []);
+
+  useEffect(() => {
+    setLastExportAt(getLastExportAt());
+    loadProfile();
+    loadNetWorth();
 
     getGamificationSummary()
       .then(res => {
@@ -806,11 +818,7 @@ export default function ProfilePage() {
         setStreak(res.data?.streak || null);
       })
       .catch(() => {});
-
-    getNetWorth()
-      .then(res => { setNetWorth(res.data || null); setNetWorthLoad('ready'); })
-      .catch(() => setNetWorthLoad('error'));
-  }, []);
+  }, [loadProfile, loadNetWorth]);
 
   const savePrefs = async () => {
     setPrefsSaving(true); setPrefsError(''); setPrefsSaved(false);
@@ -1006,13 +1014,13 @@ export default function ProfilePage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="text-lg font-bold text-gray-900 truncate">{toTitleCase(user.name || user.username || 'My Profile')}</p>
-                    <button onClick={() => { setIdentityFields({ name: user.name || '', username: user.username || '' }); setEditingIdentity(true); }}
+                    {profile && <button onClick={() => { setIdentityFields({ name: user.name || '', username: user.username || '' }); setEditingIdentity(true); }}
                       className="p-1 rounded-lg text-gray-400 hover:text-teal-600 hover:bg-teal-50 transition-colors shrink-0"
                       title="Edit name & username">
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                       </svg>
-                    </button>
+                    </button>}
                   </div>
                   {user.username && <p className="text-xs text-gray-400">@{user.username}</p>}
                   {user.email && (
@@ -1073,10 +1081,6 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {profileError && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm mb-4">{profileError}</div>
-          )}
-
           {/* ── 2-column grid on desktop ── */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
 
@@ -1092,6 +1096,8 @@ export default function ProfilePage() {
                       {[1,2,3,4].map(i => <div key={i} className="h-16 bg-gray-100 rounded-xl animate-pulse" />)}
                     </div>
                   </div>
+                ) : !profile ? (
+                  <LoadFailed what="your profile" onRetry={loadProfile} />
                 ) : !hasIdentityData ? (
                   <p className="text-sm text-gray-400 text-center py-4">Add some transactions to see your financial identity.</p>
                 ) : (
@@ -1143,11 +1149,14 @@ export default function ProfilePage() {
               </Link>
 
               {/* Net Worth: the stat above is read-only, this is where it is declared. */}
-              <NetWorthCard netWorth={netWorth} status={netWorthLoad} onSaved={setNetWorth} />
+              <NetWorthCard netWorth={netWorth} status={netWorthLoad} onSaved={setNetWorth} onRetry={loadNetWorth} />
 
               {/* Preferences */}
               <Card title="Preferences" subtitle="Currency, timezone & formatting">
-                <div className="space-y-3">
+                {!prefs ? (loadingProfile
+                  ? <div className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+                  : <LoadFailed what="your preferences" onRetry={loadProfile} />
+                ) : <div className="space-y-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">Currency</label>
                     <select value={prefs.currency} onChange={e => setPrefs(p => ({ ...p, currency: e.target.value }))}
@@ -1230,7 +1239,7 @@ export default function ProfilePage() {
                     {prefsSaving && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
                     {prefsSaved ? '✓ Saved!' : 'Save preferences'}
                   </button>
-                </div>
+                </div>}
               </Card>
 
             </div>
