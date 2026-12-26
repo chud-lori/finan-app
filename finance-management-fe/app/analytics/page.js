@@ -450,7 +450,9 @@ function AnalyticsPageInner() {
   // "other" and flash a false empty state.
   const groupPending = !!filters.group && !groupOf;
 
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
     // Range mode does its own fetching inside <RangeReport/>.
     if (tab === 'Range') { setLoading(false); return; }
     setLoading(true);
@@ -458,14 +460,15 @@ function AnalyticsPageInner() {
     try {
       const m   = tab === 'Monthly' ? month : null;
       const res = await getAnalytics(year, m);
+      if (thisLoad !== latestLoad.current) return;
       setData(res.data);
       if (res.data?.availableYears?.length) {
         setAvailableYears(res.data.availableYears);
       }
     } catch (err) {
-      setError(err.message);
+      if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
   }, [tab, year, month]);
 
@@ -473,10 +476,9 @@ function AnalyticsPageInner() {
 
   // Fetch comparison data when mode changes
   useEffect(() => {
-    if (tab !== 'Monthly' || compareMode === 'none') {
-      setCompData(null);
-      return;
-    }
+    setCompData(null);
+    if (tab !== 'Monthly' || compareMode === 'none') return;
+    let cancelled = false;
     setLoadingComp(true);
     let req;
     if (compareMode === 'last_month') {
@@ -488,9 +490,10 @@ function AnalyticsPageInner() {
       req = getAnalytics(year, null);
     }
     req
-      .then(res => setCompData(res.data))
-      .catch(() => setCompData(null))
-      .finally(() => setLoadingComp(false));
+      .then(res => { if (!cancelled) setCompData(res.data); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingComp(false); });
+    return () => { cancelled = true; };
   }, [compareMode, tab, month, year]);
 
   // Reset comparison when switching tab

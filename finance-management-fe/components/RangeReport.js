@@ -1,19 +1,9 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { getRangeTransactions, deleteTransaction } from '@/lib/api';
 import { formatDate, toTitleCase } from '@/lib/format';
+import { localDay, RANGE_PRESETS } from '@/lib/rangePresets';
 import { useFormatAmount } from '@/components/CurrencyContext';
-
-// Renders bare — the host page supplies the Navbar and heading.
-function fmt(d) { return d.toISOString().slice(0, 10); }
-
-const PRESETS = [
-  { label: 'Last 7 days',   range: () => { const e = new Date(), s = new Date(); s.setDate(e.getDate() - 6); return [fmt(s), fmt(e)]; } },
-  { label: 'Last 30 days',  range: () => { const e = new Date(), s = new Date(); s.setDate(e.getDate() - 29); return [fmt(s), fmt(e)]; } },
-  { label: 'This month',    range: () => { const n = new Date(); return [fmt(new Date(n.getFullYear(), n.getMonth(), 1)), fmt(n)]; } },
-  { label: 'Last 3 months', range: () => { const e = new Date(), s = new Date(); s.setMonth(e.getMonth() - 3); s.setDate(1); return [fmt(s), fmt(e)]; } },
-  { label: 'This year',     range: () => { const n = new Date(); return [fmt(new Date(n.getFullYear(), 0, 1)), fmt(n)]; } },
-];
 
 function CategoryBreakdown({ transactions }) {
   const formatAmount = useFormatAmount();
@@ -49,9 +39,10 @@ function CategoryBreakdown({ transactions }) {
   );
 }
 
+// Renders bare — the host page supplies the Navbar and heading.
 export default function RangeReport() {
   const formatAmount = useFormatAmount();
-  const today = fmt(new Date());
+  const today = localDay(new Date());
   const [start,    setStart]    = useState(today);
   const [end,      setEnd]      = useState(today);
   const [active,   setActive]   = useState(null);
@@ -61,13 +52,18 @@ export default function RangeReport() {
   const [deleting, setDeleting] = useState(null);
   const [typeFilter, setTypeFilter] = useState('all');
 
+  const latestLoad = useRef(0);
   const fetchRange = useCallback(async (s, e) => {
+    const thisLoad = ++latestLoad.current;
     setLoading(true); setError('');
     try {
       const res = await getRangeTransactions(s, e);
-      setResult(res.data);
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
+      if (thisLoad === latestLoad.current) setResult(res.data);
+    } catch (err) {
+      if (thisLoad === latestLoad.current) setError(err.message);
+    } finally {
+      if (thisLoad === latestLoad.current) setLoading(false);
+    }
   }, []);
 
   const handlePreset = (preset) => {
@@ -111,7 +107,7 @@ export default function RangeReport() {
 
       {/* Quick presets */}
       <div className="flex flex-wrap gap-2 mb-4">
-        {PRESETS.map(p => (
+        {RANGE_PRESETS.map(p => (
           <button key={p.label} onClick={() => handlePreset(p)}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-all ${
               active === p.label
