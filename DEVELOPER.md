@@ -1807,7 +1807,7 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | GET | `/.well-known/oauth-authorization-server` | — | — | RFC 8414 metadata |
 | GET | `/oauth/authorize` | 20/min per IP | session cookie | Consent screen. Logged out → `FE_URL/login?next=…`. An unregistered `redirect_uri` renders an error rather than redirecting |
 | POST | `/oauth/authorize` | 20/min per IP | session cookie | Approval. Requires the HMAC `consent_token` from the page; mints a 60s single-use code |
-| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier`, `redirect_uri` or `refresh_token` that is not a string gets 400 `invalid_request` |
+| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
 | POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development |
 | POST | `/oauth/revoke` | 20/min per IP | — | Revokes one token. Always 200, so it cannot be used to probe which tokens exist |
 | POST | `/mcp` | 120/min per user | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |

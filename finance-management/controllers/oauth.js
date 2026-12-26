@@ -267,8 +267,8 @@ const burnGrant = async (grant) => {
 const exchangeCode = async (req, res, client) => {
   const { code, redirect_uri, code_verifier } = req.body;
   if (!code || !code_verifier) return tokenError(res, 400, 'invalid_request', 'code and code_verifier are required');
-  if ([code, code_verifier, redirect_uri].some(value => typeof value !== 'string')) {
-    return tokenError(res, 400, 'invalid_request', 'code, code_verifier and redirect_uri must be strings');
+  if (typeof code !== 'string' || typeof code_verifier !== 'string') {
+    return tokenError(res, 400, 'invalid_request', 'code and code_verifier must be strings');
   }
 
   // Claim the code atomically. Checking `usedAt` and then writing it lets two
@@ -300,7 +300,8 @@ const exchangeCode = async (req, res, client) => {
   // second attempt.
   if (grant.expiresAt.getTime() <= Date.now()) return tokenError(res, 400, 'invalid_grant', 'Code expired');
   if (grant.clientId !== client.clientId) return tokenError(res, 400, 'invalid_grant', 'Code was issued to another client');
-  if (!redirectUriMatches(redirect_uri, grant.redirectUri)) return tokenError(res, 400, 'invalid_grant', 'redirect_uri mismatch');
+  // Its type is checked here, not above, so a spent code is still recognised when this field is missing or malformed.
+  if (typeof redirect_uri !== 'string' || !redirectUriMatches(redirect_uri, grant.redirectUri)) return tokenError(res, 400, 'invalid_grant', 'redirect_uri mismatch');
   if (!verifyPkce(code_verifier, grant.codeChallenge)) return tokenError(res, 400, 'invalid_grant', 'PKCE verification failed');
 
   const tokens = await issueTokenPair({

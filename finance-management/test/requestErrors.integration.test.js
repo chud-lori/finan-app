@@ -43,7 +43,7 @@ const withFailing = async (model, method, run) => {
 describe('Token endpoint input types', () => {
   const tokenRequest = (body) => chai.request(server).post('/oauth/token').send(body);
 
-  for (const field of ['code', 'code_verifier', 'redirect_uri']) {
+  for (const field of ['code', 'code_verifier']) {
     it(`rejects a non-string ${field}`, async () => {
       const { client_id } = await registerClient();
       for (const value of NON_STRINGS) {
