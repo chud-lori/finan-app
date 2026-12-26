@@ -2,9 +2,8 @@
 // figures from Snapshot, so each has to take the savings rows back out of
 // `byCategory` rather than trusting the `expense` total.
 //
-// Surplus (`controllers/recommendation.js`) and time-to-zero are deliberately
-// NOT covered: both answer "how much cash is left", and a savings transfer does
-// leave the account, so counting it there is correct.
+// The runway is deliberately NOT covered: it answers "how much cash is left", and
+// a savings transfer does leave the account, so counting it there is correct.
 const chai = require('chai');
 const chaiHttp = require('chai-http');
 const { expect } = require('chai');

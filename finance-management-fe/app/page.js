@@ -59,7 +59,6 @@ const TOOLS = [
   { icon: '🛒', name: 'Can I Afford This?', desc: 'Real-time budget check' },
   { icon: '📊', name: '50/30/20 Rule',      desc: 'Split income into buckets' },
   { icon: '🎯', name: 'Savings Goal',       desc: 'Timeline to any target' },
-  { icon: '📅', name: 'Daily Budget',       desc: 'Safe spend for rest of month' },
   { icon: '🛡️', name: 'Emergency Fund',     desc: '3–6 month safety net' },
   { icon: '💳', name: 'Debt Payoff',        desc: 'Snowball vs avalanche' },
   { icon: '🔥', name: 'FIRE Calculator',    desc: 'Financial independence number' },
@@ -408,7 +407,7 @@ export default function LandingPage() {
             <Reveal variant="blur" className="text-center mb-14">
               <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Planner</p>
               <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">Financial planning tools</h2>
-              <p className="text-gray-500 max-w-xl mx-auto">From daily spending checks to retirement planning — each tool gives instant, actionable numbers.</p>
+              <p className="text-gray-500 max-w-xl mx-auto">From a single purchase to retirement planning, each tool works out the numbers for you.</p>
             </Reveal>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-10">
               {TOOLS.map((t, i) => (

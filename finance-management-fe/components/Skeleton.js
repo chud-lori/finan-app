@@ -6,6 +6,10 @@ export function SkeletonBox({ className = '' }) {
   return <div className={`bg-gray-200 rounded-2xl animate-pulse ${className}`} />;
 }
 
+export function SkeletonBanner() {
+  return <div className="mb-6 h-24 bg-white rounded-2xl border border-gray-200 shadow-sm animate-pulse" />;
+}
+
 export function SkeletonStatCards() {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">

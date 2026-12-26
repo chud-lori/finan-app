@@ -529,55 +529,6 @@ const getRecurring = async (req, res) => {
     }
 };
 
-const getTimeToZero = async (req, res) => {
-    try {
-        const userTz = validTz(req.query.tz);
-        const cacheParams = `${userTz}`;
-        const cacheVersion = cache.version(req.user.id);
-        const cached = cache.get(req.user.id, 'ttz', cacheParams);
-        if (cached) return res.status(200).json(cached);
-
-        const balance = await Balance.findOne({ user: req.user.id });
-        if (!balance) {
-            return res.status(404).json(BaseResponseDTO.error('User balance not found'));
-        }
-
-        const now = moment().tz(userTz);
-        const thirtyDaysAgo = now.clone().subtract(30, 'days').toDate();
-
-        const recentExpenses = await Transaction.find({ user: req.user.id, type: 'expense', time: { $gte: thirtyDaysAgo } }).lean();
-        const totalSpent     = recentExpenses.reduce((s, t) => s + t.amount, 0);
-        const dailyBurnRate  = totalSpent / 30;
-
-        let daysToZero = null, projectedZeroDate = null, status = 'no_spend';
-
-        if (dailyBurnRate > 0) {
-            if (balance.amount <= 0) {
-                daysToZero = 0;
-                projectedZeroDate = now.toDate();
-                status = 'already_zero';
-            } else {
-                daysToZero = Math.floor(balance.amount / dailyBurnRate);
-                projectedZeroDate = now.clone().add(daysToZero, 'days').toDate();
-                status = daysToZero <= 7 ? 'critical' : daysToZero <= 30 ? 'warning' : 'safe';
-            }
-        }
-
-        const ttzResponse = BaseResponseDTO.success('Time to zero calculated', {
-            balance: balance.amount,
-            dailyBurnRate: Math.round(dailyBurnRate),
-            daysToZero,
-            projectedZeroDate,
-            status,
-        });
-        cache.set(req.user.id, 'ttz', cacheParams, ttzResponse, cacheVersion);
-        res.status(200).json(ttzResponse);
-    } catch (error) {
-        logger.error(`Get time to zero error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
-    }
-};
-
 // ── GET /api/transaction/active-months ────────────────────────────────────────
 // Returns sorted list of YYYY-MM strings that have at least one transaction (via snapshots)
 const getActiveMonths = async (req, res) => {
@@ -1271,7 +1222,6 @@ module.exports = {
     getAnomalies,
     getExplainability,
     getRecurring,
-    getTimeToZero,
     getActiveMonths,
     setBudget,
     getMLInsights,

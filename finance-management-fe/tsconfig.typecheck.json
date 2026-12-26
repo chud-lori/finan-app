@@ -20,6 +20,8 @@
     "lib/analyticsFilters.js",
     "lib/backupReminder.js",
     "lib/categorySpendRow.js",
+    "lib/dailyAllowance.js",
+    "lib/inTime.js",
     "lib/insightFeed.js",
     "lib/moneyFlow.js",
     "lib/monthTurn.js",

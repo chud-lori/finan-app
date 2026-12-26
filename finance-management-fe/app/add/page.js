@@ -415,7 +415,7 @@ export default function AddPage() {
   useEffect(() => {
     getPastDescriptions()
       .then(res => setPast(res.data?.descriptions ?? null))
-      .catch(() => {});
+      .catch(() => setPast(null));
   }, [savedCount]);
 
   const setCategory = (category) => setForm(f => ({ ...f, category, categoryFilled: false }));
