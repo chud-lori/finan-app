@@ -1793,7 +1793,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 | `get_ledger_range` | total count, first/last date, how many export pages it will take |
 | `export_transactions` | the whole ledger for analysis, oldest first, cursor-paged |
 
-`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's timestamp, not a numeric offset** — an offset skips or repeats rows when the ledger changes mid-walk. `get_ledger_range` exists so a caller can size the job before starting it.
+`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's time and id, not a numeric offset**: an offset skips or repeats rows when the ledger changes mid-walk, and a time alone skips rows that share it. `get_ledger_range` exists so a caller can size the job before starting it.
 
 Everything a tool returns travels to the model provider, so **`list_transactions` and `export_transactions` withhold `description` unless `include_descriptions: true` is passed.** Amounts and categories are aggregate-ish; free-text descriptions carry merchant names, people and places. Spend figures exclude savings-group outflow via `getSavingsCategoryNames`, so a tool cannot disagree with the app.
 

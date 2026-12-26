@@ -98,6 +98,10 @@ const addTransaction = async (req, res, next) => {
         if (!nameLower) {
             return res.status(400).json(BaseResponseDTO.error('Category is required'));
         }
+        // Checked again because lowercasing can lengthen a name.
+        if (nameLower.length > MAX_CATEGORY_LENGTH) {
+            return res.status(400).json(BaseResponseDTO.error(`category must be ${MAX_CATEGORY_LENGTH} characters or fewer`));
+        }
 
         // Validate currency
         const processedCurrency = transactionDTO.currency.toLowerCase();

@@ -5,6 +5,7 @@ const server = require('./server');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
 const Category = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
+const { findTool } = require('../services/mcp/tools');
 
 chai.use(chaiHttp);
 
@@ -37,6 +38,21 @@ describe('Ledger entries', () => {
             await drainBackgroundJobs();
 
             expect((await Category.findOne({ user, name: 'gym' }).lean()).group).to.equal('other');
+        });
+
+        it('keeps that group when it is chosen while every category is being classified', async () => {
+            await Category.create({ user, name: 'gym', group: 'other' });
+            const real = Category.bulkWrite;
+            Category.bulkWrite = async function (...args) {
+                await Category.updateOne({ user, name: 'gym' }, { group: 'other', groupOverridden: true });
+                return real.apply(this, args);
+            };
+            try {
+                await chai.request(server).post('/api/category/classify-all').set('Cookie', cookie);
+            } finally {
+                Category.bulkWrite = real;
+            }
+            expect(await Category.findOne({ user, name: 'gym' }).lean()).to.include({ group: 'other', groupOverridden: true });
         });
 
         it('still classifies a category nobody has set', async () => {
@@ -74,6 +90,18 @@ describe('Ledger entries', () => {
             }
         }
 
+        it('exports every entry once when many share a time', async () => {
+            const times = [];
+            let cursor;
+            do {
+                const page = await findTool('export_transactions').handler(user, { limit: 20, ...(cursor ? { cursor } : {}) });
+                times.push(...page.transactions.map(t => t.time));
+                cursor = page.next_cursor;
+            } while (cursor);
+            expect(times).to.have.length(125);
+            expect(times).to.deep.equal([...times].sort());
+        });
+
         it('reads the default order from an index, with and without a type', async () => {
             await Transaction.init();
             for (const filter of [{ user }, { user, type: 'expense' }]) {
@@ -91,10 +119,12 @@ describe('Ledger entries', () => {
             ['time zone', { transaction_timezone: 'Nowhere/None' }],
             ['time', { time: 'not a time' }],
             ['currency', { currency: '12$' }],
+            ['name, once lowercased,', { category: '\u0130'.repeat(60) }],
         ]) {
             it(`creates no category when the ${what} is not valid`, async () => {
+                const before = await Category.countDocuments({ user });
                 expect(await add({ category: 'brand new', ...over })).to.have.status(400);
-                expect(await Category.countDocuments({ user, name: 'brand new' })).to.equal(0);
+                expect(await Category.countDocuments({ user })).to.equal(before);
             });
         }
 

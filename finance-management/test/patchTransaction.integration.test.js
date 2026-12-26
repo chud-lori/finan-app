@@ -7,6 +7,7 @@ const server = require('./server');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
 const Balance = require('../models/balance.model');
 const Category = require('../models/category.model');
+const MLInsight = require('../models/mlinsight.model');
 const Snapshot = require('../models/snapshot.model');
 const Transaction = require('../models/transaction.model');
 
@@ -67,8 +68,9 @@ describe('Editing a transaction', () => {
         });
     }
 
-    it('refreshes both months when the date moves to another one', async () => {
+    it('refreshes both months, and drops their saved forecasts, when the date moves to another one', async () => {
         const id = await session.add();
+        await MLInsight.collection.insertMany(['2026-02', '2026-03', '2026-04'].map(yearMonth => ({ user: new mongoose.Types.ObjectId(session.user), yearMonth })));
 
         const res = await session.patch(id, { time: '2026-04-10 12:00:00' });
         await drainBackgroundJobs();
@@ -78,6 +80,7 @@ describe('Editing a transaction', () => {
         const april = await Snapshot.findOne({ user: session.user, yearMonth: '2026-04' }).lean();
         expect(march.expense).to.equal(0);
         expect(april.expense).to.equal(10);
+        expect((await MLInsight.find({ user: session.user }).lean()).map(i => i.yearMonth)).to.deep.equal(['2026-02']);
         expect(await balanceOf(session.user)).to.equal(-10);
     });
 
