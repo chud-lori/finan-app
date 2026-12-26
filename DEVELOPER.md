@@ -2161,9 +2161,11 @@ An empty list means the user has no entries at all. Only then does the form show
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
-Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field is `components/MoneyInput.js`: its value is a number, 0 shows as empty, and it regroups when the currency or number format changes. It wraps `formatAmountInput()`, `parseAmountInput()` and `amountInputMode()` from `lib/format.js`, which `/add` and `BalanceCard` call directly. A pasted `1,234.56` or `1.234,56` is read the way it was written, whatever the format setting. Never strip an amount down to its digits.
+Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field is `components/MoneyInput.js`: its value is a number, 0 shows as empty, and it regroups when the number format changes. `onChange(amount, text)` also gives the text, for a field where a typed 0 differs from an empty one. When the currency changes to one without cents, the field rounds the amount and reports it. Never strip an amount down to its digits.
 
-The server stores budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`.
+Typed text is read in the field's own format. In a currency without cents, typed cents stay on screen until the field loses focus and are never part of the value. A paste that replaces the whole field goes through `parsePastedAmount()`, which reads the text by itself: a last separator with one or two digits after it marks cents, and `1.500` or `1,500` is always 1500. A paste into the middle of an amount is treated as typing.
+
+The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Project totals, windfalls and the surplus nudge keep cents too. The `spent` and `remaining` figures of a group budget are still whole numbers.
 
 ### Spending calendar is derived client-side
 

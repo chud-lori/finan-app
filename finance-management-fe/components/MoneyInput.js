@@ -1,29 +1,59 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCurrency } from '@/components/CurrencyContext';
-import { amountInputMode, amountToInput, formatAmountInput, parseAmountInput } from '@/lib/format';
+import { amountCaret, amountInputMode, amountToInput, formatAmountInput, parseAmountInput, parsePastedAmount } from '@/lib/format';
 
-/** A text field for an amount. The value is a number, and 0 shows as empty. */
-export default function MoneyInput({ value, onChange, currency, numberFormat, ...props }) {
+/** A text field for an amount. The value is a number and 0 shows as empty; onChange also gets the text, to tell a typed 0 from an empty field. */
+export default function MoneyInput({ value, onChange, onBlur, currency: ownCurrency, numberFormat, ...props }) {
   const saved = useCurrency();
-  const format = [currency ?? saved.currency, numberFormat ?? saved.numberFormat];
+  const currency = ownCurrency ?? saved.currency;
+  const format = [currency, numberFormat ?? saved.numberFormat];
   const [typed, setTyped] = useState('');
 
   // The typed text stays only while it still means `value`, so a new value or number format rewrites it.
   const text = typed && parseAmountInput(typed, ...format) === value ? typed
     : value ? amountToInput(value, ...format) : '';
 
+  // A new currency may show fewer decimals, and the value must be the amount on screen.
+  const lastCurrency = useRef(currency);
+  useEffect(() => {
+    if (lastCurrency.current === currency) return;
+    lastCurrency.current = currency;
+    const shown = parseAmountInput(text, ...format);
+    if (value && shown !== value) onChange(shown, text);
+  });
+
+  const show = (input, next, caret) => {
+    // Written here first, because React moves the caret to the end when it writes a new text itself.
+    input.value = next;
+    input.setSelectionRange(caret, caret);
+    setTyped(next);
+    onChange(next ? parseAmountInput(next, ...format) : 0, next);
+  };
+
   return (
     <input
       type="text"
       autoComplete="off"
       {...props}
-      inputMode={amountInputMode(format[0])}
+      inputMode={amountInputMode(currency)}
       value={text}
       onChange={(e) => {
         const next = formatAmountInput(e.target.value, ...format);
-        setTyped(next);
-        onChange(next ? parseAmountInput(next, ...format) : 0);
+        show(e.target, next, amountCaret(e.target.value, e.target.selectionStart, next, ...format));
+      }}
+      onPaste={(e) => {
+        const input = e.currentTarget;
+        if (input.selectionEnd - input.selectionStart < input.value.length) return;
+        e.preventDefault();
+        const amount = parsePastedAmount(e.clipboardData.getData('text'), currency);
+        if (amount === null) return;
+        const next = amountToInput(amount, ...format);
+        show(input, next, next.length);
+      }}
+      onBlur={(e) => {
+        setTyped(text && amountToInput(value, ...format));
+        onBlur?.(e);
       }}
     />
   );

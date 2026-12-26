@@ -52,6 +52,8 @@ test('save and add another leaves a ready form', async ({ page }) => {
     await page.getByRole('button', { name: 'Save and add another' }).click();
     await expect(page.getByLabel('Amount')).toHaveValue('');
     await expect(page.getByLabel('Amount')).toBeFocused();
+    await page.getByLabel('Amount').blur();
+    await expect(page.getByLabel('Amount')).toHaveValue('');
     expect(saved).toHaveLength(count);
   }
   await expect(page.getByText('Transaction added').first()).toBeVisible();

@@ -10,6 +10,7 @@ import { useFormatAmount } from '@/components/CurrencyContext';
 import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
+import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import CashFlowCard from '@/components/CashFlowCard';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
@@ -477,7 +478,7 @@ const CAP_GROUPS = ['essential', 'discretionary', 'savings', 'social'];
 function GroupBudgetCaps({ data, onSave, savingGroup }) {
   const formatAmount = useFormatAmount();
   const [editing, setEditing] = useState(false);
-  const [drafts, setDrafts]   = useState({}); // group -> string being typed
+  const [drafts, setDrafts]   = useState({}); // group -> amount, 0 for no cap
 
   if (!data?.groups) return null;
   const byGroup = Object.fromEntries(data.groups.map(g => [g.group, g]));
@@ -485,17 +486,12 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
 
   const startEditing = () => {
     const seed = {};
-    for (const g of CAP_GROUPS) seed[g] = byGroup[g]?.cap != null ? String(byGroup[g].cap) : '';
+    for (const g of CAP_GROUPS) seed[g] = byGroup[g]?.cap ?? 0;
     setDrafts(seed);
     setEditing(true);
   };
 
-  const commit = async (group) => {
-    const raw = drafts[group];
-    const amount = raw === '' || raw == null ? 0 : Number(raw);
-    if (Number.isNaN(amount) || amount < 0) return;
-    await onSave(group, amount);
-  };
+  const commit = (group) => onSave(group, drafts[group] ?? 0);
 
   if (!hasCaps && !editing) {
     return (
@@ -527,7 +523,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
           <Tooltip text="Optional soft caps per spending group, on top of your single monthly budget. Leave a cap blank to remove it." align="left" fixed />
         </div>
         <button
-          onClick={() => setEditing(e => !e)}
+          onClick={() => editing ? setEditing(false) : startEditing()}
           className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 shrink-0"
         >
           {editing ? 'Done' : 'Edit caps'}
@@ -555,13 +551,11 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
                 )}
                 {editing && (
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min="0"
-                      inputMode="numeric"
+                    <MoneyInput
+                      aria-label={`Monthly cap for ${meta.label}`}
                       placeholder="No cap"
-                      value={drafts[group] ?? ''}
-                      onChange={(e) => setDrafts(d => ({ ...d, [group]: e.target.value }))}
+                      value={drafts[group] ?? 0}
+                      onChange={(amount) => setDrafts(d => ({ ...d, [group]: amount }))}
                       onBlur={() => commit(group)}
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                       disabled={busy}

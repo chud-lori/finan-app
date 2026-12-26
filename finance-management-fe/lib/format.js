@@ -32,25 +32,41 @@ export const hasCents = (currency) => minorDigits(currency) > 0;
 
 export const amountInputMode = (currency) => hasCents(currency) ? 'decimal' : 'numeric';
 
-// A finished amount in either style, 1,234.56 or 1.234,56, grouped or not. Typing never leaves the other style behind.
-const PASTED = /^(\d{1,3}(?:([.,])\d{3})+(?!\2)|\d{4,})[.,](\d{1,2})$/;
-
-/** Regroups an amount while it is being typed or pasted. */
+/** Regroups an amount while it is being typed. Without cents in the currency, typed ones stay on screen only. */
 export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
   const group = (digits) => digits && new Intl.NumberFormat(localeFor(currency, numberFormat)).format(Number(digits));
-  const places = minorDigits(currency);
   const mark = decimalMark(currency, numberFormat);
 
-  const pasted = PASTED.exec(text.replace(/[^\d.,]/g, '').replace(/^[.,]+/, ''));
-  if (pasted) return group(pasted[1].replace(/\D/g, '')) + (places ? mark + pasted[3] : '');
-  if (!places) return group(text.replace(/\D/g, ''));
-
   // A phone keypad offers the separator of the phone's language, so a trailing one always means cents.
-  const typed = /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
+  const typed = hasCents(currency) && /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
   const [whole, ...rest] = typed.split(mark);
   const digits = whole.replace(/\D/g, '');
   if (!rest.length) return group(digits);
-  return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, places);
+  return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, 2);
+};
+
+/** Where the caret goes once `text` is regrouped as `next`: after the same digits and decimal mark. */
+export const amountCaret = (text, caret, next, currency = 'IDR', numberFormat = 'dot') => {
+  if (caret === text.length) return next.length;
+  const mark = decimalMark(currency, numberFormat);
+  const counts = (char) => char === mark || /\d/.test(char);
+  let left = [...text.slice(0, caret)].filter(counts).length;
+  let at = 0;
+  while (left > 0 && at < next.length) if (counts(next[at++])) left -= 1;
+  return at;
+};
+
+// Whole thousands: 1.500 or 1,234,567. A lone separator before three digits groups, since cents never have three.
+const GROUPED = /^([1-9]\d{0,2}[.,]\d{3}|\d+([.,])\d+(\2\d+)*\2\d{3,})$/;
+
+/** The amount in a pasted text, read the way it was written, or null when it holds none. */
+export const parsePastedAmount = (text, currency = 'IDR') => {
+  const amount = text.replace(/[a-z]+\.?/gi, '').replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
+  if (!amount) return null;
+  const mark = GROUPED.test(amount) ? -1 : Math.max(amount.lastIndexOf('.'), amount.lastIndexOf(','));
+  const whole = (mark < 0 ? amount : amount.slice(0, mark)).replace(/\D/g, '');
+  const cents = mark < 0 || !hasCents(currency) ? '' : amount.slice(mark + 1);
+  return toCents(Number(`${whole}.${cents}`));
 };
 
 /** A stored amount as formatAmountInput would have left it. */
@@ -61,9 +77,8 @@ export const amountToInput = (amount, currency = 'IDR', numberFormat = 'dot') =>
 
 /** Reads back what formatAmountInput wrote. */
 export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
-  if (!minorDigits(currency)) return Number(text.replace(/\D/g, ''));
   const [whole, cents = ''] = text.split(decimalMark(currency, numberFormat));
-  return Number(`${whole.replace(/\D/g, '')}.${cents}`);
+  return Number(`${whole.replace(/\D/g, '')}.${hasCents(currency) ? cents : ''}`);
 };
 
 // A plain count, grouped the same way as the amounts beside it.

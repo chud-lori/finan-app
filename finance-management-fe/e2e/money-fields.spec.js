@@ -24,7 +24,7 @@ const serve = async (page, preferences, answers = {}) => {
         : pathname.endsWith('/api/transaction') ? { transactions: [TXN], balance: { amount: 900 }, monthlyIncome: 0, monthlyExpense: 12.5, monthlyBudget: 1800.5, total: 1, page: 1, totalPages: 1 }
           : pathname.endsWith('/transaction/category') ? { categories: ['food', 'fund'] }
             : pathname.endsWith('/transaction/months') ? { months: ['2026-05'] }
-              : pathname.includes('/goal') ? { goals: [{ id: 'g1', description: 'Laptop', price: 1500, savedAmount: 100.1, progress: 7, achieve: 0 }] }
+              : pathname.includes('/goal') ? { goals: [{ id: 'g1', description: 'Laptop', price: 1500, savedAmount: 0.7, progress: 0, achieve: 0 }] }
                 : { user: { name: 'sam' }, preferences, identity: {}, categories: [], history: [] };
     return route.fulfill({
       headers: {
@@ -37,6 +37,14 @@ const serve = async (page, preferences, answers = {}) => {
     });
   });
   return { sent, last: () => sent.at(-1)?.body };
+};
+
+/** @param {import('@playwright/test').Locator} field @param {string} text */
+const paste = async (field, text) => {
+  await field.page().context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await field.page().evaluate((value) => navigator.clipboard.writeText(value), text);
+  await field.selectText();
+  await field.press('ControlOrMeta+v');
 };
 
 const USD = { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 1800.5 };
@@ -54,9 +62,9 @@ test('a goal keeps the cents that were typed', async ({ page }) => {
   await expect(target).toHaveValue('');
 
   await page.getByTitle('Add savings').click();
-  await page.getByLabel('Amount to add to Laptop').fill('0.20');
+  await page.getByLabel('Amount to add to Laptop').fill('0.10');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(api.last).toEqual({ savedAmount: 100.3 });
+  await expect.poll(api.last).toEqual({ savedAmount: 0.8 });
 });
 
 test('planner tools read cents, and years and percentages still work', async ({ page }) => {
@@ -91,8 +99,11 @@ test('net worth keeps cents, and pasted amounts mean what they say', async ({ pa
   await expect(page.getByLabel('Asset 1 amount')).toHaveValue('4,200.55');
   await page.getByRole('button', { name: '+ Add row' }).first().click();
   await page.getByLabel('Asset 2 name').fill('Fund');
-  await page.getByLabel('Asset 2 amount').fill('1.234,56');
-  await expect(page.getByLabel('Asset 2 amount')).toHaveValue('1,234.56');
+  const amount = page.getByLabel('Asset 2 amount');
+  for (const [text, shown] of [['12,50', '12.50'], ['1,5', '1.50'], ['1.234.567', '1,234,567'], ['1.500', '1,500'], ['Rp 1.234,56', '1,234.56']]) {
+    await paste(amount, text);
+    await expect(amount).toHaveValue(shown);
+  }
   await page.getByRole('button', { name: /record this month/ }).click();
   await expect.poll(() => api.last()?.assets?.map((/** @type {any} */ a) => a.amount)).toEqual([4200.55, 1234.56]);
 });
@@ -141,8 +152,83 @@ test('rupiah is typed and grouped as before', async ({ page }) => {
   await expect(spend).toHaveValue('12.500');
   await spend.press('Backspace');
   await expect(spend).toHaveValue('1.250');
-  await spend.fill('Rp 1.500.000,00');
+  await paste(spend, 'Rp 1.500.000,00');
+  await expect(spend).toHaveValue('1.500.000');
+  await spend.clear();
+  await spend.pressSequentially('1500000,00');
+  await expect(spend).toHaveValue('1.500.000,00');
+  await spend.blur();
   await expect(spend).toHaveValue('1.500.000');
   await page.getByRole('button', { name: 'Analyse' }).click();
   await expect.poll(api.last).toEqual({ monthly: 5000000, spend: 1500000 });
+});
+
+test('the caret stays where the digits are typed', async ({ page }) => {
+  await serve(page, USD);
+  await page.goto('/recommendation?tool=goal');
+  const target = page.getByPlaceholder('Target amount');
+  await target.pressSequentially('1234.50');
+  await target.evaluate((/** @type {HTMLInputElement} */ input) => input.setSelectionRange(1, 1));
+  await target.pressSequentially('789');
+  await expect(target).toHaveValue('1,789,234.50');
+  await target.press('Backspace');
+  await expect(target).toHaveValue('178,234.50');
+  await target.pressSequentially('x6');
+  await expect(target).toHaveValue('1,786,234.50');
+});
+
+test('a currency without cents sends the whole amount it shows', async ({ page }) => {
+  const api = await serve(page, USD);
+  await page.goto('/profile');
+  const budget = page.getByLabel(/Monthly budget/);
+  await expect(budget).toHaveValue('1,800.50');
+  await page.getByLabel('Currency').selectOption('IDR');
+  await expect(budget).toHaveValue('1.801');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect.poll(api.last).toMatchObject({ currency: 'IDR', monthlyBudget: 1801 });
+});
+
+test('a new entry and the balance check read a paste the same way', async ({ page }) => {
+  const api = await serve(page, USD);
+  await page.goto('/add');
+  await paste(page.getByLabel('Amount', { exact: true }), '12,50');
+  await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('12.50');
+
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: 'Correct your balance' }).click();
+  const actual = page.getByLabel('How much do you have right now?');
+  const update = page.getByRole('button', { name: 'Update balance' });
+  await expect(update).toBeDisabled();
+  await paste(actual, '12,50');
+  await expect(actual).toHaveValue('12.50');
+  await actual.fill('0');
+  await actual.blur();
+  await expect(actual).toHaveValue('0');
+  await update.click();
+  await expect.poll(api.last).toEqual({ amount: 0 });
+});
+
+test('a project budget and a group cap keep cents', async ({ page }) => {
+  const api = await serve(page, USD, {
+    '/projects': { projects: [] },
+    '/group-budget': { hasCaps: true, groups: [{ group: 'social', cap: 40.25, spent: 0, pct: 0, over: false }] },
+    '/ml-insights': { unavailable: true },
+    '/runway': null,
+    '/anomalies': { count: 0, anomalies: [] },
+    '/explain': { topCategories: [], rolling: { currentTotal: 0, priorTotal: 0 } },
+    '/group-summary': { groups: [], total: 0 },
+  });
+  await page.goto('/projects');
+  await page.getByRole('button', { name: 'Start one' }).click();
+  await page.getByLabel('Name').fill('Workshop');
+  await page.getByLabel('Budget (optional)').pressSequentially('1250.75');
+  await expect(page.getByLabel('Budget (optional)')).toHaveValue('1,250.75');
+
+  await page.goto('/insights');
+  await page.getByRole('button', { name: 'Edit caps' }).click();
+  const cap = page.getByLabel('Monthly cap for Social');
+  await expect(cap).toHaveValue('40.25');
+  await cap.fill('50.5');
+  await cap.press('Enter');
+  await expect.poll(api.last).toEqual({ amount: 50.5 });
 });
