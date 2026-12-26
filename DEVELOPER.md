@@ -1567,6 +1567,8 @@ bun run test:app
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
+| `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
+| `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
 | `insightDismissal.integration.test.js` | Insight dismissal: typed record, expiry windows, per-user isolation, undo, pace suppression in `/explain` |
 
@@ -1600,6 +1602,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
+| `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
 ### Type checking (opt-in, per file)
 
@@ -1883,6 +1886,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included |
 | GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
+| GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
 | POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
 | GET | `/api/transaction/date/:date` | — | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
 | GET | `/api/transaction/range/:start/:end` | 60/min | ✓ | Transactions in date range (`YYYY-MM-DD`) with income/expense summary. Unpaginated — the whole range comes back, which is what the spending calendar needs. Query: `?tz=IANA` bounds the range in the user's zone (defaults to UTC) |
@@ -2003,6 +2007,11 @@ matching at runtime (users name things anything); legacy emergency-named goals w
 flagged once by the `migrateGoalKinds` startup migration. The CTA carries
 `?tool=emergency&monthly=&saved=` so the Emergency Fund tool prefills and offers a
 one-click "Track this as a goal", which saves with `kind: 'emergency'`.
+
+**Coming-back nudge (`no_activity`).** Shown when the newest entry is more than 7 days
+old. A new entry dated today removes it. A user with no entries does not get it: the
+dashboard's own welcome already asks for the first one. Its text does not mention
+streaks or missed days.
 
 **Surplus-sweep nudge (`surplus_sweep`).** When the last completed month ran a
 surplus (`Snapshot.income − Snapshot.expense > 0`) and the user has an unachieved
@@ -2126,6 +2135,12 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 ### Prefilling the Add form
 
 `setAddPrefill()` in `lib/addPrefill.js` hands a type, description, category and amount to `/add`, which reads it once and always uses today's date. It is held in memory, not in the URL, so amounts and descriptions stay out of browser history and server logs. Nothing is saved until the user submits. "Log it" on a recurring bill uses the detected merchant name, which the detector groups with the earlier charges, so saving clears a missing alert.
+
+### Past entries on the Add form
+
+`/add` fetches `GET /api/transaction/descriptions` when the form opens, and again after "Save and add another". Matching happens in the browser, so what the user types never reaches a URL or a log. Choosing a past entry fills the description and category, never the amount, and it leaves a category the user picked by hand (or that came with a prefill) alone.
+
+An empty list means the user has no entries at all. Only then does the form show the currency picker, which saves through `PATCH /api/profile/preferences`. A failed request shows neither.
 
 ### A failed session check is not a logout
 

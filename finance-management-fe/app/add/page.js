@@ -1,11 +1,11 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import DateTimePicker from '@/components/DateTimePicker';
-import { addTransaction, getCategories, getCategorySuggestions, getTransactions } from '@/lib/api';
-import { amountInputMode, amountToInput, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
+import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getTransactions, updatePreferences } from '@/lib/api';
+import { CURRENCIES, amountInputMode, amountToInput, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
@@ -145,6 +145,111 @@ function CategoryCombobox({ value, onChange, categories }) {
   );
 }
 
+// Four rows end above the save button on a phone.
+const MAX_MATCHES = 4;
+
+function DescriptionInput({ value, onChange, onPick, past, showCategory }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listRef = useRef(null);
+  const listId = useId();
+
+  const typed = value.trim().toLowerCase();
+  const startsWithTyped = (p) => p.description.toLowerCase().startsWith(typed);
+  const matches = open && typed
+    ? past
+      .filter(p => p.description.toLowerCase().includes(typed))
+      .sort((a, b) => startsWithTyped(b) - startsWithTyped(a))
+      .slice(0, MAX_MATCHES)
+    : [];
+
+  // On a phone the keyboard and the bottom bar can sit on top of the list.
+  useEffect(() => {
+    listRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [matches.length]);
+
+  const show = (visible) => {
+    setOpen(visible);
+    setActive(-1);
+  };
+
+  const pick = (entry) => {
+    onPick(entry);
+    show(false);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' && !matches.length) return show(true);
+    if (!matches.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const last = matches.length - 1;
+      setActive(e.key === 'ArrowDown' ? (active >= last ? 0 : active + 1) : (active <= 0 ? last : active - 1));
+    } else if (e.key === 'Enter' && matches[active]) {
+      e.preventDefault();
+      pick(matches[active]);
+    } else if (e.key === 'Escape') {
+      show(false);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        role="combobox"
+        aria-label="Description"
+        aria-autocomplete="list"
+        aria-expanded={matches.length > 0}
+        aria-controls={listId}
+        aria-activedescendant={matches[active] ? `${listId}-${active}` : undefined}
+        autoComplete="off"
+        required
+        value={value}
+        onChange={(e) => { onChange(e.target.value); show(true); }}
+        onKeyDown={handleKeyDown}
+        onBlur={() => show(false)}
+        placeholder="e.g. Grocery shopping"
+        className={inputCls}
+      />
+      <p role="status" className="sr-only">
+        {matches.length > 0 && `${matches.length} past ${matches.length === 1 ? 'entry' : 'entries'} to choose from`}
+      </p>
+      {matches.length > 0 && (
+        <ul
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label="Past entries"
+          className="absolute z-20 top-full mt-1.5 w-full scroll-mb-24 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden"
+        >
+          {matches.map((p, i) => (
+            <li
+              key={p.description}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(p)}
+              className={`flex items-center justify-between gap-3 min-h-11 px-3.5 text-sm cursor-pointer ${
+                i === active ? 'bg-teal-700 text-white' : 'text-gray-900 hover:bg-gray-50'
+              }`}
+            >
+              <span className="truncate">{p.description}</span>
+              {showCategory && (
+                <span className={`shrink-0 max-w-[45%] truncate text-xs ${i === active ? 'text-white' : 'text-gray-600'}`}>
+                  {toTitleCase(p.category)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Display hint only — the authoritative savings grouping is the category's server-side `group`.
 const SAVINGS_HINT_TERMS = [
   'saving', 'tabungan', 'nabung', 'menabung',
@@ -272,9 +377,11 @@ export default function AddPage() {
   const router = useRouter();
   const toast = useToast();
   const amountRef = useRef(null);
-  const { currency, numberFormat } = useCurrency();
+  const { currency, numberFormat, refreshCurrency } = useCurrency();
   const [categories, setCategories]   = useState([]);
   const [suggestions, setSuggestions] = useState([]);
+  const [past, setPast] = useState(null); // null = not known, [] = no entries yet
+  const [newCurrency, setNewCurrency] = useState(null); // set while it is being saved
   const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [form, setForm] = useState(() => {
     const prefill = takeAddPrefill();
@@ -283,6 +390,7 @@ export default function AddPage() {
       amount: prefill ? amountToInput(prefill.amount, currency, numberFormat) : '',
       type: prefill?.type ?? 'expense',
       category: prefill?.category?.toLowerCase() ?? '',
+      categoryFilled: false, // true when a past entry chose it, so the next one may replace it
       time: new Date(),
     };
   });
@@ -303,6 +411,42 @@ export default function AddPage() {
       .then(res => setSuggestions(res.data?.suggestions || []))
       .catch(() => {});
   }, [form.type]);
+
+  useEffect(() => {
+    getPastDescriptions()
+      .then(res => setPast(res.data?.descriptions ?? null))
+      .catch(() => {});
+  }, [savedCount]);
+
+  // "1.500" is a different number in another currency, so a typed amount is rewritten when it changes.
+  const writtenIn = useRef({ currency, numberFormat });
+  useEffect(() => {
+    const from = writtenIn.current;
+    writtenIn.current = { currency, numberFormat };
+    setForm(f => f.amount
+      ? { ...f, amount: amountToInput(parseAmountInput(f.amount, from.currency, from.numberFormat), currency, numberFormat) }
+      : f);
+  }, [currency, numberFormat]);
+
+  const setCategory = (category) => setForm(f => ({ ...f, category, categoryFilled: false }));
+  const canFillCategory = !form.category || form.categoryFilled;
+
+  const pickPast = ({ description, category }) =>
+    setForm(f => ({ ...f, description, ...(canFillCategory && { category, categoryFilled: true }) }));
+
+  const changeCurrency = async (code) => {
+    if (newCurrency || loading) return;
+    setError('');
+    setNewCurrency(code);
+    try {
+      await updatePreferences({ currency: code });
+      await refreshCurrency();
+    } catch (err) {
+      setError(err.message || 'Failed to save the currency');
+    } finally {
+      setNewCurrency(null);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -403,16 +547,32 @@ export default function AddPage() {
                         className="w-full pl-12 pr-4 py-4 rounded-xl border border-gray-300 text-2xl font-bold text-gray-900 placeholder:text-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white"
                       />
                     </div>
+                    {past?.length === 0 && savedCount === 0 && !success && (
+                      <div className="mt-3">
+                        <label htmlFor="first-currency" className="block text-sm font-medium text-gray-700 mb-1.5">Your currency</label>
+                        <select
+                          id="first-currency"
+                          aria-describedby="first-currency-note"
+                          value={newCurrency ?? currency}
+                          onChange={(e) => changeCurrency(e.target.value)}
+                          className={inputCls}
+                        >
+                          {CURRENCIES.map(c => <option key={c} value={c}>{c} ({currencyNames.of(c)})</option>)}
+                        </select>
+                        <p id="first-currency-note" className="mt-1.5 text-xs text-gray-600">
+                          Check this before your first entry. Changing it later does not convert saved amounts.
+                        </p>
+                      </div>
+                    )}
                   </Field>
 
                   <Field label="Description">
-                    <input
-                      type="text"
-                      required
+                    <DescriptionInput
                       value={form.description}
-                      onChange={(e) => setForm({ ...form, description: e.target.value })}
-                      placeholder="e.g. Grocery shopping"
-                      className={inputCls}
+                      onChange={(description) => setForm(f => ({ ...f, description }))}
+                      onPick={pickPast}
+                      past={(past ?? []).filter(p => p.type === form.type)}
+                      showCategory={canFillCategory}
                     />
                   </Field>
 
@@ -425,7 +585,7 @@ export default function AddPage() {
                             <button
                               key={s}
                               type="button"
-                              onClick={() => setForm(f => ({ ...f, category: s }))}
+                              onClick={() => setCategory(s)}
                               className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
                                 form.category === s
                                   ? 'bg-teal-600 text-white border-teal-600'
@@ -440,7 +600,7 @@ export default function AddPage() {
                     )}
                     <CategoryCombobox
                       value={form.category}
-                      onChange={(val) => setForm(f => ({ ...f, category: val }))}
+                      onChange={setCategory}
                       categories={[...new Set([form.category, ...categories, ...suggestions].filter(Boolean))]}
                     />
                     {/* Savings-visibility nudge: recording a full income and logging
@@ -472,7 +632,7 @@ export default function AddPage() {
                   {/* Submit — dominant */}
                   <button
                     type="submit"
-                    disabled={loading || success || !form.category.trim()}
+                    disabled={loading || success || !!newCurrency || !form.category.trim()}
                     className="w-full py-3.5 rounded-xl bg-teal-600 text-white font-bold hover:bg-teal-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-teal-200"
                   >
                     {loading ? (
@@ -492,7 +652,7 @@ export default function AddPage() {
                   <button
                     type="submit"
                     value="another"
-                    disabled={loading || success || !form.category.trim()}
+                    disabled={loading || success || !!newCurrency || !form.category.trim()}
                     className="w-full py-3 -mt-2 rounded-xl border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Save and add another
@@ -512,6 +672,8 @@ export default function AddPage() {
     </AuthGuard>
   );
 }
+
+const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white';
 
