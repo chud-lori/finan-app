@@ -1,10 +1,15 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
 import { runwayBreakdown, forecastBreakdown, budgetStatus, billSchedule } from '@/lib/cashFlow';
 import { cadenceLabel } from '@/lib/format';
-import BalanceProjectionChart from '@/components/charts/BalanceProjectionChart';
+
+const BalanceProjectionChart = dynamic(() => import('@/components/charts/BalanceProjectionChart'), {
+  ssr: false,
+  loading: () => <div className="h-[150px] rounded-xl bg-gray-100 dark:bg-slate-800 animate-pulse" />,
+});
 
 const STATUS = {
   healthy:  { label: 'On track', bg: 'bg-emerald-50 dark:bg-emerald-950/30', border: 'border-emerald-200 dark:border-emerald-800', dot: 'bg-emerald-400', text: 'text-emerald-700 dark:text-emerald-400' },
