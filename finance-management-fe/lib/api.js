@@ -242,9 +242,6 @@ export const getExplainability = (month = null) => {
 export const getRecurring = () =>
   apiFetch(`/api/transaction/recurring?tz=${encodeURIComponent(browserTz())}`);
 
-export const getTimeToZero = () =>
-  apiFetch(`/api/transaction/time-to-zero?tz=${encodeURIComponent(browserTz())}`);
-
 // Money Recap — monthly in-app "wrapped". Pass a YYYY-MM month, or omit for the
 // most recent complete month.
 /** @param {string|null} [month] */

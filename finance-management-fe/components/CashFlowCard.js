@@ -1,7 +1,5 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { getRunway } from '@/lib/api';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
 import { runwayBreakdown, forecastBreakdown, budgetStatus, billSchedule } from '@/lib/cashFlow';
@@ -181,19 +179,8 @@ function MonthEnd({ forecast, mlLoading, mlAvailable, formatAmount }) {
   );
 }
 
-export default function CashFlowCard({ forecast, mlLoading, mlAvailable, headerRight }) {
+export default function CashFlowCard({ runway: data, loading, forecast, mlLoading, mlAvailable, headerRight }) {
   const formatAmount = useFormatAmount();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let alive = true;
-    getRunway()
-      .then((res) => { if (alive) setData(res.data); })
-      .catch(() => { if (alive) setData(null); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, []);
 
   if (loading) {
     return (

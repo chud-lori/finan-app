@@ -10,7 +10,10 @@ import { capitalizeFirst as cap } from './format';
  * @typedef {{ totalOutcome?: number, summary?: string, topCategories?: ExplainCategory[],
  *   rolling?: { days?: number, currentTotal?: number, priorTotal?: number } }} Explain
  * @typedef {{ id?: string, category?: string|null, amount?: number|null, description?: string }} Alert
- * @typedef {{ status: string, balance: number, dailyBurnRate: number, daysToZero: number|null }} TimeToZero
+ * `runwayDays` is null when the balance stays above zero for all of `horizonDays`.
+ * @typedef {{ status: string, regularIncome: boolean, currentBalance: number, discretionaryDaily: number,
+ *   runwayDays: number|null, horizonDays: number,
+ *   projection: { horizonDays: number, bills: { amount: number }[] } }} Runway
  * `over_budget`, `variance` and `pct_of_budget` are set only for a user who has a budget.
  * @typedef {{ available?: boolean, forecast?: number, budget?: number|null, trend?: string,
  *   over_budget?: boolean, variance?: number, pct_of_budget?: number }} Forecast
@@ -121,9 +124,9 @@ export const selectTopInsights = (insights, floor, limit = FEED_SIZE) =>
       b.amountAtStake - a.amountAtStake)
     .slice(0, limit);
 
-/** @param {TimeToZero|null|undefined} ttz @returns {number} */
-const monthlyBurn = (ttz) =>
-  Math.max(Math.abs(ttz?.balance ?? 0), (ttz?.dailyBurnRate ?? 0) * 30);
+/** @param {Runway} runway @returns {number} */
+const monthlyOutgoings = ({ discretionaryDaily, projection }) =>
+  discretionaryDaily * 30 + projection.bills.reduce((sum, b) => sum + b.amount, 0) * 30 / projection.horizonDays;
 
 /** @param {ExplainCategory} category @param {ChangeDetail} change */
 const changeLine = (category, change) =>
@@ -139,14 +142,14 @@ const categoryBaseline = (category, kind) => ({
 
 /**
  * @param {Explain|null|undefined} explain
- * @param {TimeToZero|null|undefined} ttz
+ * @param {Runway|null|undefined} runway
  * @param {AnomalyReport|null|undefined} anomaly
  * @param {MlInsight|null|undefined} ml
  * @param {Recurring|null|undefined} recurring
  * @param {FormatAmount} formatAmount
  * @returns {Insight[]}
  */
-export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount) {
+export function buildInsights(explain, runway, anomaly, ml, recurring, formatAmount) {
   /** @type {Insight[]} */
   const insights = [];
   const daysElapsed = new Date().getDate();
@@ -174,21 +177,25 @@ export function buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount
     });
   }
 
-  if (ttz) {
-    const burn = monthlyBurn(ttz);
-    const runway = {
-      kind: 'runway', subject: 'balance', amountAtStake: burn,
-      baseline: { value: ttz.dailyBurnRate ?? null, kind: 'daily-burn', periods: 30, txCount: null },
+  const outgoings = runway ? monthlyOutgoings(runway) : 0;
+  if (runway && outgoings > 0) {
+    const { status, runwayDays, currentBalance } = runway;
+    const line = {
+      kind: 'runway', subject: 'balance', amountAtStake: Math.max(Math.abs(currentBalance), outgoings),
+      baseline: { value: runway.discretionaryDaily, kind: 'daily-burn', periods: 30, txCount: null },
       anchor: 'runway', cta: 'See runway',
     };
-    if (ttz.status === 'critical') {
-      add({ ...runway, level: 'danger', icon: '🔥', text: `You're on track to overspend — balance runs out in ${ttz.daysToZero} days at ${formatAmount(ttz.dailyBurnRate)} a day` });
-    } else if (ttz.status === 'already_zero') {
-      add({ ...runway, level: 'danger', icon: '🔥', text: `Your balance is already at zero — stop all discretionary spending immediately` });
-    } else if (ttz.status === 'warning') {
-      add({ ...runway, level: 'warn', icon: '⚡', text: `Balance runway is ${ttz.daysToZero} days at ${formatAmount(ttz.dailyBurnRate)} a day — consider cutting back` });
-    } else if (ttz.status === 'safe' && /** @type {number} */ (ttz.daysToZero) > 90) {
-      add({ ...runway, level: 'good', icon: '✅', cta: 'See details', text: `Your balance can last ${ttz.daysToZero} days at current pace — you're in solid shape` });
+    const days = `${runwayDays ?? `at least ${runway.horizonDays}`} day${runwayDays === 1 ? '' : 's'}`;
+    const counting = `counting your everyday spending, the bills due and ${runway.regularIncome ? 'your usual income' : 'no new income'}`;
+    // The tone is the card's own status, so the feed never warns under a card that says on track.
+    if (currentBalance <= 0) {
+      add({ ...line, level: 'danger', icon: '🔥', text: 'Your balance has nothing left in it. Pause any spending that can wait' });
+    } else if (status === 'negative' && runwayDays != null) {
+      add({ ...line, level: 'danger', icon: '🔥', text: `Your balance runs out in ${days}, ${counting}` });
+    } else if (status === 'tight') {
+      add({ ...line, level: 'warn', icon: '⚡', text: `Your balance runs out in ${days}, ${counting}. Consider cutting back` });
+    } else if (status === 'healthy' && (runwayDays ?? runway.horizonDays) > 90) {
+      add({ ...line, level: 'good', icon: '✅', cta: 'See details', text: `Your balance lasts ${days}, ${counting}` });
     }
   }
 

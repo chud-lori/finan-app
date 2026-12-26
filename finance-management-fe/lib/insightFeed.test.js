@@ -41,6 +41,13 @@ const youngMonth = (categories) => ({
   rolling: { days: 30, currentTotal: 3_000_000, priorTotal: 3_200_000 },
 });
 
+// The fields of GET /api/transaction/runway that the feed reads.
+const runwayWith = (over) => ({
+  status: 'healthy', regularIncome: false, currentBalance: 1_000, discretionaryDaily: 10,
+  runwayDays: null, horizonDays: 120, projection: { horizonDays: 90, bills: [] },
+  ...over,
+});
+
 describe('insightFeed — MATERIALITY_FLOOR', () => {
   it('takes its denominator from the trailing thirty days, so day 3 does not shrink it', () => {
     expect(MATERIALITY_FLOOR.of(youngMonth([]))).to.equal(3_200_000 * MATERIALITY_FLOOR.shareOfSpend);
@@ -254,10 +261,10 @@ describe('insightFeed — buildInsights', () => {
 
   it('formats every amount through the injected formatter', () => {
     const explain = explainWith([category({ total: 900_000, windowTotal: 900_000, pct: 40, baseline: 500_000, delta: 80 })], 2_000_000);
-    const ttz = { status: 'critical', daysToZero: 4, balance: 300_000, dailyBurnRate: 75_000 };
+    const runway = runwayWith({ status: 'negative', runwayDays: 4, currentBalance: 300_000, discretionaryDaily: 75_000 });
     const recurring = { count: 2, monthlyTotal: 450_000, alerts: [] };
     const ml = { forecast: { available: true, over_budget: true, variance: 250_000 }, anomalies: [] };
-    const insights = buildInsights(explain, ttz, null, ml, recurring, fmt);
+    const insights = buildInsights(explain, runway, null, ml, recurring, fmt);
 
     expect(insights.length).to.be.greaterThan(3);
     for (const i of insights) {
@@ -265,5 +272,60 @@ describe('insightFeed — buildInsights', () => {
       const withoutFormattedMoney = i.text.replace(/¤[\d,]+/g, '');
       expect(withoutFormattedMoney).to.not.match(/\d{1,3}(,\d{3})+/);
     }
+  });
+});
+
+describe('insightFeed: runway', () => {
+  const lineFor = (over) => buildInsights(null, runwayWith(over), null, null, null, fmt).find(i => i.kind === 'runway');
+
+  it('keeps the key that dismissals are stored under', () => {
+    expect(lineFor({ status: 'negative', runwayDays: 4 }).key).to.equal('runway:balance');
+  });
+
+  it('repeats the day and the tone of the cash flow card', () => {
+    const risk = lineFor({ status: 'negative', runwayDays: 1 });
+    expect(risk.level).to.equal('danger');
+    expect(risk.text).to.contain('in 1 day,');
+    const tight = lineFor({ status: 'tight', runwayDays: 25 });
+    expect(tight.level).to.equal('warn');
+    expect(tight.text).to.contain('in 25 days,');
+  });
+
+  it('does not warn while the card says on track', () => {
+    expect(lineFor({ runwayDays: 25, regularIncome: true })).to.equal(undefined);
+  });
+
+  it('says whether income is part of the count', () => {
+    expect(lineFor({ status: 'tight', runwayDays: 25 }).text).to.contain('no new income');
+    expect(lineFor({ status: 'tight', runwayDays: 25, regularIncome: true }).text).to.contain('usual income');
+  });
+
+  it('names no day when the shortfall comes without one', () => {
+    expect(lineFor({ status: 'negative', regularIncome: true, runwayDays: null })).to.equal(undefined);
+  });
+
+  it('says an empty balance is empty, not a day away', () => {
+    const empty = lineFor({ status: 'negative', currentBalance: -50, runwayDays: 1 });
+    expect(empty.level).to.equal('danger');
+    expect(empty.text).to.not.match(/\d/);
+  });
+
+  it('reassures past 90 days, and claims only the days it looked at', () => {
+    expect(lineFor({ runwayDays: 90 })).to.equal(undefined);
+    expect(lineFor({ runwayDays: 100 }).text).to.contain('lasts 100 days');
+    expect(lineFor({ runwayDays: null }).text).to.contain('at least 120 days');
+    expect(lineFor({ runwayDays: null }).level).to.equal('good');
+  });
+
+  it('stays silent for an account with nothing going out', () => {
+    expect(lineFor({ discretionaryDaily: 0 })).to.equal(undefined);
+    expect(lineFor({ discretionaryDaily: 0, currentBalance: 0, status: 'negative' })).to.equal(undefined);
+  });
+
+  it('ranks by the larger of the balance and a month of outgoings, bills included', () => {
+    const bills = [{ amount: 900 }, { amount: 900 }, { amount: 900 }];
+    const projection = { horizonDays: 90, bills };
+    expect(lineFor({ projection }).amountAtStake).to.equal(1_200);
+    expect(lineFor({ projection, currentBalance: 5_000 }).amountAtStake).to.equal(5_000);
   });
 });
