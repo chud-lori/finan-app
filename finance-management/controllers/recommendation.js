@@ -41,13 +41,13 @@ const getSmartRecommendations = async (req, res) => {
 
         const recs = [];
 
-        if (!recentTxn || new Date(recentTxn.time) < weekAgo) {
+        if (recentTxn && new Date(recentTxn.time) < weekAgo) {
             recs.push({
                 id:   'no_activity',
                 type: 'tip',
                 icon: '📝',
-                title: 'No activity logged this week',
-                body:  'Regular logging keeps your data accurate and your streak alive. Add a transaction to stay on track.',
+                title: 'Welcome back',
+                body:  'Add something from today and carry on from here. You can fill in earlier days later, or leave them blank.',
                 cta:  { label: 'Add transaction', href: '/add' },
             });
         }

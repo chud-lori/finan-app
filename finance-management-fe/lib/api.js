@@ -205,6 +205,10 @@ export const getCategorySuggestions = (type = null) => {
   return apiFetch(`/api/transaction/category/suggestions?${qs}`);
 };
 
+// Everything at once and no search text, so what the user types never reaches a URL.
+export const getPastDescriptions = () =>
+  apiFetch('/api/transaction/descriptions');
+
 /** @param {string|null} [type] @param {{ recent?: boolean }} [opts] */
 export const getCategories = (type = null, { recent = false } = {}) => {
   const qs = new URLSearchParams();

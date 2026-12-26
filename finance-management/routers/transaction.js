@@ -15,6 +15,7 @@ const {
     getRecommendation,
     importCsv,
     getSuggestedCategories,
+    getPastDescriptions,
 } = require('../controllers/transaction');
 const {
     getAnalytics,
@@ -368,6 +369,7 @@ router.post('/category', authenticateJWT, limiter.byUser(10), seedCategory)
  *         description: Server error
  */
 router.get('/category/suggestions', authenticateJWT, limiter.byUser(60), getSuggestedCategories);
+router.get('/descriptions', authenticateJWT, limiter.byUser(60), getPastDescriptions);
 router.get(`/category`, authenticateJWT, limiter.byUser(60), getCategory);
 
 router.get('/date/:date', authenticateJWT, limiter.byUser(60), getByDate);
