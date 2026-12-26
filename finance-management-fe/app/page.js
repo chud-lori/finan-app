@@ -59,7 +59,6 @@ const TOOLS = [
   { icon: '🛒', name: 'Can I Afford This?', desc: 'Real-time budget check' },
   { icon: '📊', name: '50/30/20 Rule',      desc: 'Split income into buckets' },
   { icon: '🎯', name: 'Savings Goal',       desc: 'Timeline to any target' },
-  { icon: '📅', name: 'Daily Budget',       desc: 'Safe spend for rest of month' },
   { icon: '🛡️', name: 'Emergency Fund',     desc: '3–6 month safety net' },
   { icon: '💳', name: 'Debt Payoff',        desc: 'Snowball vs avalanche' },
   { icon: '🔥', name: 'FIRE Calculator',    desc: 'Financial independence number' },

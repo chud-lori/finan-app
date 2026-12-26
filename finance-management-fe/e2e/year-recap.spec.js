@@ -339,7 +339,7 @@ test.describe('Year in review', () => {
     await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   });
 
-  test('the dashboard banner stays after playing, and a dismissal lasts until January', async ({ page }) => {
+  test('opening or dismissing the dashboard banner clears it until January', async ({ page }) => {
     let asked = 0;
     page.on('request', (r) => { if (r.url().includes('/recap/year')) asked += 1; });
     const banner = page.getByRole('link', { name: /Play the story/ });
@@ -363,10 +363,6 @@ test.describe('Year in review', () => {
     expect(Math.min(...bars)).toBeGreaterThan(0);
     await banner.click();
     await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-    await page.goto('/dashboard');
-    await expect(banner).toBeVisible();
-    await page.getByRole('button', { name: 'Dismiss year in review' }).click();
-    await expect(banner).toHaveCount(0);
     await expectNoBanner();
 
     await page.clock.setFixedTime(new Date('2027-01-03T12:00:00'));

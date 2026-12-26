@@ -847,105 +847,6 @@ function SavingsGoalTool() {
   );
 }
 
-function DailyBudgetTool({ savedBudget }) {
-  const { formatAmount, currency } = useCurrency();
-  const [monthly, setMonthly] = useState('');
-  const [result,  setResult]  = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error,   setError]   = useState('');
-
-  const handleSubmit = async (e) => {
-    e.preventDefault(); setError(''); setLoading(true);
-    try {
-      const res = await getRecommendation(parseNum(monthly), 0);
-      const d   = res.data;
-      const budget        = parseNum(monthly);
-      const safeRemaining = Math.max(budget - d.actualSpend, 0);
-      const safeDailyLimit = d.daysRemaining > 0 ? Math.round(safeRemaining / d.daysRemaining) : 0;
-      const idealDaily    = Math.round(budget / 30);
-      const status = d.dailyBurnRate <= idealDaily * 1.05 ? 'good'
-                   : d.dailyBurnRate <= idealDaily * 1.20 ? 'warn' : 'bad';
-      setResult({ ...d, budget, safeRemaining, safeDailyLimit, idealDaily, status });
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
-  };
-
-  const STATUS = {
-    good: { label: 'On track',           color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200', dot: 'bg-emerald-500' },
-    warn: { label: 'Slightly over pace',  color: 'text-amber-700',  bg: 'bg-amber-50',   border: 'border-amber-200',   dot: 'bg-amber-400'  },
-    bad:  { label: 'Over pace',           color: 'text-rose-700',   bg: 'bg-rose-50',    border: 'border-rose-200',    dot: 'bg-rose-500'   },
-  };
-
-  return (
-    <div className="space-y-4">
-      <ToolCard>
-        <p className="text-xs text-gray-500 mb-4">
-          Based on your actual spending this month, see how much you can safely spend per day for the rest of the month.
-        </p>
-        {error && <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <UseSavedBudgetBtn savedBudget={savedBudget} onUse={() => setMonthly(fmtInput(String(savedBudget)))} />
-            <AmountInput label={`Monthly budget (${currency})`} value={monthly} onChange={setMonthly} placeholder="5,000,000" />
-          </div>
-          <SubmitBtn loading={loading} label="Check Daily Limit" />
-        </form>
-      </ToolCard>
-
-      {result && (
-        <div className="space-y-4">
-          <div className={`rounded-2xl border-2 p-5 text-center ${result.safeRemaining <= 0 ? 'border-rose-300 bg-rose-50' : 'border-teal-300 bg-teal-50'}`}>
-            <p className="text-xs font-medium text-gray-500 mb-1">
-              Safe daily spend · {result.daysRemaining} days remaining
-            </p>
-            <p className={`text-4xl font-black ${result.safeRemaining <= 0 ? 'text-rose-700' : 'text-teal-700'}`}>
-              {result.safeRemaining <= 0 ? formatAmount(0) : formatAmount(result.safeDailyLimit)}
-            </p>
-            {result.safeRemaining <= 0 && (
-              <p className="text-sm text-rose-600 mt-1">Budget already exhausted for this month</p>
-            )}
-          </div>
-
-          <ToolCard>
-            <div className="mb-4">
-              <div className="flex justify-between text-xs text-gray-500 mb-1.5">
-                <span>Budget used</span>
-                <span>{formatAmount(result.actualSpend)} / {formatAmount(result.budget)}</span>
-              </div>
-              <ProgressBar value={result.actualSpend} max={result.budget}
-                color={result.actualSpend > result.budget ? 'rose' : result.actualSpend / result.budget > 0.8 ? 'amber' : 'teal'} />
-            </div>
-            <StatRow label="Actual spend" value={formatAmount(result.actualSpend)}
-              sub={`${result.daysElapsed} days elapsed`} />
-            <StatRow label="Remaining budget" value={formatAmount(result.safeRemaining)}
-              valueClass={result.safeRemaining <= 0 ? 'text-rose-600' : 'text-emerald-600'} />
-            <StatRow label="Your burn rate" value={`${formatAmount(result.dailyBurnRate)} / day`}
-              valueClass={result.status === 'good' ? 'text-emerald-600' : result.status === 'warn' ? 'text-amber-600' : 'text-rose-600'} />
-            <StatRow label="Ideal burn rate" value={`${formatAmount(result.idealDaily)} / day`} />
-          </ToolCard>
-
-          {(() => {
-            const s = STATUS[result.status];
-            return (
-              <div className={`rounded-2xl border p-4 flex items-center gap-3 ${s.bg} ${s.border}`}>
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${s.dot}`} />
-                <div>
-                  <p className={`text-sm font-semibold ${s.color}`}>{s.label}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    {result.status === 'good'
-                      ? 'Your spending pace is healthy. Keep it up!'
-                      : `Cut by ${formatAmount(result.dailyBurnRate - result.idealDaily)}/day to stay on track.`}
-                  </p>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function EmergencyFundTool() {
   const { formatAmount, currency } = useCurrency();
   const searchParams = useSearchParams();
@@ -1881,14 +1782,6 @@ const TOOL_INFO = {
       { label: '+50% saving', value: '−33% timeline' },
     ],
   },
-  daily: {
-    tip:   { title: 'Latte factor', body: 'Skipping one Rp 50k coffee daily = Rp 1.5 jt/month = Rp 18 jt/year. Small habits compound fast.' },
-    refs:  [
-      { label: 'Safe daily',  value: 'Remaining ÷ Days left' },
-      { label: 'Ideal daily', value: 'Budget ÷ 30' },
-      { label: 'On track if', value: 'Burn ≤ Ideal × 1.05' },
-    ],
-  },
   emergency: {
     tip:   { title: 'Build in stages', body: 'Start with a small starter fund, then grow to 3 months of expenses. Most everyday emergencies cost less than one month\'s salary.' },
     refs:  [
@@ -1991,7 +1884,6 @@ const TOOLS = [
   { id: 'afford',    label: 'Can I Afford This?', icon: '🛒', desc: 'Check if a purchase fits your budget',         Component: AffordTool,     passbudget: true  },
   { id: 'rule',      label: '50/30/20 Rule',       icon: '📊', desc: 'Split income into needs, wants & savings',    Component: BudgetRuleTool, passbudget: false },
   { id: 'goal',      label: 'Savings Goal',         icon: '🎯', desc: 'Timeline to reach a savings target',         Component: SavingsGoalTool, passbudget: false },
-  { id: 'daily',     label: 'Daily Budget',         icon: '📅', desc: 'Safe daily spend for the rest of the month', Component: DailyBudgetTool, passbudget: true  },
   { id: 'emergency', label: 'Emergency Fund',       icon: '🛡️', desc: 'Check your safety net coverage',             Component: EmergencyFundTool, passbudget: false },
   { id: 'debt',      label: 'Debt Payoff',          icon: '💳', desc: 'Snowball or avalanche your debts',           Component: DebtTool,       passbudget: false },
   { id: 'fire',      label: 'FIRE Calculator',      icon: '🔥', desc: 'Find your financial independence number',    Component: FireTool,       passbudget: false },

@@ -41,14 +41,13 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 28 default categories pre-loaded for every new account
 
 ### Plan
-11 built-in financial planning tools — no external apps needed:
+Built-in financial planning tools, no external apps needed:
 
 | Tool | What it answers |
 |------|----------------|
 | Can I Afford This? | Will this purchase break my budget this month? |
 | 50/30/20 Rule | How should I split my income? |
 | Savings Goal | How long until I reach my target? |
-| Daily Budget | How much can I safely spend per day for the rest of this month? |
 | Emergency Fund | How much should I keep in reserve? Saves the 3- or 6-month target as a tracked goal |
 | Debt Payoff | Snowball vs avalanche — which saves more interest? |
 | FIRE Calculator | What's my financial independence number? |
@@ -74,11 +73,11 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 
 | Page | Description |
 |------|-------------|
-| Dashboard | Running balance, monthly income/expense, searchable + sortable transaction list with inline editing and filters by type (income/expense) and category; Money Recap for last month during the first 7 days of a new month; a link to your year in review in December and January |
+| Dashboard | Running balance, monthly income/expense, searchable + sortable transaction list with inline editing and filters by type (income/expense) and category; what is left of this month's budget as an amount per day; one banner at a time at the top: your year in review (December and January), Money Recap for last month (first 7 days of a new month), streaks and milestones, then nudges. Dismissing one shows the next |
 | Add transaction | Income or expense with smart category suggestions, a category list ordered by what you used today and most often lately, plus a savings/investment nudge — log money moved to savings under a savings category so it counts as saved, not spent |
 | Analytics | Monthly/yearly charts, money flow (income → group → category), spending calendar heatmap (day-level density for the month), category breakdown, top merchants for the period, period comparison, chart drill-down + shareable filter bar |
 | Insights | Cash Flow (safe-to-spend before next income plus month-end spend against budget), anomaly detection (seasonal- and lumpy-category aware — an expected Ramadan/Lebaran or social-spending spike isn't flagged), an insight feed ranked by how much money is at stake (changes are measured over two complete 30-day windows rather than a part-finished month, stated in currency rather than as percentages, amounts too small to change your month are left out, and a category you only buy from occasionally is never accused of running above a "pace"), spending explainability, smart category classification, category management (rename / delete), optional envelope-lite group budgets (soft caps per essential / discretionary / savings / social), and dismissable insights — mark a category's insight as expected or unhelpful and it stops repeating, with a "hidden insights" list to bring any of them back. Savings & investment visibility: investing logged as a savings-group expense is treated as saved (not spent) across savings rate, 50/30/20 and anomaly baselines |
-| Recommendation | 11 planning tools — data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more — plus a Seasonal Radar heads-up that pre-warns before your own seasonal spikes with a suggested set-aside |
+| Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up that pre-warns before your own seasonal spikes with a suggested set-aside |
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
 | Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, with an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
 | Profile | Financial identity, year in review, currency & format preferences, CSV import/export, danger zone |

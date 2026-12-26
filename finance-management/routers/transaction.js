@@ -22,7 +22,6 @@ const {
     getAnomalies,
     getExplainability,
     getRecurring,
-    getTimeToZero,
     getActiveMonths,
     setBudget,
     getMLInsights,
@@ -63,7 +62,6 @@ router.get('/recap',          authenticateJWT, limiter.byUser(30), getRecap);
 router.get('/recap/year',     authenticateJWT, limiter.byUser(30), getYearRecap);
 router.get('/year-over-year', authenticateJWT, limiter.byUser(30), getYearOverYear);
 router.get('/runway',         authenticateJWT, limiter.byUser(30), getRunway);
-router.get('/time-to-zero',   authenticateJWT, limiter.byUser(60), getTimeToZero);
 router.get('/active-months',  authenticateJWT, limiter.byUser(60), getActiveMonths);
 router.put('/budget/:yearMonth', authenticateJWT, limiter.byUser(30), setBudget);
 router.get('/ml-insights',      authenticateJWT, limiter.byUser(20), getMLInsights);

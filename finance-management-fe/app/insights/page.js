@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
-import { getAnomalies, getExplainability, getRecurring, getYearOverYear, getTimeToZero, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
+import { getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
@@ -63,7 +63,7 @@ const LEVEL = {
   good:   { dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700', label: 'Good' },
 };
 
-function InsightFeed({ explain, ttz, anomaly, ml, recurring, loading, dismissals, onDismiss, onRestore }) {
+function InsightFeed({ explain, runway, anomaly, ml, recurring, loading, dismissals, onDismiss, onRestore }) {
   const formatAmount = useFormatAmount();
   const [dismissing, setDismissing] = useState(null);
   if (loading) {
@@ -83,7 +83,7 @@ function InsightFeed({ explain, ttz, anomaly, ml, recurring, loading, dismissals
     );
   }
 
-  const insights = withoutDismissed(buildInsights(explain, ttz, anomaly, ml, recurring, formatAmount), dismissals);
+  const insights = withoutDismissed(buildInsights(explain, runway, anomaly, ml, recurring, formatAmount), dismissals);
   const top = selectTopInsights(insights, MATERIALITY_FLOOR.of(explain));
   if (!top.length && !dismissals?.length) return null;
 
@@ -892,7 +892,7 @@ function Section({ id, title, subtitle, tooltip, tag, headerRight, children, loa
 
 
 export default function InsightsPage() {
-  const [ttz,        setTtz]        = useState(null);
+  const [runway,     setRunway]     = useState(null);
   const [explain,    setExplain]    = useState(null);
   const [health,     setHealth]     = useState(null);
   const [recurring,  setRecurring]  = useState(null);
@@ -908,7 +908,7 @@ export default function InsightsPage() {
   const [movingCategory, setMovingCategory] = useState(null); // category name being moved
   const [groupBudgets, setGroupBudgets] = useState(null);
   const [savingGroupBudget, setSavingGroupBudget] = useState(null);
-  const [loading,      setLoading]      = useState({ ttz: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true });
+  const [loading,      setLoading]      = useState({ runway: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true });
   const [refreshing,   setRefreshing]   = useState(false);
   const [errors,       setErrors]       = useState({});
   const [mixDrill,     setMixDrill]     = useState(null);   // { label, categories }
@@ -958,7 +958,7 @@ export default function InsightsPage() {
       }
     };
 
-    load('ttz',       getTimeToZero,     setTtz);
+    load('runway',    getRunway,         setRunway);
     load('explain',   getExplainability, setExplain);
     load('recurring', getRecurring,      setRecurring);
     load('yoy',       getYearOverYear,   setYoy);
@@ -1065,7 +1065,7 @@ export default function InsightsPage() {
     }
   };
 
-  const feedLoading = loading.ttz || loading.explain || loading.anomaly || loading.ml;
+  const feedLoading = loading.runway || loading.explain || loading.anomaly || loading.ml;
   const mlAvailable = ml && !mlUnavailable;
 
   const mlHeaderRight = (
@@ -1088,6 +1088,8 @@ export default function InsightsPage() {
           {health?.score != null && <HealthScoreCard health={health} />}
 
           <CashFlowCard
+            runway={runway}
+            loading={loading.runway}
             forecast={ml?.forecast}
             mlLoading={loading.ml}
             mlAvailable={mlAvailable}
@@ -1095,7 +1097,7 @@ export default function InsightsPage() {
           />
 
           <InsightFeed
-            explain={explain} ttz={ttz} anomaly={anomaly} ml={ml} recurring={recurring}
+            explain={explain} runway={runway} anomaly={anomaly} ml={ml} recurring={recurring}
             loading={feedLoading}
             dismissals={dismissals}
             onDismiss={handleDismissInsight}

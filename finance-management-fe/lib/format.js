@@ -22,7 +22,9 @@ export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') =
 const decimalMark = (currency, numberFormat) =>
   new Intl.NumberFormat(localeFor(currency, numberFormat)).formatToParts(0.5).find(p => p.type === 'decimal').value;
 
-export const amountInputMode = (currency) => minorDigits(currency) ? 'decimal' : 'numeric';
+export const hasCents = (currency) => minorDigits(currency) > 0;
+
+export const amountInputMode = (currency) => hasCents(currency) ? 'decimal' : 'numeric';
 
 /** Regroups an amount while it is being typed. */
 export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
