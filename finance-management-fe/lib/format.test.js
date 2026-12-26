@@ -89,6 +89,24 @@ describe('format: amounts with cents', () => {
     expect(amountToInput(1000.4, 'IDR', 'dot')).to.equal('1.000');
   });
 
+  it('reads a pasted amount the way it was written, whatever the format', () => {
+    for (const [currency, format] of [['USD', 'dot'], ['USD', 'comma'], ['EUR', 'dot'], ['EUR', 'comma']]) {
+      for (const pasted of ['1,234.56', '1.234,56', '1234.56', '1234,56', ' $1,234.56 ', 'Rp. 1.234,56']) {
+        expect(parseAmountInput(formatAmountInput(pasted, currency, format), currency, format), `${pasted} in ${currency} ${format}`).to.equal(1234.56);
+      }
+      expect(parseAmountInput(formatAmountInput('1.234.567,8', currency, format), currency, format)).to.equal(1234567.8);
+    }
+  });
+
+  it('drops pasted cents where the currency has none', () => {
+    for (const currency of ['IDR', 'JPY']) {
+      expect(parseAmountInput(formatAmountInput('1.500.000,00', currency), currency)).to.equal(1500000);
+      expect(parseAmountInput(formatAmountInput('1,234.56', currency), currency)).to.equal(1234);
+      expect(parseAmountInput(formatAmountInput('1.500.000', currency), currency)).to.equal(1500000);
+      expect(parseAmountInput(formatAmountInput('1,500,000', currency), currency)).to.equal(1500000);
+    }
+  });
+
   it('asks for a keypad with a separator only where there are cents', () => {
     expect(amountInputMode('USD')).to.equal('decimal');
     expect(amountInputMode('IDR')).to.equal('numeric');

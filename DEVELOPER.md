@@ -2161,7 +2161,9 @@ An empty list means the user has no entries at all. Only then does the form show
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
-Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field uses `formatAmountInput()` while typing, `parseAmountInput()` on submit and `amountInputMode()` for the phone keypad, all from `lib/format.js`.
+Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field is `components/MoneyInput.js`: its value is a number, 0 shows as empty, and it regroups when the currency or number format changes. It wraps `formatAmountInput()`, `parseAmountInput()` and `amountInputMode()` from `lib/format.js`, which `/add` and `BalanceCard` call directly. A pasted `1,234.56` or `1.234,56` is read the way it was written, whatever the format setting. Never strip an amount down to its digits.
+
+The server stores budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`.
 
 ### Spending calendar is derived client-side
 

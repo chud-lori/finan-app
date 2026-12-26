@@ -1,0 +1,148 @@
+// @ts-check
+// Every API call is answered here, so this runs without a backend or an account.
+const { test, expect } = require('@playwright/test');
+
+const TXN = { id: 't1', description: 'Lunch', category: 'food', type: 'expense', amount: 12.5, time: new Date().toISOString(), transaction_timezone: 'UTC' };
+
+/** @param {import('@playwright/test').Page} page @param {Record<string, any>} preferences @param {Record<string, any>} [answers] */
+const serve = async (page, preferences, answers = {}) => {
+  /** @type {{ method: string, path: string, body: any }[]} */
+  const sent = [];
+  await page.addInitScript((prefs) => {
+    localStorage.setItem('username', 'sam');
+    localStorage.setItem('currency', prefs.currency);
+    localStorage.setItem('numberFormat', prefs.numberFormat);
+  }, preferences);
+  await page.route(/\/api\//, (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const body = request.postDataJSON();
+    if (request.method() !== 'GET' && request.method() !== 'OPTIONS') sent.push({ method: request.method(), path: pathname, body });
+    const found = Object.keys(answers).find(path => pathname.endsWith(path));
+    const data = found ? answers[found]
+      : pathname.endsWith('/api/networth') && body ? { ...body, netWorth: 0, snapshotMonth: '2026-05' }
+        : pathname.endsWith('/api/transaction') ? { transactions: [TXN], balance: { amount: 900 }, monthlyIncome: 0, monthlyExpense: 12.5, monthlyBudget: 1800.5, total: 1, page: 1, totalPages: 1 }
+          : pathname.endsWith('/transaction/category') ? { categories: ['food', 'fund'] }
+            : pathname.endsWith('/transaction/months') ? { months: ['2026-05'] }
+              : pathname.includes('/goal') ? { goals: [{ id: 'g1', description: 'Laptop', price: 1500, savedAmount: 100.1, progress: 7, achieve: 0 }] }
+                : { user: { name: 'sam' }, preferences, identity: {}, categories: [], history: [] };
+    return route.fulfill({
+      headers: {
+        'access-control-allow-origin': new URL(request.frame().url()).origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE',
+      },
+      json: { status: 1, message: '', data },
+    });
+  });
+  return { sent, last: () => sent.at(-1)?.body };
+};
+
+const USD = { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 1800.5 };
+
+test('a goal keeps the cents that were typed', async ({ page }) => {
+  const api = await serve(page, USD);
+  await page.goto('/recommendation?tool=goal');
+  await page.getByPlaceholder('e.g. New laptop, Holiday, Emergency fund').first().fill('Headphones');
+  const target = page.getByPlaceholder('Target amount');
+  await target.pressSequentially('1899.99');
+  await expect(target).toHaveValue('1,899.99');
+  await page.getByPlaceholder('Already saved (optional)').fill('12.50');
+  await page.getByRole('button', { name: 'Save Goal' }).click();
+  await expect.poll(api.last).toMatchObject({ price: 1899.99, savedAmount: 12.5 });
+  await expect(target).toHaveValue('');
+
+  await page.getByTitle('Add savings').click();
+  await page.getByLabel('Amount to add to Laptop').fill('0.20');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(api.last).toEqual({ savedAmount: 100.3 });
+});
+
+test('planner tools read cents, and years and percentages still work', async ({ page }) => {
+  const api = await serve(page, USD);
+  await page.goto('/recommendation?tool=afford');
+  await page.getByRole('button', { name: /Use my saved budget/ }).click();
+  await expect(page.getByLabel('Monthly budget (USD)')).toHaveValue('1,800.50');
+  await page.getByLabel('Amount you want to spend (USD)').fill('12.50');
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  await expect.poll(api.last).toEqual({ monthly: 1800.5, spend: 12.5 });
+
+  await page.getByRole('button', { name: /FIRE/ }).filter({ visible: true }).first().click();
+  await page.getByLabel(/Annual living expenses/).fill('1200.60');
+  await page.getByLabel('Expected return (%/yr)').fill('6.5');
+  await page.getByLabel('Withdrawal rate (%)').fill('3.5');
+  await page.getByRole('button', { name: 'Calculate FIRE Number' }).click();
+  await expect(page.getByText('6.5% / yr')).toBeVisible();
+  await expect(page.getByText('$1,200.60', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: /Debt/ }).filter({ visible: true }).first().click();
+  await page.getByLabel('Balance').first().fill('250.75');
+  await page.getByLabel('Rate (%/yr)').first().fill('18.5');
+  await page.getByLabel('Min pay').first().fill('25.50');
+  await page.getByRole('button', { name: 'Calculate Payoff' }).click();
+  await expect(page.getByText('$250.75 · 18.5% p.a.')).toBeVisible();
+  await expect(page.getByText('$25.50/mo')).toBeVisible();
+});
+
+test('net worth keeps cents, and pasted amounts mean what they say', async ({ page }) => {
+  const api = await serve(page, USD, { '/networth': { assets: [{ label: 'Cash', amount: 4200.55, type: 'cash' }], liabilities: [], netWorth: 4200.55 } });
+  await page.goto('/profile');
+  await expect(page.getByLabel('Asset 1 amount')).toHaveValue('4,200.55');
+  await page.getByRole('button', { name: '+ Add row' }).first().click();
+  await page.getByLabel('Asset 2 name').fill('Fund');
+  await page.getByLabel('Asset 2 amount').fill('1.234,56');
+  await expect(page.getByLabel('Asset 2 amount')).toHaveValue('1,234.56');
+  await page.getByRole('button', { name: /record this month/ }).click();
+  await expect.poll(() => api.last()?.assets?.map((/** @type {any} */ a) => a.amount)).toEqual([4200.55, 1234.56]);
+});
+
+test('the default budget follows the currency and format chosen above it', async ({ page }) => {
+  const api = await serve(page, USD, { '/networth': { assets: [{ label: 'Cash', amount: 4200.55, type: 'cash' }], liabilities: [], netWorth: 4200.55 } });
+  await page.goto('/profile');
+  const budget = page.getByLabel(/Monthly budget/);
+  await expect(budget).toHaveValue('1,800.50');
+  await page.getByLabel('Currency').selectOption('EUR');
+  await expect(budget).toHaveValue('1.800,50');
+  await page.getByRole('button', { name: '1,000', exact: true }).click();
+  await expect(budget).toHaveValue('1,800.50');
+  await budget.fill('1850.75');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect.poll(api.last).toMatchObject({ currency: 'EUR', numberFormat: 'comma', monthlyBudget: 1850.75 });
+});
+
+test('the budget card and the edit form keep cents', async ({ page }) => {
+  const api = await serve(page, USD);
+  await page.goto('/dashboard');
+  await page.getByTitle('Edit budget for this month').click();
+  const budget = page.getByLabel('Budget for this month');
+  await expect(budget).toHaveValue('1,800.50');
+  await budget.fill('1850.75');
+  await budget.press('Enter');
+  await expect.poll(api.last).toEqual({ amount: 1850.75, updateDefault: true });
+
+  await page.getByRole('button', { name: 'Edit Lunch' }).filter({ visible: true }).click();
+  const amount = page.getByLabel('Amount', { exact: true }).filter({ visible: true });
+  await expect(amount).toHaveValue('12.50');
+  await amount.fill('1234.56');
+  await expect(amount).toHaveValue('1,234.56');
+  await page.getByRole('button', { name: 'Save', exact: true }).filter({ visible: true }).click();
+  await expect.poll(api.last).toMatchObject({ amount: 1234.56 });
+});
+
+test('rupiah is typed and grouped as before', async ({ page }) => {
+  const api = await serve(page, { ...USD, currency: 'IDR', monthlyBudget: 5000000 });
+  await page.goto('/recommendation?tool=afford');
+  await page.getByRole('button', { name: /Use my saved budget/ }).click();
+  await expect(page.getByLabel('Monthly budget (IDR)')).toHaveValue('5.000.000');
+  const spend = page.getByLabel('Amount you want to spend (IDR)');
+  await expect(spend).toHaveAttribute('inputmode', 'numeric');
+  await spend.pressSequentially('12.500');
+  await expect(spend).toHaveValue('12.500');
+  await spend.press('Backspace');
+  await expect(spend).toHaveValue('1.250');
+  await spend.fill('Rp 1.500.000,00');
+  await expect(spend).toHaveValue('1.500.000');
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  await expect.poll(api.last).toEqual({ monthly: 5000000, spend: 1500000 });
+});

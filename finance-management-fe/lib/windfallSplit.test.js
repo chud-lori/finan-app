@@ -34,6 +34,12 @@ describe('windfallSplit — suggestSplit', () => {
     expect(suggestSplit(NaN, goals)).to.deep.equal({ split: {}, leftover: 0 });
   });
 
+  it('splits cents without losing any', () => {
+    const { split, leftover } = suggestSplit(100.55, [{ id: 'a', price: 20.35, savedAmount: 0 }, { id: 'b', price: 500, savedAmount: 0 }]);
+    expect(split).to.deep.equal({ a: 20.35, b: 80.2 });
+    expect(leftover).to.equal(0);
+  });
+
   it('remainingNeed never goes negative', () => {
     expect(remainingNeed({ price: 1000, savedAmount: 5000 })).to.equal(0);
     expect(remainingNeed({ price: 5000, savedAmount: 1000 })).to.equal(4000);

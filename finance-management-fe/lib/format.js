@@ -25,17 +25,26 @@ export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') =
 const decimalMark = (currency, numberFormat) =>
   new Intl.NumberFormat(localeFor(currency, numberFormat)).formatToParts(0.5).find(p => p.type === 'decimal').value;
 
+/** @param {number} amount */
+export const toCents = (amount) => Math.round(amount * 100) / 100;
+
 export const hasCents = (currency) => minorDigits(currency) > 0;
 
 export const amountInputMode = (currency) => hasCents(currency) ? 'decimal' : 'numeric';
 
-/** Regroups an amount while it is being typed. */
+// A finished amount in either style, 1,234.56 or 1.234,56, grouped or not. Typing never leaves the other style behind.
+const PASTED = /^(\d{1,3}(?:([.,])\d{3})+(?!\2)|\d{4,})[.,](\d{1,2})$/;
+
+/** Regroups an amount while it is being typed or pasted. */
 export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
   const group = (digits) => digits && new Intl.NumberFormat(localeFor(currency, numberFormat)).format(Number(digits));
   const places = minorDigits(currency);
+  const mark = decimalMark(currency, numberFormat);
+
+  const pasted = PASTED.exec(text.replace(/[^\d.,]/g, '').replace(/^[.,]+/, ''));
+  if (pasted) return group(pasted[1].replace(/\D/g, '')) + (places ? mark + pasted[3] : '');
   if (!places) return group(text.replace(/\D/g, ''));
 
-  const mark = decimalMark(currency, numberFormat);
   // A phone keypad offers the separator of the phone's language, so a trailing one always means cents.
   const typed = /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
   const [whole, ...rest] = typed.split(mark);
@@ -93,9 +102,6 @@ export const timeAgo = (date) => {
   if (secs < 86400 * 30) return `${Math.floor(secs / 86400)} day${Math.floor(secs / 86400) !== 1 ? 's' : ''} ago`;
   return new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
-
-export const parseAmount = (str) =>
-  Number(String(str).replace(/[Rp\s,.]/g, '').replace(/[^0-9]/g, ''));
 
 export const toTitleCase = (str) =>
   str.replace(/\w\S*/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
