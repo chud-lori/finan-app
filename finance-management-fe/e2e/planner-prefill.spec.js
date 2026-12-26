@@ -47,13 +47,27 @@ test('the emergency fund tip fills the tool without amounts in the address', asy
   expect(await values()).not.toContain('2345');
 });
 
+test('opening a tip in a new tab leaves nothing behind in this one', async ({ page, context }) => {
+  await serve(page, [nudge('emergency_fund', { href: '/recommendation?tool=emergency', prefill: { monthly: 2345, saved: 678 } })]);
+  await page.goto('/dashboard');
+  const opened = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Open emergency_fund' }).click({ modifiers: ['ControlOrMeta'] });
+  await (await opened).close();
+
+  await page.getByRole('link', { name: /Plan/ }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/recommendation/);
+  await page.getByRole('button', { name: /Emergency Fund/ }).filter({ visible: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Emergency Fund' }).first()).toBeVisible();
+  expect(await page.locator('main input').evaluateAll(els => els.map(el => /** @type {HTMLInputElement} */ (el).value).join())).not.toMatch(/2.?345/);
+});
+
 test('the set-aside tip fills the goal form', async ({ page }) => {
-  await serve(page, [nudge('seasonal_lookahead', { href: '/recommendation?tool=goal', prefill: { name: 'March seasonal set-aside', target: 450 } })]);
+  await serve(page, [nudge('seasonal_lookahead', { href: '/recommendation?tool=goal', prefill: { name: 'March 2027 set-aside', target: 450 } })]);
   await page.goto('/dashboard');
   await page.getByRole('link', { name: 'Open seasonal_lookahead' }).click();
 
   await expect(page).toHaveURL(/tool=goal$/);
-  await expect(page.getByPlaceholder('e.g. New laptop, Holiday, Emergency fund').first()).toHaveValue('March seasonal set-aside');
+  await expect(page.getByPlaceholder('e.g. New laptop, Holiday, Emergency fund').first()).toHaveValue('March 2027 set-aside');
   await expect(page.getByPlaceholder('Target amount')).toHaveValue('450');
 });
 
@@ -63,6 +77,11 @@ test('the surplus tip still offers the surplus', async ({ page }) => {
   await page.getByRole('link', { name: 'Open surplus_sweep' }).click();
 
   await expect(page).toHaveURL(/sweep=2026-05$/);
+  await expect(page.getByText(/321/).first()).toBeVisible();
+
+  await page.getByRole('button', { name: /Emergency Fund/ }).filter({ visible: true }).first().click();
+  await expect(page.getByText(/321/)).toHaveCount(0);
+  await page.getByRole('button', { name: /Savings Goal/ }).filter({ visible: true }).first().click();
   await expect(page.getByText(/321/).first()).toBeVisible();
 });
 

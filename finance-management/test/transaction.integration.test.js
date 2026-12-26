@@ -321,7 +321,7 @@ describe('Transaction Integration Tests', () => {
         });
 
         it('rejects a spend amount that is negative or not a number', async () => {
-            for (const spend of [-500000, 'abc', undefined]) {
+            for (const spend of [-500000, 'abc', undefined, null, '', true, [5]]) {
                 const res = await chai.request(server)
                     .post('/api/transaction/recommendation')
                     .set('Cookie', authCookie)

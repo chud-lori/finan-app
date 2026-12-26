@@ -2004,10 +2004,11 @@ flagged once by the `migrateGoalKinds` startup migration. The CTA links to
 `?tool=emergency` and carries `cta.prefill: { monthly, saved }`, so the Emergency Fund
 tool prefills and offers a one-click "Track this as a goal", which saves with `kind: 'emergency'`.
 
-**Amounts never go in a link.** A nudge puts them in `cta.prefill`, and
+**A nudge never puts an amount in its link.** It puts them in `cta.prefill`, and
 `components/SmartNudges.js` hands that to the planner in memory through
 `lib/plannerPrefill.js`, read once. In the URL they would reach browser history and
-server logs. A CTA opened in a new tab arrives without the prefill.
+server logs. A CTA opened in a new tab, or reloaded, arrives without the prefill. The link
+uses `onNavigate`, not `onClick`, so a new-tab click leaves nothing behind for the next user.
 
 **Savings are not spending here either.** The savings rate, overspending, category and
 emergency-fund nudges leave out `group: 'savings'` categories. The surplus sweep still

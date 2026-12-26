@@ -157,20 +157,20 @@ const getSmartRecommendations = async (req, res) => {
             });
         }
 
-        // The CTA creates the seasonal-fund Goal that suppresses this nudge.
         const hasSeasonalGoal = goals.some(g => /ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i.test(g.description || ''));
         if (!hasSeasonalGoal) {
             const ahead = lookAhead(snapshots, { year: now.year(), month: now.month() + 1 }, 2);
-            if (ahead) {
+            // The CTA saves a goal under this name, which clears the nudge for that month of that year only.
+            const goalName = ahead && `${ahead.monthName} ${now.clone().add(ahead.monthsAway, 'months').year()} set-aside`;
+            if (ahead && !goals.some(g => g.description === goalName)) {
                 const when = ahead.monthsAway === 1 ? 'next month' : `in ${ahead.monthsAway} months`;
                 let body;
-                let prefill = null;
+                const prefill = { name: goalName };
                 let figures = null;
                 if (ahead.coldStart || ahead.suggestedSetAside == null) {
                     body = `${ahead.monthName} tends to be a higher-spending stretch${ahead.label ? ` (${ahead.label})` : ''}. Setting a little aside now softens the hit.`;
                 } else {
-                    // "seasonal" in the name is what hasSeasonalGoal matches on.
-                    prefill = { name: `${ahead.monthName} seasonal set-aside`, target: Math.round(ahead.suggestedSetAside) };
+                    prefill.target = Math.round(ahead.suggestedSetAside);
                     body = `You usually spend more than a normal month in ${ahead.monthName}. Putting this aside ${when} keeps ${ahead.label || 'the season'} from denting your budget.`;
                     figures = { amount: Math.round(ahead.suggestedSetAside), amountLabel: 'suggested set-aside' };
                 }
@@ -181,7 +181,7 @@ const getSmartRecommendations = async (req, res) => {
                     title: `${ahead.monthName} spike coming — set aside early`,
                     body,
                     ...(figures ? { figures } : {}),
-                    cta:  { label: 'Plan a set-aside goal', href: '/recommendation?tool=goal', ...(prefill ? { prefill } : {}) },
+                    cta:  { label: 'Plan a set-aside goal', href: '/recommendation?tool=goal', prefill },
                 });
             }
         }
@@ -195,7 +195,7 @@ const getSmartRecommendations = async (req, res) => {
                 Allocation.exists({ user: userId, source: 'surplus', sourceKey: lastMonthYM }),
             ]);
             const surplus = lastSnap ? Math.round((lastSnap.income || 0) - (lastSnap.expense || 0)) : 0;
-            if (lastSnap && lastSnap.income > 0 && surplus > 0 && isMaterial(surplus, floor) && !alreadySwept) {
+            if (lastSnap && lastSnap.income > 0 && surplus > 0 && isMaterial(surplus, materialityFloor(lastSnap.expense)) && !alreadySwept) {
                 recs.push({
                     id:   'surplus_sweep',
                     type: 'tip',

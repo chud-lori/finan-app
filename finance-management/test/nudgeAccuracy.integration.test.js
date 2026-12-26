@@ -92,6 +92,16 @@ describe('Nudges say what is true', () => {
         expect(recs.filter(r => r.id.startsWith('goal_behind_'))).to.deep.equal([]);
     });
 
+    it('stays quiet about a leftover that is tiny next to what left the account', async () => {
+        const { cookie, userId } = await register('tiny');
+        await Goal.create({ user: userId, description: 'Laptop', price: 1500 });
+        await Snapshot.create({
+            user: userId, yearMonth: moment.tz(TZ).startOf('month').subtract(1, 'month').format('YYYY-MM'),
+            income: 9080, expense: 9050, txCount: 3,
+        });
+        expect(byId(await getNudges(cookie), 'surplus_sweep')).to.equal(undefined);
+    });
+
     it('hands the seasonal set-aside over outside the link, under a name that clears the tip', async () => {
         const { cookie, userId } = await register('season');
         const next = moment.tz(TZ).startOf('month').add(1, 'month');
@@ -105,6 +115,10 @@ describe('Nudges say what is true', () => {
         const { cta } = byId(await getNudges(cookie), 'seasonal_lookahead');
         expect(cta.href).to.equal('/recommendation?tool=goal');
         expect(cta.prefill.target).to.be.greaterThan(0);
+
+        // A goal saved for an earlier year must not silence this one.
+        await Goal.create({ user: userId, description: cta.prefill.name.replace(/\d{4}/, y => y - 1), price: 100 });
+        expect(byId(await getNudges(cookie), 'seasonal_lookahead')).to.not.equal(undefined);
 
         await Goal.create({ user: userId, description: cta.prefill.name, price: cta.prefill.target });
         expect(byId(await getNudges(cookie), 'seasonal_lookahead')).to.equal(undefined);

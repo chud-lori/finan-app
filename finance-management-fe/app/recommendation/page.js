@@ -645,12 +645,11 @@ function SurplusSweepBanner({ month, amount, goals, onSwept }) {
   );
 }
 
-function SavingsGoalTool() {
+function SavingsGoalTool({ prefill }) {
   const { formatAmount, currency } = useCurrency();
   const searchParams = useSearchParams();
 
   const sweepMonth  = searchParams.get('sweep');
-  const [prefill]   = useState(takePlannerPrefill);
   const sweepAmount = prefill?.amount ?? 0;
   const [swept, setSwept] = useState(false);
 
@@ -948,9 +947,8 @@ function DailyBudgetTool({ savedBudget }) {
   );
 }
 
-function EmergencyFundTool() {
+function EmergencyFundTool({ prefill }) {
   const { formatAmount, currency } = useCurrency();
-  const [prefill] = useState(takePlannerPrefill);
   const [expenses, setExpenses] = useState(prefill?.monthly ? fmtInput(String(prefill.monthly)) : '');
   const [current,  setCurrent]  = useState(prefill?.saved ? fmtInput(String(prefill.saved)) : '');
   const [saving,   setSaving]   = useState('');
@@ -2002,6 +2000,8 @@ function PlannerInner() {
   const initialTool = TOOL_IDS.includes(searchParams.get('tool')) ? searchParams.get('tool') : 'afford';
 
   const [active,      setActive]      = useState(initialTool);
+  // Held here so it survives switching between tools.
+  const [prefill]                     = useState(takePlannerPrefill);
   const [savedBudget, setSavedBudget] = useState(0);
   const [identity,    setIdentity]    = useState(null);
 
@@ -2074,7 +2074,7 @@ function PlannerInner() {
                     <p className="text-xs text-gray-500">{tool.desc}</p>
                   </div>
                 </div>
-                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} />
+                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} prefill={prefill} />
                 {/* Tip shown inline on mobile/tablet */}
                 <div className="xl:hidden">
                   <RightPanel toolId={active} />
