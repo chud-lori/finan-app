@@ -41,8 +41,15 @@ const serve = async (page, preferences, answers = {}) => {
 
 /** @param {import('@playwright/test').Locator} field @param {string} text */
 const paste = async (field, text) => {
-  await field.page().context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await field.page().evaluate((value) => navigator.clipboard.writeText(value), text);
+  // Copied from a real field, because only Chromium lets a test write to the clipboard.
+  await field.page().evaluate((value) => {
+    const source = document.body.appendChild(document.createElement('input'));
+    source.id = 'copy-source';
+    source.value = value;
+    source.select();
+  }, text);
+  await field.page().keyboard.press('ControlOrMeta+c');
+  await field.page().evaluate(() => document.getElementById('copy-source')?.remove());
   await field.selectText();
   await field.press('ControlOrMeta+v');
 };
