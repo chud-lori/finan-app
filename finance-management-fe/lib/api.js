@@ -194,7 +194,9 @@ export const getRangeTransactions = (start, end) =>
 
 /** @param {number} monthly @param {number} spend */
 export const getRecommendation = (monthly, spend) =>
-  apiFetch(`/api/transaction/recommendation/${monthly}/${spend}?tz=${encodeURIComponent(browserTz())}`);
+  apiFetch(`/api/transaction/recommendation?tz=${encodeURIComponent(browserTz())}`, {
+    method: 'POST', body: JSON.stringify({ monthly, spend }),
+  });
 
 /** @param {string|null} [type] */
 export const getCategorySuggestions = (type = null) => {

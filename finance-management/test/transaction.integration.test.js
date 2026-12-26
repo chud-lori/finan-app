@@ -301,7 +301,7 @@ describe('Transaction Integration Tests', () => {
         });
     });
 
-    describe('GET /api/transaction/recommendation/{monthly}/{spend}', () => {
+    describe('POST /api/transaction/recommendation', () => {
         beforeEach(async () => {
             // Recent, but never earlier than the 1st: the verdict reads month-to-date
             // spend, so a seed in the previous month is invisible to it.
@@ -321,12 +321,20 @@ describe('Transaction Integration Tests', () => {
         });
 
         it('rejects a spend amount that is negative or not a number', async () => {
-            for (const spend of ['-500000', 'abc']) {
+            for (const spend of [-500000, 'abc', undefined]) {
                 const res = await chai.request(server)
-                    .get(`/api/transaction/recommendation/10000000/${spend}`)
-                    .set('Cookie', authCookie);
+                    .post('/api/transaction/recommendation')
+                    .set('Cookie', authCookie)
+                    .send({ monthly: 10000000, spend });
                 expect(res).to.have.status(400);
             }
+        });
+
+        it('no longer accepts amounts in the address', async () => {
+            const res = await chai.request(server)
+                .get('/api/transaction/recommendation/1000/50')
+                .set('Cookie', authCookie);
+            expect(res).to.have.status(404);
         });
 
         it('says the purchase comes from savings when cash covers what the budget will not', async () => {
@@ -337,8 +345,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('from_savings');
             expect(res.body.data.cashOnHand).to.equal(50000000);
@@ -356,8 +365,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('uses_emergency_fund');
             expect(res.body.data.canAfford).to.equal(0);
@@ -372,8 +382,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.cashOnHand).to.equal(50000000);
             expect(res.body.data.verdict).to.equal('from_savings');
@@ -388,8 +399,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.cashOnHand).to.equal(8000000);
             expect(res.body.data.verdict).to.equal('not_enough');
@@ -407,8 +419,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('from_investments');
             expect(res.body.data.investments).to.equal(30000000);
@@ -427,8 +440,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('uses_emergency_fund');
             expect(res.body.data.canAfford).to.equal(0);
@@ -445,8 +459,9 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('not_enough');
             expect(res.body.data.investments).to.equal(0);
@@ -454,8 +469,9 @@ describe('Transaction Integration Tests', () => {
 
         it('falls back to the budget verdict when no balances are recorded', async () => {
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/1000000/20000000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000000, spend: 20000000 });
 
             expect(res.body.data.verdict).to.equal('over_budget');
             expect(res.body.data.knowsBalances).to.equal(false);
@@ -470,16 +486,18 @@ describe('Transaction Integration Tests', () => {
             });
 
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/10000000/500000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 10000000, spend: 500000 });
 
             expect(res.body.data.actualSpend).to.equal(200000);
         });
 
         it('calls the projection rough while there is little of the month to go on', async () => {
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/10000000/500000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 10000000, spend: 500000 });
 
             const expected = new Date().getDate() >= 10 ? 'ok' : 'low';
             expect(res.body.data.projectionConfidence).to.equal(expected);
@@ -487,8 +505,9 @@ describe('Transaction Integration Tests', () => {
 
         it('should return budget recommendation', async () => {
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/10000000/500000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 10000000, spend: 500000 });
 
             expect(res).to.have.status(200);
             expect(res.body).to.have.property('status', 1);
@@ -504,7 +523,8 @@ describe('Transaction Integration Tests', () => {
 
         it('should return 401 for unauthorized access', async () => {
             const res = await chai.request(server)
-                .get('/api/transaction/recommendation/10000000/500000');
+                .post('/api/transaction/recommendation')
+                .send({ monthly: 10000000, spend: 500000 });
 
             expect(res).to.have.status(401);
         });

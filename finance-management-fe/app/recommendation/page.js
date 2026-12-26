@@ -8,6 +8,7 @@ import {
   getGroupSummary, getAnalytics, getNetWorth,
   allocateToGoal, getWindfall, getZakat,
 } from '@/lib/api';
+import { takePlannerPrefill } from '@/lib/plannerPrefill';
 import { useCurrency } from '@/components/CurrencyContext';
 import { buildRuleSplit } from '@/lib/ruleSplit';
 import { suggestSplit } from '@/lib/windfallSplit';
@@ -649,14 +650,15 @@ function SavingsGoalTool() {
   const searchParams = useSearchParams();
 
   const sweepMonth  = searchParams.get('sweep');
-  const sweepAmount = parseNum(searchParams.get('amount') || '');
+  const [prefill]   = useState(takePlannerPrefill);
+  const sweepAmount = prefill?.amount ?? 0;
   const [swept, setSwept] = useState(false);
 
   const [goals,       setGoals]       = useState([]);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
 
-  const [newName,   setNewName]   = useState('');
-  const [newAmount, setNewAmount] = useState('');
+  const [newName,   setNewName]   = useState(prefill?.name ?? '');
+  const [newAmount, setNewAmount] = useState(prefill?.target ? fmtInput(String(prefill.target)) : '');
   const [adding,    setAdding]    = useState(false);
   const [addError,  setAddError]  = useState('');
 
@@ -948,9 +950,9 @@ function DailyBudgetTool({ savedBudget }) {
 
 function EmergencyFundTool() {
   const { formatAmount, currency } = useCurrency();
-  const searchParams = useSearchParams();
-  const [expenses, setExpenses] = useState('');
-  const [current,  setCurrent]  = useState('');
+  const [prefill] = useState(takePlannerPrefill);
+  const [expenses, setExpenses] = useState(prefill?.monthly ? fmtInput(String(prefill.monthly)) : '');
+  const [current,  setCurrent]  = useState(prefill?.saved ? fmtInput(String(prefill.saved)) : '');
   const [saving,   setSaving]   = useState('');
   const [result,   setResult]   = useState(null);
 
@@ -976,13 +978,6 @@ function EmergencyFundTool() {
   useEffect(() => { loadGoal(); }, [loadGoal]);
 
   useEffect(() => {
-    const monthly = parseNum(searchParams.get('monthly') || '');
-    const saved   = parseNum(searchParams.get('saved') || '');
-    if (monthly) setExpenses(fmtInput(String(monthly)));
-    if (saved)   setCurrent(fmtInput(String(saved)));
-  }, [searchParams]);
-
-  useEffect(() => {
     let cancelled = false;
     Promise.all([getNetWorth().catch(() => null), getProfile().catch(() => null)])
       .then(([nw, prof]) => {
@@ -993,16 +988,16 @@ function EmergencyFundTool() {
         const avgExpense = Math.round(prof?.data?.identity?.avgMonthlyExpense ?? 0);
         setSources({ emergencyHoldings, avgExpense });
 
-        // Never overwrite the user's typing or the nudge CTA params — both beat a generic prefill.
-        if (emergencyHoldings > 0 && !parseNum(searchParams.get('saved') || '')) {
+        // Never overwrite the user's typing or the nudge's figures: both beat a generic prefill.
+        if (emergencyHoldings > 0) {
           setCurrent(c => c || fmtInput(String(emergencyHoldings)));
         }
-        if (avgExpense > 0 && !parseNum(searchParams.get('monthly') || '')) {
+        if (avgExpense > 0) {
           setExpenses(e => e || fmtInput(String(avgExpense)));
         }
       });
     return () => { cancelled = true; };
-  }, [searchParams]);
+  }, []);
 
   const handleSaveGoal = async (months, target) => {
     setSavingGoal(months); setGoalError('');

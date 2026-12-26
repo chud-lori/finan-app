@@ -372,7 +372,7 @@ router.get(`/category`, authenticateJWT, limiter.byUser(60), getCategory);
 
 router.get('/date/:date', authenticateJWT, limiter.byUser(60), getByDate);
 router.get('/range/:start/:end', authenticateJWT, limiter.byUser(60), getByTimeRange);
-router.get('/recommendation/:monthly/:spend', authenticateJWT, limiter.byUser(30), getRecommendation);
+router.post('/recommendation', authenticateJWT, limiter.byUser(30), getRecommendation);
 
 /**
  * @openapi
@@ -662,29 +662,30 @@ router.delete('/:id', authenticateJWT, limiter.byUser(20), deleteTransaction);
 
 /**
  * @openapi
- * /api/transaction/recommendation/{monthly}/{spend}:
- *   get:
+ * /api/transaction/recommendation:
+ *   post:
  *     tags:
  *       - Transaction
  *     summary: Get budget recommendation
  *     description: Provides budget recommendation based on monthly budget and planned spending
  *     security:
  *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: monthly
- *         required: true
- *         schema:
- *           type: number
- *         description: Monthly budget amount
- *         example: 10000000
- *       - in: path
- *         name: spend
- *         required: true
- *         schema:
- *           type: number
- *         description: Amount you plan to spend
- *         example: 500000
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [monthly, spend]
+ *             properties:
+ *               monthly:
+ *                 type: number
+ *                 description: Monthly budget amount
+ *                 example: 2000
+ *               spend:
+ *                 type: number
+ *                 description: Amount you plan to spend
+ *                 example: 50
  *     responses:
  *       200:
  *         description: Budget recommendation retrieved successfully

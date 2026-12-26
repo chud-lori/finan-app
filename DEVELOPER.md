@@ -160,7 +160,7 @@ finan-app/                          ← monorepo root
     │   ├── dashboard/page.js       ← Balance, transactions, month picker
     │   ├── analytics/page.js       ← Monthly/yearly charts, money flow, spending calendar, category breakdown; year nav bounded by availableYears; filter bar + chart drill-down (period and filters live in the URL); every chart click and calendar day opens the shared drill-down modal
     │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
-    │   ├── recommendation/page.js  ← 11 financial planning tools (incl. Windfall Planner, Zakat Estimator)
+    │   ├── recommendation/page.js  ← financial planning tools (incl. Windfall Planner, Zakat Estimator)
     │   ├── profile/page.js         ← Financial identity, preferences, import/export
     │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
     │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
@@ -1886,7 +1886,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
 | GET | `/api/transaction/date/:date` | — | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
 | GET | `/api/transaction/range/:start/:end` | 60/min | ✓ | Transactions in date range (`YYYY-MM-DD`) with income/expense summary. Unpaginated — the whole range comes back, which is what the spending calendar needs. Query: `?tz=IANA` bounds the range in the user's zone (defaults to UTC) |
-| GET | `/api/transaction/recommendation/:monthly/:spend` | 30/min per user | ✓ | Affordability verdict. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashOnHand`, `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
+| POST | `/api/transaction/recommendation` | 30/min per user | ✓ | Affordability verdict; body: `{ monthly, spend }`, query: `?tz=IANA`. Saves nothing: it is a POST so the amounts stay out of server logs and browser history. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashOnHand`, `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
 
 **CSV import column mapping (case-insensitive):**
 
@@ -2000,21 +2000,30 @@ emergency-fund nudge is the reference case: it is suppressed only by STRUCTURED
 records — a `Goal` with `kind: 'emergency'` (achieved or not — hence the goal query
 is unfiltered on `achieve`) or a net-worth asset row typed `emergency_fund`. No name
 matching at runtime (users name things anything); legacy emergency-named goals were
-flagged once by the `migrateGoalKinds` startup migration. The CTA carries
-`?tool=emergency&monthly=&saved=` so the Emergency Fund tool prefills and offers a
-one-click "Track this as a goal", which saves with `kind: 'emergency'`.
+flagged once by the `migrateGoalKinds` startup migration. The CTA links to
+`?tool=emergency` and carries `cta.prefill: { monthly, saved }`, so the Emergency Fund
+tool prefills and offers a one-click "Track this as a goal", which saves with `kind: 'emergency'`.
+
+**Amounts never go in a link.** A nudge puts them in `cta.prefill`, and
+`components/SmartNudges.js` hands that to the planner in memory through
+`lib/plannerPrefill.js`, read once. In the URL they would reach browser history and
+server logs. A CTA opened in a new tab arrives without the prefill.
+
+**Savings are not spending here either.** The savings rate, overspending, category and
+emergency-fund nudges leave out `group: 'savings'` categories. The surplus sweep still
+counts them, because it answers how much cash is left.
 
 **Surplus-sweep nudge (`surplus_sweep`).** When the last completed month ran a
 surplus (`Snapshot.income − Snapshot.expense > 0`) and the user has an unachieved
 goal, the nudge invites them to earmark part of that surplus to a goal. Its CTA
-carries `?tool=goal&sweep=YYYY-MM&amount=N`, opening the Savings Goal tool with a
+links to `?tool=goal&sweep=YYYY-MM` with `cta.prefill: { amount }`, opening the Savings Goal tool with a
 one-tap "sweep here" button per active goal. Tapping it calls `POST
 /api/recommendations/allocate` with `source: 'surplus'`, `sourceKey: 'YYYY-MM'`,
 which (a) increments that goal's **own** `savedAmount` via an atomic `$inc` — never
 a shared pool — and (b) writes an `Allocation` row. The nudge query suppresses
 itself the moment an `Allocation` exists for `(user, source: 'surplus', sourceKey:
 that month)`. Copy never claims money was moved anywhere real — it is cash-flow
-surplus, a suggestion, and the amount is carried only in CTA params so the FE
+surplus, a suggestion, and the amount is carried only in `cta.prefill` so the FE
 formats it in the user's currency (the server never embeds a currency figure).
 
 The same `allocate` endpoint backs the windfall planner with `source: 'windfall'`

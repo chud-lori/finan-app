@@ -230,7 +230,7 @@ export default function LandingPage() {
         <section className="relative overflow-hidden bg-white pt-20 pb-24 sm:pt-28 sm:pb-32">
           <div className="relative max-w-4xl mx-auto px-4 sm:px-6 text-center">
             <p className="animate-fade-in delay-0 text-xs font-semibold uppercase tracking-widest text-teal-700 mb-6">
-              11 financial tools · Free · Multi-currency
+              Financial tools · Free · Multi-currency
             </p>
 
             <h1 className="animate-fade-in-up delay-75 text-4xl sm:text-5xl lg:text-6xl font-black text-gray-900 leading-tight tracking-tight mb-6">
@@ -407,7 +407,7 @@ export default function LandingPage() {
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
             <Reveal variant="blur" className="text-center mb-14">
               <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Planner</p>
-              <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">11 financial planning tools</h2>
+              <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">Financial planning tools</h2>
               <p className="text-gray-500 max-w-xl mx-auto">From daily spending checks to retirement planning — each tool gives instant, actionable numbers.</p>
             </Reveal>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-10">

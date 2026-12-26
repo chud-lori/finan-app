@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { getSmartRecommendations } from '@/lib/api';
+import { setPlannerPrefill } from '@/lib/plannerPrefill';
 import { useFormatAmount } from '@/components/CurrencyContext';
 
 const TYPE = {
@@ -160,7 +161,7 @@ export default function SmartNudges() {
                 <p className="text-xs text-gray-500 leading-relaxed">{rec.body}</p>
                 {rec.figures && <NudgeFigures figures={rec.figures} formatAmount={formatAmount} />}
                 {rec.cta && (
-                  <Link href={rec.cta.href}
+                  <Link href={rec.cta.href} onClick={() => setPlannerPrefill(rec.cta.prefill)}
                     className="inline-flex items-center gap-1 mt-1.5 text-xs font-semibold text-teal-600 hover:text-teal-700 transition-colors">
                     {rec.cta.label}
                     <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">

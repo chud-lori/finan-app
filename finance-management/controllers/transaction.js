@@ -528,10 +528,10 @@ const patchTransaction = async (req, res) => {
 
 const getRecommendation = async (req, res, next) => {
     try {
-        const monthlyBudget = Number(req.params.monthly);
-        const desiredSpend = Number(req.params.spend);
+        const monthlyBudget = Number(req.body.monthly);
+        const desiredSpend = Number(req.body.spend);
 
-        if (!monthlyBudget || monthlyBudget <= 0) {
+        if (!Number.isFinite(monthlyBudget) || monthlyBudget <= 0) {
             return res.status(400).json(BaseResponseDTO.error('Invalid monthly budget'));
         }
         // Unchecked, a negative amount came back as "go ahead".

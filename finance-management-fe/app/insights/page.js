@@ -1148,7 +1148,7 @@ export default function InsightsPage() {
                 tag={mlAvailable ? 'Smart' : undefined}
                 headerRight={mlAvailable ? mlHeaderRight : undefined}
                 tooltip={mlAvailable
-                  ? "Powered by Isolation Forest — a statistical ML model trained on your own transaction history. It finds transactions that don't fit your typical spending distribution, not just simple thresholds."
+                  ? "Each transaction is compared with the typical amount you spend in that category. It is flagged when it is much larger than usual, and categories that vary a lot need a bigger jump."
                   : "A transaction is flagged if its amount is 2× higher than your category average, or if it's a category you've never used before."}
                 loading={mlAvailable ? loading.ml : loading.anomaly}
                 error={mlAvailable ? undefined : errors.anomaly}
