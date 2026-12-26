@@ -22,7 +22,7 @@ const DATA = {
 };
 
 /** `state.down` decides which paths fail, and can change while the page is open.
- * @param {import('@playwright/test').Page} page @param {{ down: RegExp | null, txn?: any, expense?: number }} state */
+ * @param {import('@playwright/test').Page} page @param {{ down: RegExp | null, txn?: any, expense?: number, answers?: Record<string, any> }} state */
 const serve = async (page, state) => {
   /** @type {{ path: string, body: any }[]} */
   const sent = [];
@@ -39,7 +39,7 @@ const serve = async (page, state) => {
     const fails = !path.startsWith('/auth/check') && state.down?.test(path);
     const data = path === '/transaction'
       ? { transactions: state.txn ? [state.txn] : [], balance: { amount: 900 }, monthlyIncome: 4000, monthlyExpense: state.expense ?? 0, monthlyBudget: 1800, total: state.txn ? 1 : 0, page: 1, totalPages: 1 }
-      : path in DATA ? DATA[path] : path.startsWith('/transaction/range') ? { transactions: [] } : {};
+      : path in (state.answers ?? {}) ? state.answers[path] : path in DATA ? DATA[path] : path.startsWith('/transaction/range') ? { transactions: [] } : {};
     return route.fulfill({
       status: fails ? 500 : 200,
       headers: {
@@ -250,4 +250,42 @@ test('a net worth trend that did not load is not a missing one', async ({ page }
   state.down = null;
   await failed.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText(/Save your holdings to start the trend/)).toBeVisible();
+});
+
+const RETRIES = [
+  { name: 'a windfall check', path: '/recommendation?tool=windfall', down: /recommendations\/windfall/, failed: 'Could not load your windfall.', empty: /No recent windfall detected/ },
+  { name: 'a zakat estimate', path: '/recommendation?tool=zakat', down: /recommendations\/zakat/, failed: 'Could not load your zakat estimate.', empty: /No Net Worth holdings saved yet/ },
+  { name: 'the project list', path: '/projects', down: /\/projects/, failed: 'Could not load your projects.', empty: /No projects yet/ },
+  { name: 'the planner profile', path: '/recommendation?tool=rule', down: /\/profile$/, failed: 'Could not load your split.', empty: /Not enough data/, answers: { '/transaction/analytics': { monthStats: { income: 0, expense: 0 } } }, loaded: /Your actual split/ },
+];
+for (const { name, path, down, failed, empty, answers, loaded = empty } of RETRIES) {
+  test(`${name} that did not load offers a retry, not an empty answer`, async ({ page }) => {
+    /** @type {any} */
+    const state = { down, answers };
+    await serve(page, state);
+    await page.goto(path);
+    await expect(page.getByText(failed)).toBeVisible();
+    await expect(page.getByText(empty)).toHaveCount(0);
+    await expect(page.getByText('Internal server error')).toHaveCount(0);
+
+    state.down = null;
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText(loaded).first()).toBeVisible();
+    await expect(page.getByText(failed)).toHaveCount(0);
+  });
+}
+
+test('categories that did not load are not missing ones', async ({ page }) => {
+  /** @type {any} */
+  const state = { down: /\/transaction\/category/ };
+  await serve(page, state);
+  await page.goto('/add');
+  await page.getByRole('button', { name: /Select or create a category/ }).click();
+  await expect(page.getByText('Could not load your categories.')).toBeVisible();
+  await expect(page.getByText(/No categories yet/)).toHaveCount(0);
+
+  state.down = null;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Food' })).toBeVisible();
+  await expect(page.getByText('Could not load your categories.')).toHaveCount(0);
 });

@@ -273,7 +273,7 @@ const RULE_BUCKET_STYLE = {
   savings: { label: 'Savings', target: 20, sub: 'Savings categories + this month\'s surplus',          bar: 'bg-emerald-500', text: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
 };
 
-function BudgetRuleTool({ identity }) {
+function BudgetRuleTool({ identity, profileFailed, loadProfile }) {
   const { formatAmount, currency } = useCurrency();
   const [real,    setReal]    = useState(null);
   const [loading, setLoading] = useState(true);
@@ -319,6 +319,14 @@ function BudgetRuleTool({ identity }) {
   };
 
   const hasReal = Boolean(real && real.incomeBasis > 0);
+  // The profile holds the average income, which only matters when this month has none.
+  const missing = failed || (!hasReal && profileFailed);
+
+  const retry = () => {
+    setLoading(true);
+    setAttempt(n => n + 1);
+    if (profileFailed) loadProfile();
+  };
 
   return (
     <div className="space-y-4">
@@ -329,13 +337,13 @@ function BudgetRuleTool({ identity }) {
         </ToolCard>
       )}
 
-      {!loading && failed && (
+      {!loading && missing && (
         <ToolCard>
-          <LoadFailed what="your split" onRetry={() => { setLoading(true); setAttempt(n => n + 1); }} />
+          <LoadFailed what="your split" onRetry={retry} />
         </ToolCard>
       )}
 
-      {!loading && !failed && hasReal && (
+      {!loading && !missing && hasReal && (
         <>
           <div className="rounded-2xl border-2 border-teal-200 bg-teal-50 p-4">
             <p className="text-xs font-semibold text-teal-700 mb-1">Your actual split — {monthLabel(real.month)}</p>
@@ -428,7 +436,7 @@ function BudgetRuleTool({ identity }) {
         </>
       )}
 
-      {!loading && !failed && !hasReal && (
+      {!loading && !missing && !hasReal && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
           <p className="text-xs text-amber-700">
             Not enough data to personalise this yet — record some income and expenses and this will show your real split.
@@ -1476,6 +1484,7 @@ function WindfallTool() {
   const [data,    setData]    = useState(null);
   const [amounts, setAmounts] = useState({}); // goalId → formatted input string
   const [loading, setLoading] = useState(true);
+  const [failed,  setFailed]  = useState(false);
   const [busy,    setBusy]    = useState(null); // goalId currently allocating
   const [error,   setError]   = useState('');
 
@@ -1484,12 +1493,13 @@ function WindfallTool() {
       .then(res => {
         const d = res.data ?? null;
         setData(d);
+        setFailed(false);
         if (prefill && d?.windfall && d.goals?.length) {
           const { split } = suggestSplit(d.windfall.remaining, d.goals);
           setAmounts(Object.fromEntries(Object.entries(split).map(([id, v]) => [id, fmtInput(String(v))])));
         }
       })
-      .catch(err => setError(err.message))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1515,6 +1525,14 @@ function WindfallTool() {
       <ToolCard>
         <div className="h-4 w-40 bg-gray-100 rounded animate-pulse mb-3" />
         <div className="h-24 bg-gray-50 rounded-xl animate-pulse" />
+      </ToolCard>
+    );
+  }
+
+  if (failed) {
+    return (
+      <ToolCard>
+        <LoadFailed what="your windfall" onRetry={() => { setLoading(true); load(true); }} />
       </ToolCard>
     );
   }
@@ -1621,15 +1639,15 @@ function ZakatTool() {
   const { formatAmount, currency } = useCurrency();
   const [data,    setData]    = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
+  const [failed,  setFailed]  = useState(null); // the request that failed, so Retry repeats it
   const [nisab,   setNisab]   = useState('');
   const [hidden,  setHidden]  = useState(false);
 
   const load = useCallback((nisabVal = null) => {
     setLoading(true);
     return getZakat(nisabVal)
-      .then(res => setData(res.data ?? null))
-      .catch(err => setError(err.message))
+      .then(res => { setData(res.data ?? null); setFailed(null); })
+      .catch(() => setFailed({ nisabVal }))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1677,9 +1695,11 @@ function ZakatTool() {
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-
-      {data && !data.hasHoldings ? (
+      {failed ? (
+        <ToolCard>
+          <LoadFailed what="your zakat estimate" onRetry={() => load(failed.nisabVal)} />
+        </ToolCard>
+      ) : data && !data.hasHoldings ? (
         <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
           <p className="text-xs text-gray-500">
             No Net Worth holdings saved yet. Add what you own under <strong>Net Worth</strong> on your Profile page and
@@ -1910,14 +1930,19 @@ function PlannerInner() {
   const [savedBudget, setSavedBudget] = useState(0);
   const [identity,    setIdentity]    = useState(null);
 
-  useEffect(() => {
+  const [profileFailed, setProfileFailed] = useState(false);
+
+  const loadProfile = useCallback(() => {
     getProfile()
       .then(res => {
         setSavedBudget(res.data?.preferences?.monthlyBudget ?? 0);
         setIdentity(res.data?.identity ?? null);
+        setProfileFailed(false);
       })
-      .catch(() => {});
+      .catch(() => setProfileFailed(true));
   }, []);
+
+  useEffect(() => { loadProfile(); }, [loadProfile]);
 
   const tool = TOOLS.find(t => t.id === active);
   const { Component, passbudget } = tool;
@@ -1979,7 +2004,7 @@ function PlannerInner() {
                     <p className="text-xs text-gray-500">{tool.desc}</p>
                   </div>
                 </div>
-                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} prefill={prefill} />
+                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} profileFailed={profileFailed} loadProfile={loadProfile} prefill={prefill} />
                 {/* Tip shown inline on mobile/tablet */}
                 <div className="xl:hidden">
                   <RightPanel toolId={active} />
