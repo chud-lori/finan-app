@@ -55,7 +55,7 @@ export default function RangeReport() {
   const latestLoad = useRef(0);
   const fetchRange = useCallback(async (s, e) => {
     const thisLoad = ++latestLoad.current;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setResult(null);
     try {
       const res = await getRangeTransactions(s, e);
       if (thisLoad === latestLoad.current) setResult(res.data);
@@ -84,6 +84,7 @@ export default function RangeReport() {
     try {
       await deleteTransaction(id);
       setResult(r => {
+        if (!r) return r;
         const deleted = r.transactions.find(t => (t.id || t._id) === id);
         return {
           ...r,
