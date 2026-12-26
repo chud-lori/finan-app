@@ -165,7 +165,8 @@ finan-app/                          ← monorepo root
     │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
     │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
     ├── components/
-    │   ├── GamificationBanner.js   ← streaks, budget wins, goal rings
+    │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
+    │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
@@ -178,6 +179,7 @@ finan-app/                          ← monorepo root
     │   ├── analyticsFilters.js     ← pure filter predicate, URL encode/decode, client-side chart re-aggregation
     │   ├── spendingCalendar.js     ← pure day bucketing / grid / intensity math for SpendingCalendar
     │   ├── moneyFlow.js            ← pure money-flow aggregation + SVG geometry for MoneyFlow
+    │   ├── dailyAllowance.js       ← budget left per remaining day, for the dashboard budget card
     │   ├── insightFeed.js          ← pure insight composer, materiality floor, ranking, shared change formatter
     │   ├── recap/                  ← year in review, pure: facts, chapters, frame drawing, playback, music score
     │   ├── recapVideo.js           ← makes the year in review video on the device (recapSound, recapFonts and recapFiles sit beside it)
@@ -1875,7 +1877,6 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | GET | `/api/transaction/recap/year` | 30/min | ✓ | Year in review. Query: `?year=YYYY&tz=`; the default is the year of the last complete month, or the year before it until the new year has 3 complete months. Returns `{ available, year, inProgress, monthsCovered, coverage[], materialityFloor, narrative[], tiles[], months[], topCategories[], story, fingerprint }`. `story` (from `services/ml/yearStory.ts`) holds the figures the full-screen story tells: totals, longest run of days with an entry, the month that stood out and its cause, savings outflow as `invested`, net worth at each end, up to 3 projects and goals, the same months a year earlier, and a label with the months behind it; anything never recorded is `null` or empty. A project's cost leaves out savings outflow, and its budget is `null` when some of its cost is savings or falls outside the covered months. Goals come only with the default year, and a reached one only when it was also created that year, because a goal keeps no completion date. Reads Snapshots, net-worth readings, projects, goals and the days that have an entry; an old month whose category rows are missing is rebuilt from the ledger first. The running month and months with no transactions are left out, and savings-group outflow is not spending. `fingerprint` hashes the whole payload, so a client holding a rendered copy can tell when it is out of date; display currency is not in the payload, so the client adds that to its own key. `available:false` with a `reason` below 3 complete months |
 | GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, projection, status, note }`, where `projection` is the 90-day balance walk (`points[]`, `checkpoints[]` at 30/60/90, `bills[]`, `income[]`, `overdueBills[]`, `incomeAssumed`, `dailyPace`). Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
 | GET | `/api/transaction/year-over-year` | 30/min | ✓ | A complete month against the same calendar month a year earlier — the only baseline that holds still while a habit moves with the season. Query: `?month=YYYY-MM` (defaults to the most recent complete month). Reads two Snapshots and nothing else. Returns `{ available, yearMonth, baselineYearMonth, monthLabel, baselineLabel, spend, baselineSpend, spendDelta, income, baselineIncome, incomeDelta, materialityFloor, movers[] }`, where `movers[]` is up to 5 categories by absolute delta, each `{ category, total, baselineTotal, delta }`. Spending excludes `group='savings'` categories, subtracted from `byCategory` rather than re-read from the ledger. `available:false` when either month has no Snapshot — never a 100% fall against a zero. Both windows are whole months; a partial current month would read as a collapse in spending |
-| GET | `/api/transaction/time-to-zero` | 60/min | ✓ | Days until balance reaches zero at the 30-day burn rate. No longer has a card on Insights; the insight feed still reads it for its runway line |
 | GET | `/api/transaction/active-months` | 60/min | ✓ | List of months with at least one transaction (reads from Snapshots) |
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
@@ -2254,10 +2255,22 @@ Every chart click lands in one modal, `components/TransactionDrilldownModal.js` 
 
 Recorded from the Insights ADR (issue #91). Each card on Insights answers one question; two cards that print the same number are one card too many.
 
-- **Runway removed.** Its balance ÷ 30-day burn figure was a weaker copy of the cash-flow card's "Balance runs out". `GET /api/transaction/time-to-zero` stays: the insight feed still reads it for its runway line, and removing the endpoint is a separate decision.
+- **Runway removed.** Its balance ÷ 30-day burn figure was a weaker copy of the cash-flow card's "Balance runs out", and so was `GET /api/transaction/time-to-zero`, which is gone. The feed's runway line reads the same `GET /api/transaction/runway` response as the card: the page fetches it once and hands it to both. The line takes its day count from `runwayDays` and its tone from `status`, so it cannot warn under a card that says "On track". Past the 120-day horizon it says "at least 120 days".
 - **Month Forecast and Payday Runway are one card** (`components/CashFlowCard.js`). It leads with safe-to-spend before the next income and shows the arithmetic behind it (balance, bills before payday, pace × days), then the 90-day balance projection, then month-end spend against budget with its own breakdown. Every headline on it must reproduce from the numbers on screen (`lib/cashFlow.js`, `lib/cashFlow.test.js`).
 - **Project the balance, not just the spend.** `services/ml/projection.ts` composes what already existed: recurring bills with their intervals, income cadence and the everyday pace. The card states every assumption, names a bill that is overdue instead of projecting it, and assumes no income when income is irregular.
-- **Money Recap left Insights.** A monthly artifact does not hold permanent space on a page opened weekly. It shows on the dashboard for the first 7 days of a month in the viewer's own timezone (`components/MonthTurnRecap.js`, `lib/monthTurn.js`), and the monthly email already carries the same readings. The cost is discoverability: someone without the email who does not open the app in that first week will not see the recap. Measure that rather than assume it away.
+- **Money Recap left Insights.** A monthly artifact does not hold permanent space on a page opened weekly. It shows in the dashboard banner slot for the first 7 days of a month in the viewer's own timezone (`components/MonthTurnRecap.js`, `lib/monthTurn.js`) until it is dismissed, and the monthly email already carries the same readings. The cost is discoverability: someone without the email who does not open the app in that first week will not see the recap. Measure that rather than assume it away.
+
+### Dashboard: one banner at a time
+
+`components/BannerSlot.js` shows at most one banner, in this order: year in review (December and January), Money Recap (first 7 days of a month), `GamificationBanner` (health level-up, streak, budget win, goal milestones, also one at a time), then `SmartNudges`. The shortest-lived go first. Nudges go last because the endpoint nearly always returns one and it cannot be dismissed, so anything after it would never be seen.
+
+- A banner is asked for its content only when its turn comes, and calls `onDone` when it has none, when its request fails or takes longer than 5 seconds (`lib/inTime.js`), or when it is dismissed. Until it knows, it draws a placeholder. So a banner is never swapped for a more important one that answered later.
+- A new banner must be dismissible or end by itself, or it hides everything after it. For this reason the streak can now be dismissed for the day before anything is logged.
+- Dismissals are flags in localStorage and hold no financial data. Money Recap uses `month_recap_hidden_<year>_<month>`.
+
+### Dashboard: budget left per day
+
+The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance.js`): budget minus spending, divided by the days left with today included, rounded down to three figures. It uses the numbers already on the card and shows only for the current month, with a budget that is not used up. It replaced the Planner's Daily Budget tool; an old `?tool=daily` link opens "Can I Afford This?".
 
 ## CI/CD pipeline
 
