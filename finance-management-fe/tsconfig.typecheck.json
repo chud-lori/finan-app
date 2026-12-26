@@ -25,6 +25,7 @@
     "lib/monthTurn.js",
     "lib/pickerPlacement.js",
     "lib/pieData.js",
+    "lib/plannerPrefill.js",
     "lib/projects.js",
     "lib/recapFiles.js",
     "lib/recapFonts.js",

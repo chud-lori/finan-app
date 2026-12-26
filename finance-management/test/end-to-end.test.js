@@ -133,8 +133,9 @@ describe('End-to-End Integration Tests', () => {
             expect(goalDetailRes.body.data.goal.progress).to.equal(0);
 
             const recommendationRes = await chai.request(server)
-                .get('/api/transaction/recommendation/20000000/500000')
-                .set('Cookie', authCookie);
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 20000000, spend: 500000 });
 
             expect(recommendationRes).to.have.status(200);
             expect(recommendationRes.body.data).to.have.property('resultRecommendation');

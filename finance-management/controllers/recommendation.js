@@ -9,6 +9,7 @@ const NetWorth = require('../models/netWorth.model');
 const { lookAhead } = require('../helpers/seasonalRadar');
 const { detectWindfall } = require('../helpers/windfall');
 const { materialityFloor, isMaterial } = require('../helpers/materiality');
+const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 
 const validTz = require('../helpers/validTz');
 
@@ -23,18 +24,19 @@ const getSmartRecommendations = async (req, res) => {
         const threeMonthsAgo = now.clone().subtract(3, 'months').startOf('month').toDate();
         const weekAgo       = now.clone().subtract(7, 'days').toDate();
 
-        const [thisMonthTxns, last3MonthsTxns, recentTxn, goals, balance, mlCache, snapshots, netWorthDoc] = await Promise.all([
+        const [thisMonthTxns, last3MonthsTxns, recentTxn, goals, balance, mlCache, snapshots, netWorthDoc, savingsNames] = await Promise.all([
             Transaction.find({ user: userId, time: { $gte: monthStart, $lte: monthEnd } })
                 .select('amount type category').lean(),
             Transaction.find({ user: userId, time: { $gte: threeMonthsAgo, $lt: monthStart } })
                 .select('amount type category').lean(),
             Transaction.findOne({ user: userId }).sort({ time: -1 }).select('time').lean(),
             // Must include achieved goals, or completing the emergency fund resurrects the nudge.
-            Goal.find({ user: userId }).select('description price savedAmount achieve createdAt kind').lean(),
+            Goal.find({ user: userId }).select('description achieve kind').lean(),
             Balance.findOne({ user: userId }).select('amount').lean(),
             MLInsight.findOne({ user: userId }).sort({ createdAt: -1 }).select('anomalyCount').lean(),
             Snapshot.find({ user: userId }).select('yearMonth expense').lean(),
             NetWorth.findOne({ user: userId }).select('assets').lean(),
+            getSavingsCategoryNames(userId),
         ]);
 
         const recs = [];
@@ -51,10 +53,11 @@ const getSmartRecommendations = async (req, res) => {
         }
 
         const income  = thisMonthTxns.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-        const expense = thisMonthTxns.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+        const isSpending = t => t.type === 'expense' && !savingsNames.has((t.category || '').toLowerCase());
+        const expense = thisMonthTxns.filter(isSpending).reduce((s, t) => s + t.amount, 0);
         const savingsRate = income > 0 ? ((income - expense) / income) * 100 : null;
 
-        const totalExpense3     = last3MonthsTxns.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+        const totalExpense3     = last3MonthsTxns.filter(isSpending).reduce((s, t) => s + t.amount, 0);
         const avgMonthlyExpense = totalExpense3 / 3;
         const floor             = materialityFloor(expense, avgMonthlyExpense);
 
@@ -75,7 +78,7 @@ const getSmartRecommendations = async (req, res) => {
                 title: 'Spending exceeds income this month',
                 body:  'You\'ve spent more than you earned this month. The 50/30/20 rule can help you realign your spending.',
                 figures: { from: Math.round(income), to: Math.round(expense), fromLabel: 'earned', toLabel: 'spent' },
-                cta:  { label: 'Check 50/30/20 Budget', href: '/recommendation?tool=budget5030' },
+                cta:  { label: 'Check 50/30/20 Budget', href: '/recommendation?tool=rule' },
             });
         }
 
@@ -83,12 +86,12 @@ const getSmartRecommendations = async (req, res) => {
         const catThis  = {};
         const catCount = {};
         for (const t of last3MonthsTxns) {
-            if (t.type !== 'expense') continue;
+            if (!isSpending(t)) continue;
             catAvg[t.category] = (catAvg[t.category] || 0) + t.amount;
         }
         for (const cat in catAvg) catAvg[cat] /= 3;
         for (const t of thisMonthTxns) {
-            if (t.type !== 'expense') continue;
+            if (!isSpending(t)) continue;
             catThis[t.category]  = (catThis[t.category] || 0) + t.amount;
             catCount[t.category] = (catCount[t.category] || 0) + 1;
         }
@@ -127,37 +130,19 @@ const getSmartRecommendations = async (req, res) => {
             const balanceAmt      = balance?.amount ?? 0;
             const monthsCovered   = avgMonthlyExpense > 0 ? balanceAmt / avgMonthlyExpense : null;
             if (monthsCovered !== null && monthsCovered < 3) {
-                const params = new URLSearchParams({
-                    tool:    'emergency',
-                    monthly: String(Math.round(avgMonthlyExpense)),
-                    saved:   String(Math.max(Math.round(balanceAmt), 0)),
-                });
                 recs.push({
                     id:   'emergency_fund',
                     type: 'tip',
                     icon: '🛡️',
                     title: 'Emergency fund under 3 months',
                     body:  `Your balance covers ~${monthsCovered.toFixed(1)} months of expenses. Experts recommend 3–6 months as a safety net.`,
-                    cta:  { label: 'Plan & save this goal', href: `/recommendation?${params.toString()}` },
+                    // Amounts travel in `prefill`: in the link they would reach browser history and server logs.
+                    cta:  {
+                        label: 'Plan & save this goal',
+                        href: '/recommendation?tool=emergency',
+                        prefill: { monthly: Math.round(avgMonthlyExpense), saved: Math.max(Math.round(balanceAmt), 0) },
+                    },
                 });
-            }
-        }
-
-        for (const goal of goals.filter(g => g.achieve !== 1)) {
-            const daysSince   = moment().diff(moment(goal.createdAt), 'days');
-            const expected    = goal.price * Math.min(daysSince / 90, 1);
-            const actual      = goal.savedAmount || 0;
-            if (expected > 0 && actual < expected * 0.7) {
-                const pct = Math.round((actual / goal.price) * 100);
-                recs.push({
-                    id:   `goal_behind_${goal._id}`,
-                    type: 'warning',
-                    icon: '🎯',
-                    title: `"${goal.description}" is ${pct}% funded`,
-                    body:  'This goal is a bit behind schedule. Adding even a small amount now builds momentum.',
-                    cta:  { label: 'Add savings', href: '/recommendation?tool=goal' },
-                });
-                break; // surface at most one goal warning
             }
         }
 
@@ -172,20 +157,20 @@ const getSmartRecommendations = async (req, res) => {
             });
         }
 
-        // The CTA creates the seasonal-fund Goal that suppresses this nudge.
         const hasSeasonalGoal = goals.some(g => /ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i.test(g.description || ''));
         if (!hasSeasonalGoal) {
             const ahead = lookAhead(snapshots, { year: now.year(), month: now.month() + 1 }, 2);
-            if (ahead) {
+            // The CTA saves a goal under this name, which clears the nudge for that month of that year only.
+            const goalName = ahead && `${ahead.monthName} ${now.clone().add(ahead.monthsAway, 'months').year()} set-aside`;
+            if (ahead && !goals.some(g => g.description === goalName)) {
                 const when = ahead.monthsAway === 1 ? 'next month' : `in ${ahead.monthsAway} months`;
-                const params = new URLSearchParams({ tool: 'goal' });
                 let body;
+                const prefill = { name: goalName };
                 let figures = null;
                 if (ahead.coldStart || ahead.suggestedSetAside == null) {
                     body = `${ahead.monthName} tends to be a higher-spending stretch${ahead.label ? ` (${ahead.label})` : ''}. Setting a little aside now softens the hit.`;
                 } else {
-                    params.set('desc', `${ahead.monthName} set-aside`);
-                    params.set('target', String(ahead.suggestedSetAside));
+                    prefill.target = Math.round(ahead.suggestedSetAside);
                     body = `You usually spend more than a normal month in ${ahead.monthName}. Putting this aside ${when} keeps ${ahead.label || 'the season'} from denting your budget.`;
                     figures = { amount: Math.round(ahead.suggestedSetAside), amountLabel: 'suggested set-aside' };
                 }
@@ -196,7 +181,7 @@ const getSmartRecommendations = async (req, res) => {
                     title: `${ahead.monthName} spike coming — set aside early`,
                     body,
                     ...(figures ? { figures } : {}),
-                    cta:  { label: 'Plan a set-aside goal', href: `/recommendation?${params.toString()}` },
+                    cta:  { label: 'Plan a set-aside goal', href: '/recommendation?tool=goal', prefill },
                 });
             }
         }
@@ -210,13 +195,7 @@ const getSmartRecommendations = async (req, res) => {
                 Allocation.exists({ user: userId, source: 'surplus', sourceKey: lastMonthYM }),
             ]);
             const surplus = lastSnap ? Math.round((lastSnap.income || 0) - (lastSnap.expense || 0)) : 0;
-            if (lastSnap && lastSnap.income > 0 && surplus > 0 && isMaterial(surplus, floor) && !alreadySwept) {
-                // Amount stays in the CTA params — the server never embeds a formatted currency figure.
-                const params = new URLSearchParams({
-                    tool:   'goal',
-                    sweep:  lastMonthYM,
-                    amount: String(surplus),
-                });
+            if (lastSnap && lastSnap.income > 0 && surplus > 0 && isMaterial(surplus, materialityFloor(lastSnap.expense)) && !alreadySwept) {
                 recs.push({
                     id:   'surplus_sweep',
                     type: 'tip',
@@ -224,7 +203,7 @@ const getSmartRecommendations = async (req, res) => {
                     title: 'You had a surplus last month',
                     body:  'You spent less than you earned last month. Sweep some of that surplus into a goal before it blends into this month\'s spending — it stays your money, just earmarked.',
                     figures: { amount: surplus, amountLabel: 'surplus last month' },
-                    cta:  { label: 'Sweep surplus to a goal', href: `/recommendation?${params.toString()}` },
+                    cta:  { label: 'Sweep surplus to a goal', href: `/recommendation?tool=goal&sweep=${lastMonthYM}`, prefill: { amount: surplus } },
                 });
             }
 

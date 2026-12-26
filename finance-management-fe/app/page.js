@@ -11,7 +11,7 @@ const SITE_URL = 'https://finance.lori.my.id';
 const SITE_NAME = 'Finan App';
 const TITLE = 'Finan App — Free Personal Finance Tracker & Planner';
 const DESCRIPTION =
-  'Free personal finance tracker with budgets, FIRE calculator, AI insights, and 11+ planning tools. Multi-currency support. No ads, free forever.';
+  'Free personal finance tracker with budgets, FIRE calculator, AI insights, and planning tools. Multi-currency support. No ads, free forever.';
 
 export const metadata = {
   title: TITLE,
@@ -48,7 +48,7 @@ const FEATURES = [
   { icon: '📈', title: 'Deep Analytics',    desc: 'Monthly & yearly breakdowns, category trends, and savings rate history. Know where money actually goes.' },
   { icon: '📅', title: 'Custom Reports',    desc: 'Query any date range. Income vs expense summaries, category breakdowns, export everything as CSV.' },
   { icon: '🔍', title: 'AI Insights',       desc: 'Money Recap, safe-to-spend before payday, 90-day balance projections, seasonal-aware anomaly detection, and explainability.' },
-  { icon: '💡', title: '11 Planning Tools', desc: 'Debt snowball, FIRE calculator, 50/30/20 budgeting, tax estimator, windfall & zakat planners — all built-in.' },
+  { icon: '💡', title: 'Planning Tools', desc: 'Debt snowball, FIRE calculator, 50/30/20 budgeting, tax estimator, windfall and zakat planners, all built in.' },
   { icon: '🔒', title: 'Secure & Private',  desc: 'bcrypt passwords, JWT token versioning, Google OAuth. Your financial data is never sold or shared.' },
   { icon: '🔌', title: 'Connect to Claude',  desc: 'Add Finan as a custom connector and ask about your own money in plain language. Read-only, scoped, and revocable from Settings whenever you want.' },
   { icon: '✉️', title: 'Monthly Email Report', desc: 'On the 1st, a summary of the month just closed: what you kept, where it went, and what moved against last month. Off until you turn it on.' },
@@ -71,7 +71,7 @@ const STEPS = [
   { n: '1', title: 'Create your account',   desc: 'Sign up in 30 seconds — free, no credit card. Or continue with Google.' },
   { n: '2', title: 'Log your transactions', desc: 'Add income & expenses manually, or import a CSV file for bulk entry.' },
   { n: '3', title: 'See the full picture',  desc: 'Analytics, insights, and reports update instantly as you add data.' },
-  { n: '4', title: 'Plan with confidence',  desc: 'Use 11 built-in tools to make smarter decisions every month.' },
+  { n: '4', title: 'Plan with confidence',  desc: 'Use the built-in tools to make smarter decisions every month.' },
 ];
 
 
@@ -156,7 +156,7 @@ function LandingFooter() {
               A free personal finance tracker built to help you take full control of your money, without complexity, ads, or paywalls.
             </p>
             <p className="text-sm leading-relaxed text-gray-400 max-w-xs">
-              11 planning tools, multi-currency support, AI insights, CSV import/export. Free forever.
+              Planning tools, multi-currency support, AI insights, CSV import/export. Free forever.
             </p>
             <p className="mt-5 text-xs font-medium text-teal-400">Free · No ads · No paywalls</p>
           </div>
@@ -230,7 +230,7 @@ export default function LandingPage() {
         <section className="relative overflow-hidden bg-white pt-20 pb-24 sm:pt-28 sm:pb-32">
           <div className="relative max-w-4xl mx-auto px-4 sm:px-6 text-center">
             <p className="animate-fade-in delay-0 text-xs font-semibold uppercase tracking-widest text-teal-700 mb-6">
-              11 financial tools · Free · Multi-currency
+              Financial tools · Free · Multi-currency
             </p>
 
             <h1 className="animate-fade-in-up delay-75 text-4xl sm:text-5xl lg:text-6xl font-black text-gray-900 leading-tight tracking-tight mb-6">
@@ -407,7 +407,7 @@ export default function LandingPage() {
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
             <Reveal variant="blur" className="text-center mb-14">
               <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Planner</p>
-              <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">11 financial planning tools</h2>
+              <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">Financial planning tools</h2>
               <p className="text-gray-500 max-w-xl mx-auto">From daily spending checks to retirement planning — each tool gives instant, actionable numbers.</p>
             </Reveal>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-10">
@@ -471,7 +471,7 @@ export default function LandingPage() {
                 {
                   icon: '⚡',
                   title: 'Fully free, always',
-                  desc: 'No credit card required. No freemium gates. Every feature — tracking, analytics, all 11 planning tools, AI insights — is 100% free.',
+                  desc: 'No credit card required. No freemium gates. Tracking, analytics, planning tools and AI insights are all free.',
                   anim: 'up',
                 },
                 {
@@ -557,7 +557,7 @@ export default function LandingPage() {
           <div className="relative max-w-4xl mx-auto px-4 sm:px-6">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 text-center text-white">
               {[
-                { val: '11',  label: 'Planning tools' },
+                { val: String(TOOLS.length),  label: 'Planning tools' },
                 { val: '10+', label: 'Currencies supported' },
                 { val: 'CSV', label: 'Import & export' },
                 { val: '$0',  label: 'Forever free' },
