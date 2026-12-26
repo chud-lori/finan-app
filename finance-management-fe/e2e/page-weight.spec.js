@@ -107,3 +107,28 @@ for (const [path, text] of [['/insights', 'What this assumes'], ['/profile', 'Mo
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 }
+
+for (const [from, link, path, text, height] of /** @type {[string, string, string, string, number][]} */ ([
+  ['/profile', '/insights', '/insights', 'What this assumes', 150],
+  ['/insights', '/profile', '/profile', 'Monthly trend', 200],
+])) {
+  test(`${path} opened from a link keeps the page when its chart file does not download`, async ({ page }) => {
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      const response = await route.fetch();
+      if ((await response.text()).includes('recharts-wrapper')) return route.abort();
+      return route.fulfill({ response }).catch(() => {});
+    });
+    await mockApi(page);
+    await page.goto(from);
+    const notice = page.getByText('This chart could not load. Reload the page to try again.');
+    await expect(notice).toBeVisible();
+    // Profile sits in the user menu on wide screens, so the click goes to the link itself.
+    await page.locator(`a[href="${link}"]`).first().dispatchEvent('click');
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByText(text).first()).toBeVisible();
+    await expect(notice).toBeVisible();
+    expect((await notice.locator('..').boundingBox())?.height).toBe(height);
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+}

@@ -26,8 +26,9 @@ import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
+import { chartFailed } from '@/components/charts/chartFailed';
 
-const NetWorthTrendChart = dynamic(() => import('@/components/charts/NetWorthTrendChart'), {
+const NetWorthTrendChart = dynamic(() => import('@/components/charts/NetWorthTrendChart').catch(chartFailed), {
   ssr: false,
   loading: () => <div className="h-[200px] rounded-lg bg-gray-100 animate-pulse" />,
 });
