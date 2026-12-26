@@ -10,7 +10,7 @@ const past = [
   ...['one', 'two', 'three', 'four', 'five'].map(n => ({ description: `Bus ${n}`, category: 'transport', type: 'expense' })),
 ];
 
-async function open(page, { descriptions, currency = 'USD', failSave = false }) {
+async function open(page, { descriptions, currency = 'USD', failSave = false, failReload = false }) {
   const calls = { urls: [], added: [], preferences: [] };
   const entries = [...descriptions];
   await page.addInitScript(() => localStorage.setItem('username', 'sam'));
@@ -28,7 +28,9 @@ async function open(page, { descriptions, currency = 'USD', failSave = false }) 
       if (failSave) status = 500;
       else ({ currency } = request.postDataJSON());
     }
-    const data = pathname.endsWith('/profile') ? { preferences: { currency, numberFormat: 'dot' } }
+    if (failReload && calls.preferences.length && pathname.endsWith('/profile')) status = 500;
+    const data = pathname.endsWith('/preferences') ? { currency, numberFormat: 'dot' }
+      : pathname.endsWith('/profile') ? { preferences: { currency, numberFormat: 'dot' } }
       : pathname.endsWith('/descriptions') ? { descriptions: entries }
       : pathname.endsWith('/category') ? { categories: ['food', 'gifts'] }
       : { user: { name: 'sam' } };
@@ -150,14 +152,15 @@ test('a new user can correct the currency before the first entry', async ({ page
   await currencyPrompt(page).selectOption('USD');
 
   await expect(page.getByText('Amount (USD)')).toBeVisible();
-  await expect(page.getByLabel('Amount')).toHaveValue('1,500');
+  await expect(page.getByLabel('Amount')).toHaveValue('');
+  await page.getByLabel('Amount').fill('12.50');
   expect(calls.preferences).toEqual([{ currency: 'USD' }]);
 
   await description(page).fill('Lunch');
   await pickFood(page);
   await page.getByRole('button', { name: 'Save and add another' }).click();
   await expect(page.getByLabel('Amount')).toHaveValue('');
-  expect(calls.added[0]).toMatchObject({ amount: 1500, currency: 'USD' });
+  expect(calls.added[0]).toMatchObject({ amount: 12.5, currency: 'USD' });
   await expect(currencyPrompt(page)).toHaveCount(0);
 
   await page.reload({ waitUntil: 'networkidle' });
@@ -171,6 +174,13 @@ test('a currency that could not be saved goes back and says so', async ({ page }
   await expect(page.getByText('Could not save')).toBeVisible();
   await expect(currencyPrompt(page)).toHaveValue('IDR');
   await expect(page.getByText('Amount (IDR)')).toBeVisible();
+});
+
+test('the form uses the saved currency even when the profile cannot be read again', async ({ page }) => {
+  await open(page, { descriptions: [], currency: 'IDR', failReload: true });
+  await currencyPrompt(page).selectOption('USD');
+  await expect(page.getByText('Amount (USD)')).toBeVisible();
+  await expect(currencyPrompt(page)).toHaveValue('USD');
 });
 
 test('someone with entries is not asked about currency', async ({ page }) => {

@@ -377,7 +377,7 @@ export default function AddPage() {
   const router = useRouter();
   const toast = useToast();
   const amountRef = useRef(null);
-  const { currency, numberFormat, refreshCurrency } = useCurrency();
+  const { currency, numberFormat, applyPreferences } = useCurrency();
   const [categories, setCategories]   = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [past, setPast] = useState(null); // null = not known, [] = no entries yet
@@ -418,16 +418,6 @@ export default function AddPage() {
       .catch(() => {});
   }, [savedCount]);
 
-  // "1.500" is a different number in another currency, so a typed amount is rewritten when it changes.
-  const writtenIn = useRef({ currency, numberFormat });
-  useEffect(() => {
-    const from = writtenIn.current;
-    writtenIn.current = { currency, numberFormat };
-    setForm(f => f.amount
-      ? { ...f, amount: amountToInput(parseAmountInput(f.amount, from.currency, from.numberFormat), currency, numberFormat) }
-      : f);
-  }, [currency, numberFormat]);
-
   const setCategory = (category) => setForm(f => ({ ...f, category, categoryFilled: false }));
   const canFillCategory = !form.category || form.categoryFilled;
 
@@ -439,8 +429,10 @@ export default function AddPage() {
     setError('');
     setNewCurrency(code);
     try {
-      await updatePreferences({ currency: code });
-      await refreshCurrency();
+      const res = await updatePreferences({ currency: code });
+      applyPreferences(res.data);
+      // Cleared, not converted: "1.500" is a different number in another currency.
+      setForm(f => ({ ...f, amount: '' }));
     } catch (err) {
       setError(err.message || 'Failed to save the currency');
     } finally {
