@@ -2,8 +2,11 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 
-// Android PWA: the hardware back button fires popstate, so exit needs a confirmed second press.
+// Installed Android app: the hardware back button fires popstate, so exit needs a confirmed second press.
 const ROOT_PATHS = ['/dashboard', '/analytics', '/profile', '/recommendation', '/insights'];
+
+const isInstalledAndroid = () =>
+  /android/i.test(navigator.userAgent) && window.matchMedia('(display-mode: standalone)').matches;
 
 export default function AndroidBackHandler() {
   const pathname = usePathname();
@@ -12,7 +15,7 @@ export default function AndroidBackHandler() {
 
   useEffect(() => {
     const isRoot = ROOT_PATHS.some(p => pathname === p);
-    if (!isRoot) return;
+    if (!isRoot || !isInstalledAndroid()) return;
 
     // Sentinel entry so the back button fires popstate instead of closing the app.
     window.history.pushState({ sentinel: true }, '');
