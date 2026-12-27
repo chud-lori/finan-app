@@ -404,7 +404,7 @@ Transaction `type` is only `income | expense` — there is no `transfer`. Invest
 | Metric | Where | Treatment |
 |--------|-------|-----------|
 | Savings rate | `controllers/gamification.js#computeHealth` | `(income − nonSavingsExpense) / income` — savings-group outflow is excluded from the expense figure (also excluded from the emergency-fund avg-expense and budget-pace denominators). |
-| Analytics savings rate | `finance-management-fe/lib/analyticsFilters.js#savingsRateOf` | savings-group rows of the period are added back, so the rate matches the other screens. `Expense` and `Net` on the same page stay total outflow. |
+| Analytics savings rate | `finance-management-fe/lib/analyticsFilters.js#savingsRateOf` | savings-group rows of the period are added back, so the rate matches the other screens. `Expense` and `Net` on the same page stay total outflow, with "of which … saved or invested" under `Expense` when there is any. |
 | Explainability spend | `controllers/transactionAnalytics.js#getExplainability` | savings-group txns dropped from `totalOutcome`, top categories and the MoM baseline. |
 | Anomaly baseline (rule) | `controllers/transactionAnalytics.js#getAnomalies` | savings-group txns removed from the current set, historical baseline and the "first-time category" signal. |
 | Anomaly baseline (ML) | `services/ml/anomaly.ts#detectAnomalies` | skips any tx flagged `is_savings`; the flag is set in `_runMLPipeline` and savings-group outflow is also excluded from the forecast's `daily_totals`. |

@@ -73,6 +73,10 @@ test('the Analytics savings rate counts money put into savings as kept', async (
   } });
   await page.goto('/analytics');
   await expect(page.getByText('40%', { exact: true })).toBeVisible();
+  await expect(page.getByText('of which $200 saved or invested')).toBeVisible();
+  await page.goto('/analytics?type=expense');
+  await expect(page.getByText('Expense (filtered)')).toBeVisible();
+  await expect(page.getByText(/saved or invested/)).toHaveCount(0);
 });
 
 test('clearing the only filter keeps the phone panel open for the next one', async ({ page }) => {

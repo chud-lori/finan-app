@@ -203,6 +203,10 @@ export function buildPeriodStats(txns) {
   return { income: Math.round(income), expense: Math.round(expense) };
 }
 
+/** @param {{ group?: string, total: number }[]|null|undefined} categories */
+export const savedIn = (categories) =>
+  (categories ?? []).reduce((sum, c) => sum + (c.group === 'savings' ? c.total : 0), 0);
+
 // null = render no number: a rate over a filtered subset is meaningless ("type = income" reads 100%).
 /**
  * @param {{ income: number, expense: number }|null|undefined} stats
@@ -214,8 +218,7 @@ export function savingsRateOf(stats, filters, categories) {
   if (hasActiveFilters(filters)) return null;
   if (!stats || !(stats.income > 0)) return null;
   // Money put into savings was kept, so it is not spending here.
-  const saved = (categories ?? []).reduce((sum, c) => sum + (c.group === 'savings' ? c.total : 0), 0);
-  return Math.round(((stats.income - stats.expense + saved) / stats.income) * 100);
+  return Math.round(((stats.income - stats.expense + savedIn(categories)) / stats.income) * 100);
 }
 
 // A filtered view with nothing left is an explicit empty state, not a blank chart.
