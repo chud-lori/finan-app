@@ -1201,7 +1201,7 @@ function DebtTool() {
             <button key={val} type="button" onClick={() => setMethod(val)}
               className={`py-2 rounded-lg text-xs font-semibold transition-all text-center ${method === val ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}>
               <div>{label}</div>
-              <div className={`text-xs font-normal mt-0.5 ${method === val ? 'text-gray-500' : 'text-gray-300'}`}>{sub}</div>
+              <div className={`text-xs font-normal mt-0.5 ${method === val ? 'text-gray-500' : 'text-gray-400'}`}>{sub}</div>
             </button>
           ))}
         </div>

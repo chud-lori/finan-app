@@ -1104,7 +1104,7 @@ export default function ProfilePage() {
                           };
                           return (
                             <div key={label} className={`rounded-xl p-3 ${colors[accent]}`}>
-                              <p className="text-xs font-medium opacity-70 leading-tight mb-1">{label}</p>
+                              <p className="text-xs font-medium leading-tight mb-1">{label}</p>
                               <p className="text-sm sm:text-base font-black tabular-nums">{value}</p>
                             </div>
                           );

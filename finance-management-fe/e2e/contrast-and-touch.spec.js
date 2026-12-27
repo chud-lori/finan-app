@@ -19,7 +19,7 @@ async function serve(page) {
       'access-control-allow-credentials': 'true',
       'access-control-allow-headers': 'content-type',
     },
-    json: { status: 1, message: '', data: new URL(route.request().url()).pathname.endsWith('/api/transaction') ? DATA : { user: { name: 'sam' }, preferences: { currency: 'USD' } } },
+    json: { status: 1, message: '', data: new URL(route.request().url()).pathname.endsWith('/api/transaction') ? DATA : { user: { name: 'sam' }, preferences: { currency: 'USD' }, identity: { monthsTracked: 3, avgMonthlyIncome: 4000, avgMonthlyExpense: 2500, avgSavingsRate: 37 } } },
   }));
 }
 
@@ -77,6 +77,39 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+for (const theme of ['light', 'dark']) {
+  test(`the figures on /profile and the debt planner choices are readable in the ${theme} theme`, async ({ page }) => {
+    await serve(page);
+    await page.addInitScript((saved) => { localStorage.setItem('theme', saved); localStorage.setItem('username', 'sam'); }, theme);
+    await page.goto('/profile');
+    const label = page.getByText('Avg Monthly Expense', { exact: true });
+    await expect(label).toBeVisible();
+    // Opacity fades the text without changing its colour, so the measure above cannot see it.
+    await expect.poll(() => label.evaluate((node) => {
+      let shown = 1;
+      for (let at = /** @type {Element | null} */ (node); at; at = at.parentElement) shown *= Number(getComputedStyle(at).opacity);
+      return shown;
+    })).toBe(1);
+    expect(await page.evaluate(hardToRead)).toEqual([]);
+
+    await page.goto('/recommendation?tool=debt');
+    await expect(page.getByRole('button', { name: /Smallest balance first/ })).toBeVisible();
+    expect(await page.evaluate(hardToRead)).toEqual([]);
+  });
+}
+
+test('the landing page stays light and readable with the dark theme saved', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+  expect(await page.evaluate(hardToRead)).toEqual([]);
+
+  await page.locator('footer a[href="/register"]').first().click();
+  await expect(page).toHaveURL(/register/);
+  await expect(page.locator('html')).toHaveClass(/dark/);
+});
 
 test('phone controls are easy to hit and fields do not make iOS zoom', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'only the phone layout has these sizes');

@@ -342,7 +342,7 @@ export default function LandingPage() {
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={tab.icon} />
                               </svg>
                             )}
-                            <span className={`text-[6px] font-medium ${tab.active ? 'text-teal-600' : 'text-gray-300'}`}>{tab.label}</span>
+                            <span className={`text-[6px] font-medium ${tab.active ? 'text-teal-600' : 'text-gray-400'}`}>{tab.label}</span>
                           </div>
                         ))}
                       </div>
