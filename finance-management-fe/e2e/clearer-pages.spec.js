@@ -63,6 +63,18 @@ test('phone filters stay closed until one is set', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove Type filter' })).toBeVisible();
 });
 
+test('the Analytics savings rate counts money put into savings as kept', async ({ page }) => {
+  await serve(page, { '/transaction/analytics': {
+    monthStats: { income: 1000, expense: 800 }, monthly: [], availableYears: [2026],
+    categories: [
+      { category: 'rent', total: 600, count: 1, avgMonthly: 600, activeMonths: 1, group: 'essential' },
+      { category: 'index fund', total: 200, count: 1, avgMonthly: 200, activeMonths: 1, group: 'savings' },
+    ],
+  } });
+  await page.goto('/analytics');
+  await expect(page.getByText('40%', { exact: true })).toBeVisible();
+});
+
 test('clearing the only filter keeps the phone panel open for the next one', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await serve(page, { '/transaction/range': { transactions: [] } });

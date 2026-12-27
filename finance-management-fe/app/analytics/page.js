@@ -496,7 +496,7 @@ function AnalyticsPageInner() {
   })) ?? [];
 
   const ms          = viewStats;
-  const savingsRate = savingsRateOf(ms, filters);
+  const savingsRate = savingsRateOf(ms, filters, data?.categories);
   // Months with no entries have not happened yet or were never tracked, so they are left out of the average.
   const monthsWithEntries = data?.monthly?.filter(m => m.income > 0 || m.expense > 0).length ?? 0;
   const yearTotals  = {
@@ -1013,7 +1013,7 @@ const SUMMARY_TIPS = {
   'Income':              'Total money received this period from all income transactions.',
   'Expense':             'Total money spent this period across all expense categories.',
   'Net':                 'Income minus expenses. Positive (green) means you saved money; negative (red) means you overspent.',
-  'Savings rate':        'Percentage of income you kept. Formula: (Income − Expense) ÷ Income × 100. Aim for 20%+.',
+  'Savings rate':        'Share of your income that you kept. Money put into savings categories counts as kept, so this can be higher than Net suggests.',
   'Total Income':        'Sum of all income transactions across every month of this year.',
   'Total Expense':       'Sum of all expense transactions across every month of this year.',
   'Avg monthly expense': 'Your total expenses divided by the months of this year that have entries.',
