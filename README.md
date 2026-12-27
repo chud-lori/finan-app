@@ -48,7 +48,7 @@ Built-in financial planning tools, no external apps needed:
 |------|----------------|
 | Can I Afford This? | Will this purchase break my budget this month? |
 | 50/30/20 Rule | How should I split my income? |
-| Savings Goal | How long until I reach my target? |
+| Savings Goal | How long until I reach my target? Saved goals can be topped up, edited or marked done |
 | Emergency Fund | How much should I keep in reserve? Saves the 3- or 6-month target as a tracked goal |
 | Debt Payoff | Snowball vs avalanche — which saves more interest? |
 | FIRE Calculator | What's my financial independence number? |
