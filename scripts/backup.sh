@@ -45,7 +45,7 @@ if [[ -n "$REMOTE" ]]; then
   fi
   echo "==> remote backup on ${HOST} (path: ${REMOTE_PATH})"
   scp -q "$0" "${HOST}:/tmp/finan-backup.sh"
-  ssh "$HOST" "cd '${REMOTE_PATH}' && bash /tmp/finan-backup.sh"
+  ssh "$HOST" "APP_DIR='${REMOTE_PATH}' bash /tmp/finan-backup.sh"
   REMOTE_TARBALL=$(ssh "$HOST" "ls -t '${REMOTE_PATH}'/backups/finan-*.tar.gz | head -1")
   mkdir -p ./backups
   echo "==> rsync ${HOST}:${REMOTE_TARBALL} → ./backups/"
@@ -56,8 +56,8 @@ if [[ -n "$REMOTE" ]]; then
 fi
 
 # ---- Local mode ----
-# Script lives in scripts/, but we operate from the repo root so paths are predictable.
-cd "$(dirname "$0")/.."
+# Paths are relative to the repo root. Remote mode runs a copy from /tmp, so it names the folder.
+cd "${APP_DIR:-$(dirname "$0")/..}"
 
 if [[ ! -f .env ]]; then
   echo "✖ .env missing — run from the finan-app repo root (or its parent, via ./scripts/backup.sh)" >&2
@@ -89,16 +89,23 @@ fi
 # a config file descriptor so it never shows in a process list.
 echo "==> mongodump (db=${DB_NAME}) → stage"
 docker exec "$MONGO_CONTAINER" bash -c '
+  p=${MONGO_INITDB_ROOT_PASSWORD//\\/\\\\}; p=${p//\"/\\\"}
   exec mongodump --username "${MONGO_INITDB_ROOT_USERNAME:?not set in the mongo container}" --authenticationDatabase admin \
-    --config <(printf "password: \"%s\"\n" "$MONGO_INITDB_ROOT_PASSWORD") --archive --gzip --db "$1"
+    --config <(printf "password: \"%s\"\n" "$p") --archive --gzip --db "$1"
 ' _ "$DB_NAME" > "${STAGE}/finan.archive.gz"
 
-# Only the settings listed here keep their value. Everything else, comments included,
+# Only a plain value of a setting listed here is kept. Everything else, comments included,
 # is redacted or dropped, so a new secret is safe without editing this list.
 echo "==> redact .env"
-awk '
-  /^(NODE_ENV|FE_URL|PUBLIC_URL|NEXT_PUBLIC_API_URL|FROM_EMAIL|REPORT_FROM_EMAIL|MONGO_ROOT_USER|IMAGE_TAG)=/ { print; next }
-  /^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/ { sub(/=.*/, "=<redacted>"); print }
+awk -v sq="'" '
+  open != "" { if (index($0, open)) open = ""; next }
+  /^(NODE_ENV|FE_URL|PUBLIC_URL|NEXT_PUBLIC_API_URL|FROM_EMAIL|REPORT_FROM_EMAIL|MONGO_ROOT_USER|IMAGE_TAG)=[A-Za-z0-9_.:\/@+-]*$/ { print; next }
+  /^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/ {
+    value = $0; sub(/^[^=]*=/, "", value)
+    first = substr(value, 1, 1)
+    if ((first == "\"" || first == sq) && !index(substr(value, 2), first)) open = first
+    sub(/=.*/, "=<redacted>"); print
+  }
 ' .env > "${STAGE}/env.redacted"
 
 # Snapshot the compose file too — useful when restoring on a server running a

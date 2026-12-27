@@ -1423,8 +1423,9 @@ Reading a dump back needs the root login, which the mongo container already hold
 ```bash
 finan_restore() {
   sudo docker exec -i finan-mongo bash -c '
+    p=${MONGO_INITDB_ROOT_PASSWORD//\\/\\\\}; p=${p//\"/\\\"}
     exec mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --authenticationDatabase admin \
-      --config <(printf "password: \"%s\"\n" "$MONGO_INITDB_ROOT_PASSWORD") --archive --gzip "$@"' _ "$@"
+      --config <(printf "password: \"%s\"\n" "$p") --archive --gzip "$@"' _ "$@"
 }
 ```
 
@@ -1489,6 +1490,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 2. **Pull the tarball to your laptop:**
    ```bash
    # From your laptop
+   mkdir -p ~/finan-migration
    scp root@vpsA:/opt/finan-app/backups/finan-*.tar.gz ~/finan-migration/
    ```
 3. **(Optional) Stop accepting new writes** if data consistency matters more than uptime — `docker compose stop backend` on VPS A. Otherwise leave it running and accept that the few minutes of writes after the backup may be lost.
@@ -1512,8 +1514,13 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
    git clone https://github.com/chud-lori/finan-app.git
    cd finan-app
    ```
-8. **Extract the backup and restore `.env`:**
+8. **Copy the tarball over, extract it and restore `.env`:**
    ```bash
+   # From your laptop
+   ssh root@vpsB mkdir -p finan-migration
+   scp ~/finan-migration/finan-YYYYMMDD-HHMMSSZ.tar.gz root@vpsB:finan-migration/
+
+   # On VPS B, in /opt/finan-app
    mkdir -p /tmp/finan-restore
    tar -xzf ~/finan-migration/finan-YYYYMMDD-HHMMSSZ.tar.gz -C /tmp/finan-restore
    cp /tmp/finan-restore/env.redacted .env
