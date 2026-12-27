@@ -439,18 +439,21 @@ const patchTransaction = async (req, res) => {
             update.description = cleaned;
         }
         if (category !== undefined) {
-            const cleaned = sanitizeText(category);
-            if (typeof cleaned !== 'string' || !cleaned) {
+            const exists = (name) => Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } }).lean();
+            const typed = typeof category === 'string' ? category.trim() : '';
+            // As typed first: a name stored before names were cleaned can hold a tag.
+            const isStored = typed && typed.length <= MAX_CATEGORY_LENGTH && await exists(typed);
+            const name = isStored ? typed : sanitizeText(typed);
+            if (!name) {
                 return res.status(400).json(BaseResponseDTO.error('category must be a non-empty string'));
             }
-            if (cleaned.length > MAX_CATEGORY_LENGTH) {
+            if (name.length > MAX_CATEGORY_LENGTH) {
                 return res.status(400).json(BaseResponseDTO.error(`category must be ${MAX_CATEGORY_LENGTH} characters or fewer`));
             }
-            const catExists = await Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(cleaned)}$`, 'i') } }).lean();
-            if (!catExists) {
-                return res.status(400).json(BaseResponseDTO.error(`Category "${cleaned}" not found`));
+            if (!isStored && !await exists(name)) {
+                return res.status(400).json(BaseResponseDTO.error(`Category "${name}" not found`));
             }
-            update.category = cleaned.toLowerCase();
+            update.category = name.toLowerCase();
         }
 
         if (amount !== undefined) {
@@ -866,18 +869,26 @@ const inPieces = function* (text) {
 const refuseFile = (file, problem) =>
     Object.assign(new Error(`"${file.originalname}" ${problem} Nothing was imported.`), { statusCode: 400 });
 
+const isBlank = (row) => Object.values(row).every((cell) => !cell.trim());
+
+// Yields each row with its number in the file. Blank rows are left out but still numbered.
 const readCsvRows = async function* (file) {
     // csv-parser turns a whole piece into rows before handing over the first, so pieces keep the row limit effective.
     const parser = Readable.from(inPieces(stripPreamble(file.buffer.toString('utf8')))).pipe(csv({ maxRowBytes: MAX_ROW_BYTES }));
     let count = 0;
+    let rowNum = 1; // the header
     try {
         for await (const row of parser) {
+            rowNum++;
+            // A file of blank lines has millions, so other requests get a turn.
+            if (rowNum % MAX_IMPORT_ROWS === 0) await new Promise(resolve => setImmediate(resolve));
+            if (isBlank(row)) continue;
             if (++count > MAX_IMPORT_ROWS) break;
-            yield row;
+            yield { row, rowNum };
         }
     } catch (err) {
         logger.warn(`Import CSV: could not read a file: ${err.message}`);
-        throw refuseFile(file, 'has a row that is too long. Check it for a missing closing quote.');
+        throw refuseFile(file, `has a row over ${MAX_ROW_BYTES / 1024} KB, which is too long to read. A missing closing quote can cause this.`);
     }
     if (count > MAX_IMPORT_ROWS) {
         throw refuseFile(file, `has more than ${MAX_IMPORT_ROWS.toLocaleString('en-US')} rows. Split it into smaller files.`);
@@ -930,9 +941,11 @@ const importedType = (raw) => {
 const shortCell = (text) => text.slice(0, 40);
 
 // Returns the fields to save, or { rowNum, error } for a row that cannot be used.
-const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
+const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency, storedCategories }) => {
     const description = sanitizeText(row['Title'] || row['Description'] || row['title'] || row['description'] || '');
-    const category = sanitizeText(row['Category'] || row['category'] || '').toLowerCase();
+    const categoryRaw = (row['Category'] || row['category'] || '').trim().toLowerCase();
+    // As written first: a name stored before names were cleaned can hold a tag.
+    const category = storedCategories.has(categoryRaw) ? categoryRaw : sanitizeText(categoryRaw);
     const amountRaw = row['Amount'] || row['amount'] || '0';
     const typeRaw = (row['Type'] || row['type'] || '').trim();
     const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
@@ -1083,6 +1096,7 @@ const importCsv = async (req, res, next) => {
         const fallbacks = {
             fallbackTz: validTz(req.body.userTimezone),
             fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
+            storedCategories: new Set(await Category.distinct('name', { user: user.id })),
         };
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
@@ -1167,10 +1181,9 @@ const importCsv = async (req, res, next) => {
 
             for (const file of files) {
                 const rows = [];
-                for await (const row of readCsvRows(file)) {
+                for await (const { row, rowNum } of readCsvRows(file)) {
                     // Reading dates is slow, so other requests get a turn between batches.
                     if (rows.length % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
-                    const rowNum = rows.length + 2; // 1-indexed + header row
                     try {
                         rows.push(readImportRow(row, rowNum, fallbacks));
                     } catch (rowErr) {

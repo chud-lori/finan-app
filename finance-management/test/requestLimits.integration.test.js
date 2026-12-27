@@ -201,6 +201,44 @@ describe('Text on edit and import', () => {
     });
 });
 
+describe('Category names that contain a tag', () => {
+    let cookie, user;
+    beforeEach(async () => { ({ cookie, user } = await signIn()); });
+
+    it('are cleaned on rename, and refused when nothing is left', async () => {
+        const { _id } = await Category.create({ user, name: 'gifts', type: 'expense' });
+        const rename = (name) => chai.request(server).patch(`/api/category/${_id}/rename`).set('Cookie', cookie).send({ name });
+
+        const res = await rename('<b>Presents</b>');
+        expect(res).to.have.status(200);
+        expect(res.body.data.name).to.equal('presents');
+        expect(await rename('<b></b>')).to.have.status(400);
+        expect((await Category.findById(_id)).name).to.equal('presents');
+    });
+
+    for (const name of ['gifts <family>', '<family>']) {
+        it(`still work on edit and import when "${name}" is already stored`, async () => {
+            await Category.create({ user, name, type: 'expense' });
+            const entry = await Transaction.create({
+                user, description: 'Toy', category: name, amount: 4, type: 'expense', currency: 'idr',
+                time: new Date('2026-01-05T10:00:00Z'), transaction_timezone: 'UTC',
+            });
+            const before = await Category.countDocuments({ user });
+
+            const edited = await chai.request(server).patch(`/api/transaction/${entry._id}`).set('Cookie', cookie)
+                .send({ description: 'Ball', category: name });
+            expect(edited).to.have.status(200);
+            expect(await Transaction.findById(entry._id).lean()).to.include({ description: 'Ball', category: name });
+
+            const imported = await chai.request(server).post('/api/transaction/import/csv').set('Cookie', cookie)
+                .attach('files', Buffer.from(`${HEADER}\n2026-02-05 10:00:00,Book,${name},4,expense`), 'rows.csv');
+            expect(imported.body.data).to.include({ totalSuccess: 1, totalFailed: 0 });
+            expect((await Transaction.findOne({ user, description: 'Book' }).lean()).category).to.equal(name);
+            expect(await Category.countDocuments({ user })).to.equal(before);
+        });
+    }
+});
+
 describe('CSV import limits', () => {
     let cookie, user;
     beforeEach(async () => { ({ cookie, user } = await signIn()); });
@@ -214,6 +252,7 @@ describe('CSV import limits', () => {
         expect(await Transaction.countDocuments({ user })).to.equal(0);
         expect((await Balance.findOne({ user })).amount).to.equal(0);
     };
+    const rowTooLong = (name) => `"${name}" has a row over 64 KB, which is too long to read. A missing closing quote can cause this. Nothing was imported.`;
     const good = `${HEADER}\n2026-01-05 10:00:00,Coffee,food,4,expense`;
 
     for (const [name, lineEnd] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r']]) {
@@ -231,10 +270,26 @@ describe('CSV import limits', () => {
         expect(res.body.data.files[0].total).to.equal(20_000);
     });
 
+    it('leaves blank lines and rows of separators out of the limit and the results', async () => {
+        const res = await importFiles({
+            'spaced.csv': `${good}\n${'\n'.repeat(15_000)}${',,,,\n'.repeat(15_000)}2026-01-06 10:00:00,Tea,food,x,expense\n`,
+        });
+        expect(res).to.have.status(200);
+        expect(res.body.data.files[0]).to.include({ total: 2, success: 1, failed: 1 });
+        expect(res.body.data.files[0].errors).to.deep.equal(['Row 30003: invalid amount "x"']);
+    });
+
+    it('describes one very long cell truthfully', async () => {
+        const res = await importFiles({ 'long.csv': `${HEADER}\n2026-01-05 10:00:00,${'x'.repeat(70_000)},food,4,expense` });
+        expect(res).to.have.status(400);
+        expect(res.body.message).to.equal(rowTooLong('long.csv'));
+        await expectNothingSaved();
+    });
+
     it('refuses a row that never ends, and says where to look', async () => {
         const res = await importFiles({ 'open.csv': `${HEADER}\n2026-01-05 10:00:00,"Coffee,food,4,expense${'\na,b'.repeat(30_000)}` });
         expect(res).to.have.status(400);
-        expect(res.body.message).to.equal('"open.csv" has a row that is too long. Check it for a missing closing quote. Nothing was imported.');
+        expect(res.body.message).to.equal(rowTooLong('open.csv'));
         await expectNothingSaved();
     });
 
