@@ -38,4 +38,7 @@ export default withSentryConfig(nextConfig, {
   },
 
   telemetry: false,
+
+  // Navigations are not traced in the browser, only errors are reported.
+  suppressOnRouterTransitionStartWarning: true,
 });
