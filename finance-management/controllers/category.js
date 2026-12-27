@@ -180,7 +180,7 @@ const renameCategory = async (req, res) => {
     const userId  = req.user.id;
     const { id }  = req.params;
     // Names are stored lowercase everywhere; a mixed-case one here upserts a duplicate and splits the totals.
-    const newName = (req.body.name || '').trim().toLowerCase();
+    const newName = typeof req.body.name === 'string' ? req.body.name.trim().toLowerCase() : '';
 
     if (!isValidId(id))    return res.status(400).json({ status: 0, message: 'Invalid category id' });
     if (!newName)          return res.status(400).json({ status: 0, message: 'New name is required' });

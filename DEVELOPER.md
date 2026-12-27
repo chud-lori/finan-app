@@ -128,6 +128,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
+│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -1568,6 +1569,7 @@ bun run test:app
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
@@ -1805,7 +1807,7 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | GET | `/.well-known/oauth-authorization-server` | — | — | RFC 8414 metadata |
 | GET | `/oauth/authorize` | 20/min per IP | session cookie | Consent screen. Logged out → `FE_URL/login?next=…`. An unregistered `redirect_uri` renders an error rather than redirecting |
 | POST | `/oauth/authorize` | 20/min per IP | session cookie | Approval. Requires the HMAC `consent_token` from the page; mints a 60s single-use code |
-| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating) |
+| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
 | POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development |
 | POST | `/oauth/revoke` | 20/min per IP | — | Revokes one token. Always 200, so it cannot be used to probe which tokens exist |
 | POST | `/mcp` | 120/min per user | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |
@@ -1944,7 +1946,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/group-budget` | 30/min | ✓ | The four cappable groups, each with `cap`, current-month `spent`, `pct`, `remaining`, `over`; query: `?month=YYYY-MM&tz=IANA`. `hasCaps` is false until the user sets one |
-| PUT | `/api/group-budget/:group` | 30/min | ✓ | Set or clear a soft cap; body: `{ amount }`. `:group` ∈ essential/discretionary/savings/social. `amount ≤ 0`/null clears (deletes the row) |
+| PUT | `/api/group-budget/:group` | 30/min | ✓ | Set or clear a soft cap; body: `{ amount }`, a number, a numeric string or null (400 for any other type). `:group` ∈ essential/discretionary/savings/social. `amount ≤ 0`/null clears (deletes the row) |
 
 ### Projects (cross-category cost grouping)
 
@@ -2089,7 +2091,15 @@ Multi-document writes go through `helpers/withOptionalTransaction.js`. The norma
 
 ### Input sanitization
 
-`sanitizeText()` in `transaction.dto.js` strips HTML tags (`/<[^>]*>/g`) and null bytes (`/\0/g`) from all `description` and `category` fields before they reach the database. Prevents stored XSS.
+`sanitizeText()` in `transaction.dto.js` strips HTML tags and null bytes from `description`, `category`, project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
+
+Text over `MAX_RAW_TEXT_LENGTH` (10,000 characters, counted before cleaning) is returned uncleaned, so every caller must check the length of the result and reject it. A net worth label is shortened to that length first, because it is truncated to 60 characters instead of rejected.
+
+### Errors outside a handler's `try`
+
+Express 4 ignores the promise a handler returns. `helpers/requestErrors.js` replaces the one internal method that runs every route, nested router and middleware, so a rejection goes to the error handlers like a synchronous throw. New routes need nothing extra. Sentry receives the original error as the `cause`, and the client gets `500 { status: 0, message: 'Internal server error' }`. Errors with a 4xx status, such as a malformed JSON body, keep Express's own reply. The process-level `unhandledRejection` handler stays for work that no request is waiting on.
+
+The method is internal to Express 4. Express 5 forwards rejections itself, so remove the replacement on that upgrade; the `require` fails at startup if it is left in.
 
 ### String length caps
 
