@@ -23,7 +23,8 @@ const isAiOn = async (userId) =>
 
 const categoriesOf = async (userId) => {
     const rows = await Category.find({ user: userId }).select('name type group').sort({ _id: 1 }).lean();
-    return rows.map(({ name, type, group }) => ({ name, type: type === 'income' ? 'income' : group === 'savings' ? 'saving' : 'spending' }));
+    // Older names can hold capitals; entries are compared in lower case.
+    return rows.map(({ name, type, group }) => ({ name: name.toLowerCase(), income: type === 'income', saving: group === 'savings' }));
 };
 
 const getAiStatus = async (req, res) => {
@@ -37,7 +38,7 @@ const getAiStatus = async (req, res) => {
 
 const send = async (res, userId, filter, categories, now) => {
     const answer = filter && await answerFilter(userId, filter, categories, now);
-    res.status(200).json(BaseResponseDTO.success('Answer', { status: answer ? 'answered' : 'cannot', answer, ...(await usageOf(userId)) }));
+    res.status(200).json(BaseResponseDTO.success('Answer', { status: answer ? 'answered' : 'cannot', answer: answer || null, ...(await usageOf(userId)) }));
 };
 
 const ask = async (req, res) => {

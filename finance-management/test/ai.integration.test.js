@@ -31,7 +31,7 @@ const signUp = async (name, { on = true } = {}) => {
     const login = await chai.request(server).post('/api/auth/login').send({ identifier: creds.email, password: creds.password });
     const cookie = login.headers['set-cookie'];
     const user = (await User.findOne({ username: name }).lean())._id;
-    for (const [cat, type, group] of [['food', 'expense', 'essential'], ['gasoline', 'expense', 'essential'], ['vehicle', 'expense', 'essential'], ['stocks', 'expense', 'savings'], ['salary', 'income', 'other']]) {
+    for (const [cat, type, group] of [['gift', 'income', 'social'], ['investment', 'income', 'savings'], ['food', 'expense', 'essential'], ['gasoline', 'expense', 'essential'], ['vehicle', 'expense', 'essential'], ['stocks', 'expense', 'savings'], ['salary', 'income', 'other']]) {
         await Category.updateOne({ user, name: cat }, { $set: { type, group } }, { upsert: true });
     }
     const call = (method, path, body) => {
@@ -104,6 +104,36 @@ describe('AI questions', () => {
         expect((await run({})).total).to.equal(52);
         expect((await run({ type: 'saving' })).total).to.equal(500);
         expect((await run({ type: 'income' })).total).to.equal(3000);
+        // Income categories by default, used here for money that went out.
+        await add([['Birthday present', 80, 'gift', '2026-05-04'], ['Bonds', 700, 'investment', '2026-05-04']]);
+        expect((await run({})).total).to.equal(132);
+        expect(await run({ categories: ['gift'] })).to.deep.include({ total: 80, count: 1 });
+        expect((await run({ type: 'saving' })).total).to.equal(1200);
+    });
+
+    it('keeps savings apart when an old category name has capitals', async () => {
+        const { run, add, user } = await signUp('askcapitals');
+        await Category.collection.insertOne({ user, name: 'Index Fund', type: 'expense', group: 'savings' });
+        await add([['Monthly', 900, 'index fund', '2026-05-04'], ['Lunch', 10, 'food', '2026-05-04']]);
+        expect((await run({})).total).to.equal(10);
+        expect((await run({ categories: ['index fund'], type: 'saving' })).total).to.equal(900);
+    });
+
+    it('gives a monthly average only over whole months that have entries', async () => {
+        const { run, add } = await signUp('askaverage');
+        await add([['Lunch', 30, 'food', '2026-03-15'], ['Lunch', 30, 'food', '2026-05-10'], ['Party', 999, 'food', '2026-12-31']]);
+        const average = { measure: 'average_per_month', categories: ['food'] };
+        // Two months from the first entry to today, not twelve, and nothing from the future.
+        expect(await run({ ...average, period: 'last_12_months' })).to.deep.include({ value: 30, period: { from: '2026-03-15', to: '2026-05-14' } });
+        const part = await run(average);
+        expect(part.filter.measure).to.equal('total');
+        expect(part.value).to.equal(30);
+        expect((await run({ measure: 'latest', period: 'this_year' })).entries[0].description).to.equal('Lunch');
+    });
+
+    it('shows no date from 1970 when there is nothing yet', async () => {
+        const { run } = await signUp('askempty');
+        expect(await run({ period: 'all' })).to.deep.include({ value: null, period: { from: '2026-05-14', to: '2026-05-14' } });
     });
 
     it('works out each measure', async () => {
@@ -112,12 +142,12 @@ describe('AI questions', () => {
         const value = async (over) => (await run(over)).value;
         expect(await value({ measure: 'count', categories: ['food'], period: 'all' })).to.equal(3);
         expect(await value({ measure: 'average_per_purchase', categories: ['food'], period: 'all' })).to.equal(26.67);
-        expect(await value({ measure: 'average_per_month', categories: ['food'], period: 'last_2_months' })).to.equal(40);
+        expect(await value({ measure: 'average_per_month', categories: ['food'], period: '2026-04-05..2026-05-04' })).to.equal(68);
         const biggest = await run({ measure: 'biggest', period: 'last_month' });
         expect(biggest.entries[0].description).to.equal('New tyres');
         const latest = await run({ measure: 'latest', words: ['lunch'], period: 'all' });
         expect(latest.entries.map(e => e.description)).to.deep.equal(['Lunch', 'Scarf and lunch']);
-        expect(latest.period.from).to.equal('2026-04-10');
+        expect(latest.period).to.deep.equal({ from: '2026-04-05', to: '2026-05-14' });
         expect((await run({ measure: 'top_category', period: 'last_month' })).categories[0].name).to.equal('vehicle');
         expect(await run({ words: ['car'], period: 'all' })).to.deep.include({ value: null, count: 0, categories: [] });
         expect((await run({ words: ['.*'], period: 'all' })).count).to.equal(0);

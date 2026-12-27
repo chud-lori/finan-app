@@ -4,9 +4,8 @@ const { buildQuestion, readFilter, checkFilter, readPeriod, hidePrivate } = requ
 
 const NOW = moment.tz('2026-05-14T15:00:00', 'Asia/Jakarta');
 const CATS = [
-    { name: 'food', type: 'spending' }, { name: 'gasoline', type: 'spending' }, { name: 'vehicle', type: 'spending' },
-    { name: 'stocks', type: 'saving' }, { name: 'salary', type: 'income' },
-];
+    { name: 'food' }, { name: 'gasoline' }, { name: 'vehicle' }, { name: 'stocks', saving: true }, { name: 'gift', income: true }, { name: 'investment', income: true, saving: true },
+].map(c => ({ income: false, saving: false, ...c }));
 const raw = (over) => ({ measure: 'total', type: 'spending', categories: [], words: [], period: 'this_month', compare: '', ...over });
 const read = (over) => readFilter(JSON.stringify({ can_answer: true, ...raw(over) }), CATS, NOW);
 
@@ -15,7 +14,9 @@ describe('services/ai/question', () => {
         const { user } = buildQuestion('How much to sam@example.com or 0812-3456-7890 in the last 3 months of 2025?', CATS, NOW);
         expect(user).to.include('Today: Thursday 2026-05-14').and.include('Categories for spending: 1 food, 2 gasoline, 3 vehicle');
         expect(user).to.include('last 3 months of 2025').and.not.match(/example\.com|0812|7890/);
-        expect(hidePrivate('between 2026-04-01 and 2026-04-10')).to.equal('between 2026-04-01 and 2026-04-10');
+        expect(user).to.include('Categories for saving: 4 stocks, 6 investment').and.include('Categories for income: 5 gift, 6 investment');
+        for (const dates of ['2026-04-01 and 2026-04-10', '12-10-2026', '12.10.2026', '1 10 2026', '2025-2026', 'compare 2025 2026', '2026-10-01 - 2026-10-31']) expect(hidePrivate(dates)).to.equal(dates);
+        for (const number of ['1234 5678 9012', '0812.3456.7890', '20261234567']) expect(hidePrivate(number)).to.equal('***');
     });
 
     it('reads every kind of period in the zone of the user', () => {
@@ -34,9 +35,20 @@ describe('services/ai/question', () => {
 
     it('turns the numbers of the AI into category names', () => {
         expect(read({ categories: [2, 3], period: 'last_3_months' })).to.deep.equal(raw({ categories: ['gasoline', 'vehicle'], period: 'last_3_months' }));
-        // The type follows the categories.
         expect(read({ categories: [4] }).type).to.equal('saving');
+        // A gift can be given or received, so the question decides.
+        expect(read({ categories: [5] }).type).to.equal('spending');
+        expect(read({ categories: [5], type: 'income' }).type).to.equal('income');
+        expect(read({ words: ['茶'] }).words).to.deep.equal(['茶']);
         expect(read({ words: [' Netflix ', 'netflix', 5] }).words).to.deep.equal(['netflix']);
+    });
+
+    it('compares only periods of about the same length, except for averages', () => {
+        expect(read({ compare: 'last_month' })).to.include({ compare: 'last_month' });
+        for (const compare of ['all', 'last_3_months', 'last_year']) {
+            expect(read({ compare }), compare).to.equal(null);
+            expect(read({ compare, measure: 'average_per_month' })).to.include({ compare });
+        }
     });
 
     it('refuses rather than answering a wider question', () => {

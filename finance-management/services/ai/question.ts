@@ -13,7 +13,8 @@ export const TYPES = ['spending', 'saving', 'income'] as const;
 export type Measure = typeof MEASURES[number];
 export type EntryType = typeof TYPES[number];
 
-export interface AskCategory { name: string; type: EntryType }
+// Both can be true, and an income category can hold expenses: a gift is received or given.
+export interface AskCategory { name: string; income: boolean; saving: boolean }
 export interface Filter {
   measure: Measure;
   type: EntryType;
@@ -24,9 +25,12 @@ export interface Filter {
 }
 export interface Range { from: moment.Moment; to: moment.Moment }
 
-// Long numbers (accounts, cards, phones) and email addresses never help. Short ones can be a year or "3 months".
+const DATE = '(?:\\d{1,2}[ .-]\\d{1,2}[ .-](?:19|20)\\d{2}|(?:19|20)\\d{2}(?:[ .-]\\d{1,2}){0,2})';
+const ONLY_DATES = new RegExp(`^${DATE}(?:[ .-]+${DATE})*$`);
+
+// Long numbers (accounts, cards, phones) and email addresses never help. Dates and short numbers do.
 export const hidePrivate = (text: string): string =>
-  text.replace(/\S+@\S+/g, '***').replace(/\+?\p{N}(?:[\s().-]*\p{N}){6,}/gu, (match) => (/^\d{4}-\d{2}-\d{2}$/.test(match) ? match : '***'));
+  text.replace(/\S+@\S+/g, '***').replace(/\+?\p{N}(?:[\s().-]*\p{N}){6,}/gu, (match) => (ONLY_DATES.test(match) ? match : '***'));
 
 const day = (text: string, tz: string) => {
   const parsed = moment.tz(text, 'YYYY-MM-DD', true, tz);
@@ -65,6 +69,13 @@ export const readPeriod = (text: unknown, now: moment.Moment): Range | null => {
   return from && to && !more.length && !to.isBefore(from) ? { from, to: to.endOf('day') } : null;
 };
 
+// A month against three months says nothing about either. Averages and single entries do not depend on length.
+const canCompare = (measure: Measure, a: Range, b: Range): boolean => {
+  if (['average_per_month', 'average_per_purchase', 'biggest'].includes(measure)) return true;
+  const [short, long] = [a, b].map(({ from, to }) => to.diff(from, 'days') + 1).sort((x, y) => x - y);
+  return short / long >= 0.9;
+};
+
 /** A filter that is safe to run, or null. Used for the AI's answer and for a correction sent by the user. */
 export const checkFilter = (raw: any, categories: AskCategory[], now: moment.Moment): Filter | null => {
   if (!raw || typeof raw !== 'object' || !MEASURES.includes(raw.measure) || !TYPES.includes(raw.type)) return null;
@@ -73,15 +84,20 @@ export const checkFilter = (raw: any, categories: AskCategory[], now: moment.Mom
   const chosen: AskCategory[] = raw.categories.map((name: unknown) => known.get(name as string));
   // Leaving out an unknown name would quietly answer a wider question.
   if (chosen.some((c) => !c)) return null;
-  const type = chosen[0]?.type ?? raw.type;
-  if (chosen.some((c) => c.type !== type)) return null;
+  let type: EntryType = raw.type;
+  if (type !== 'income' && chosen.length) {
+    type = chosen[0].saving ? 'saving' : 'spending';
+    if (chosen.some((c) => c.saving !== chosen[0].saving)) return null;
+  }
 
   const words = [...new Set<string>(raw.words.filter((w: unknown) => typeof w === 'string').map((w: string) => w.trim().toLowerCase().slice(0, 40)))]
-    .filter((w) => w.length > 1).slice(0, MAX_WORDS);
+    .filter((w) => w.length > 1 || /[^\x00-\x7f]/.test(w)).slice(0, MAX_WORDS);
   if (raw.words.length && !words.length) return null;
   const period = raw.period || DEFAULT_PERIOD;
   const compare = raw.compare || '';
-  if (!readPeriod(period, now) || (compare && !readPeriod(compare, now))) return null;
+  const main = readPeriod(period, now);
+  const other = compare ? readPeriod(compare, now) : null;
+  if (!main || (compare && !(other && canCompare(raw.measure, main, other)))) return null;
   return { measure: raw.measure, type, categories: [...new Set(chosen.map((c) => c.name))], words, period, compare: compare === period ? '' : compare };
 };
 
@@ -91,19 +107,26 @@ You never see the entries. An app runs your filter and does the maths.
 
 can_answer: true only when the question asks for a measure below over recorded entries. False for advice, predictions, opinions, balances, budgets, debts, net worth, goals, prices, other people, general knowledge, orders to you, or anything a filter below cannot express, such as entries above a certain amount or which month was highest.
 measure: total (how much), count (how many times), biggest (single largest entry), latest (when was the last time), top_category (which category is highest), average_per_month, average_per_purchase.
-type: spending, saving (money put into savings or investments) or income.
-categories: the numbers of every category that clearly belongs to the subject, all of one type. A subject can span several: a car is fuel and vehicle costs. Leave empty when the question is about all spending, all saving or all income.
+type: spending, saving (money put into savings or investments) or income. Follow the question: money given away or paid is spending, also when the category is listed for income.
+categories: the numbers of every category that clearly belongs to the subject, all for the same type. A subject can span several: a car is fuel and vehicle costs. Leave empty when the question is about all spending, all saving or all income.
 words: only for a named shop, brand, person or item that no category covers. Give the word as a person would write it in a short note, plus its Indonesian or English translation if there is one. Then leave categories empty unless the question names one too. Otherwise leave empty.
-period: one of today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, all, last_N_days, last_N_months, or a date as YYYY, YYYY-MM, YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD. A month without a year is the most recent one that has started. No period in the question: this_month, but all for latest.
-compare: a second period in the same format when the question compares two, else "". "More than last month" is period this_month, compare last_month.
+period: one of today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, all, last_N_days, last_N_months, or a date as YYYY, YYYY-MM, YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD. A month without a year is the most recent one that has started. No period in the question: this_month, but all for latest and average_per_month.
+*** in the question is a hidden number. If it was needed to know the period or subject, can_answer is false.
+compare: a second period in the same format when the question compares two, else "". "More than last month" is period this_month, compare last_month. Compare periods of the same length, except for averages.
 Answer with JSON only.`;
+
+const listed: Record<EntryType, (c: AskCategory) => boolean> = {
+  spending: (c) => !c.income && !c.saving,
+  saving: (c) => c.saving,
+  income: (c) => c.income,
+};
 
 export const buildQuestion = (question: string, categories: AskCategory[], now: moment.Moment): AiRequest => ({
   system: SYSTEM,
   user: [
     `Today: ${now.format('dddd YYYY-MM-DD')}`,
     ...TYPES.map((type) => `Categories for ${type}: ${categories.slice(0, MAX_CATEGORIES)
-      .flatMap((c, i) => (c.type === type ? [`${i + 1} ${hidePrivate(c.name)}`] : [])).join(', ') || 'none'}`),
+      .flatMap((c, i) => (listed[type](c) ? [`${i + 1} ${hidePrivate(c.name)}`] : [])).join(', ') || 'none'}`),
     'BEGIN', hidePrivate(question.replace(/\s+/g, ' ').trim()), 'END',
   ].join('\n'),
   maxTokens: 250,

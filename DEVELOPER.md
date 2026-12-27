@@ -2124,10 +2124,11 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 
 **Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented.
 
-- **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more. Nothing about a question is stored or logged.
+- **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
 - **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
-- **Spending never includes savings.** Categories with `group: savings` are their own type.
-- **Comparing.** While a period is still running, both sides are cut to the same number of days.
+- **Spending never includes savings.** Categories with `group: savings` are their own type, also when their category type is income. Whether a category like gift means money in or out comes from the question.
+- **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused.
+- **Monthly average.** Counted from the first entry the user has, up to today. For less than one month the answer is a plain total.
 - **Limits** (`helpers/aiUsage.js`, model `AiUsage`). `AI_USER_DAILY_LIMIT` questions per user (10) and `AI_DAILY_NEURONS` for the whole app (3,000), per UTC day. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed one is given back, up to three tries for each question of the limit.
 - **Unlimited user.** `User.aiUnlimited` lifts the per-user limit only. No endpoint can set it: change it in the database.
 - **Never 403** from these routes: the frontend reads 401 and 403 as signed out.
