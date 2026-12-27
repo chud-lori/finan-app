@@ -101,7 +101,7 @@ Built-in financial planning tools, no external apps needed:
 - **Password change / reset** — automatically deletes all sessions across all devices
 - **Account deletion revokes all sessions immediately** — no ghost-session window after you delete your account
 - **Google OAuth** — sign in without a password; server-side token verification
-- **Email verification** — new accounts must verify before full access
+- **Email verification** — new accounts must verify before full access, with a button on the page, so opening the link alone confirms nothing
 - **Anti-enumeration** — both login and forgot-password return generic, indistinguishable responses regardless of whether the email/username is registered
 - **Per-address password-reset throttle** — at most one reset email per address every 10 minutes, on top of the per-IP cap, so a single attacker can't spam victim inboxes
 - **CSRF-resistant API** — JSON-only body parser + CORS origin allow-list. Cross-site form posts can't reach the API
@@ -109,7 +109,7 @@ Built-in financial planning tools, no external apps needed:
 - **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`
 - **Input sanitization** — HTML tags and null bytes stripped from all transaction fields
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy
-- **PII-scrubbed error reporting**: Sentry error and timing reports pass through one filter that drops passwords, email addresses, identifiers, cookies and auth headers before any payload leaves the process
+- **PII-scrubbed error reporting**: Sentry error and timing reports pass through one filter that drops passwords, email addresses, identifiers, cookies and auth headers before any payload leaves the process. The frontend hides link secrets and cookies the same way, and the browser reports errors only, with no session recording
 - **No PII in login logs**: the user-supplied email/username is never logged on failure; only the resolved user id is logged on success
 - **Ownership enforced** — every data query is scoped to the authenticated user; no cross-user data access possible
 - **Authenticated database** — MongoDB runs with access control on plus a replica-set keyfile, so reaching the port is not the same as reading the data. The root credential is an environment reference, never a literal in the repository
