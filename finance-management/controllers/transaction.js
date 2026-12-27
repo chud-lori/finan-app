@@ -559,8 +559,8 @@ const getRecommendation = async (req, res, next) => {
             .filter(t => !savingsNames.has((t.category || '').toLowerCase()))
             .reduce((sum, t) => sum + t.amount, 0);
         const dailyBurnRate = actualSpend / daysElapsed;
-        const projectedTotal = Math.round(actualSpend + dailyBurnRate * daysRemaining);
-        const budgetRemaining = Math.round(monthlyBudget - projectedTotal);
+        const projectedTotal = toCents(actualSpend + dailyBurnRate * daysRemaining);
+        const budgetRemaining = toCents(monthlyBudget - projectedTotal);
         const fitsBudget = budgetRemaining >= desiredSpend;
 
         // A net worth cash row is seeded from Balance, so the two are alternatives and never summed.
@@ -580,9 +580,9 @@ const getRecommendation = async (req, res, next) => {
             .reduce((sum, a) => sum + (a.amount || 0), 0));
 
         const coveredByCash = desiredSpend <= cashOnHand;
-        const coveredByInvestments = !coveredByCash && desiredSpend <= cashOnHand + investments;
+        const coveredByInvestments = !coveredByCash && desiredSpend <= toCents(cashOnHand + investments);
         const coveredWithEmergency = !coveredByCash && !coveredByInvestments
-            && desiredSpend <= cashOnHand + investments + emergencyFund;
+            && desiredSpend <= toCents(cashOnHand + investments + emergencyFund);
         const knowsBalances = cashOnHand > 0 || investments > 0 || emergencyFund > 0;
 
         // Only the first verdict is about the budget. The rest ask whether the money exists.
