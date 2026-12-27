@@ -11,17 +11,11 @@
 # Output:
 #   ./backups/finan-YYYYMMDD-HHMMSSZ.tar.gz
 #
-# Restore (target host, fresh repo checkout in place):
-#   tar -xzf finan-*.tar.gz -C /tmp/finan-restore
-#   cp /tmp/finan-restore/env.redacted .env
-#   # hand-fill every <redacted> in .env (SECRET_TOKEN, RESEND_API_KEY, GOOGLE_*, SENTRY_*)
-#   docker compose up -d mongo mongo-init
-#   until docker exec finan-mongo mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1; do sleep 1; done
-#   docker exec -i finan-mongo mongorestore --archive --gzip --drop --nsInclude='finan.*' \
-#     < /tmp/finan-restore/finan.archive.gz
-#   docker compose up -d
+# Restore: see "Backups & server migration" in DEVELOPER.md.
 
 set -euo pipefail
+# The archive holds the whole ledger, so only the user who made it may read it.
+umask 077
 
 REMOTE=""
 while [[ $# -gt 0 ]]; do
@@ -51,7 +45,7 @@ if [[ -n "$REMOTE" ]]; then
   fi
   echo "==> remote backup on ${HOST} (path: ${REMOTE_PATH})"
   scp -q "$0" "${HOST}:/tmp/finan-backup.sh"
-  ssh "$HOST" "cd '${REMOTE_PATH}' && bash /tmp/finan-backup.sh"
+  ssh "$HOST" "APP_DIR='${REMOTE_PATH}' bash /tmp/finan-backup.sh"
   REMOTE_TARBALL=$(ssh "$HOST" "ls -t '${REMOTE_PATH}'/backups/finan-*.tar.gz | head -1")
   mkdir -p ./backups
   echo "==> rsync ${HOST}:${REMOTE_TARBALL} → ./backups/"
@@ -62,8 +56,8 @@ if [[ -n "$REMOTE" ]]; then
 fi
 
 # ---- Local mode ----
-# Script lives in scripts/, but we operate from the repo root so paths are predictable.
-cd "$(dirname "$0")/.."
+# Paths are relative to the repo root. Remote mode runs a copy from /tmp, so it names the folder.
+cd "${APP_DIR:-$(dirname "$0")/..}"
 
 if [[ ! -f .env ]]; then
   echo "✖ .env missing — run from the finan-app repo root (or its parent, via ./scripts/backup.sh)" >&2
@@ -91,19 +85,27 @@ fi
 # mongodump --archive --gzip writes a single compressed stream to stdout, no
 # intermediate files inside the container. WiredTiger snapshots are taken
 # consistently per-collection; safe with concurrent writes.
+# The login comes from the container's own environment, and the password goes through
+# a config file descriptor so it never shows in a process list.
 echo "==> mongodump (db=${DB_NAME}) → stage"
-docker exec "$MONGO_CONTAINER" mongodump --archive --gzip --db "$DB_NAME" \
-  > "${STAGE}/finan.archive.gz"
+docker exec "$MONGO_CONTAINER" bash -c '
+  p=${MONGO_INITDB_ROOT_PASSWORD//\\/\\\\}; p=${p//\"/\\\"}
+  exec mongodump --username "${MONGO_INITDB_ROOT_USERNAME:?not set in the mongo container}" --authenticationDatabase admin \
+    --config <(printf "password: \"%s\"\n" "$p") --archive --gzip --db "$1"
+' _ "$DB_NAME" > "${STAGE}/finan.archive.gz"
 
-# Redact secrets so a leaked tarball can't be replayed. The restorer fills
-# these in by hand on the new host. We err on the side of redacting too much —
-# DSN exposes the Sentry project, CLIENT_ID is technically public but treating
-# it as opaque keeps the .env free of project-identifying strings.
+# Only a plain value of a setting listed here is kept. Everything else, comments included,
+# is redacted or dropped, so a new secret is safe without editing this list.
 echo "==> redact .env"
-awk -F= '
-  /^[[:space:]]*#/ || /^[[:space:]]*$/ { print; next }
-  $1 ~ /(SECRET|TOKEN|PASSWORD|KEY|CLIENT_ID|DSN)/ { print $1 "=<redacted>"; next }
-  { print }
+awk -v sq="'" '
+  open != "" { if (index($0, open)) open = ""; next }
+  /^(NODE_ENV|FE_URL|PUBLIC_URL|NEXT_PUBLIC_API_URL|FROM_EMAIL|REPORT_FROM_EMAIL|MONGO_ROOT_USER|IMAGE_TAG)=[A-Za-z0-9_.:\/@+-]*$/ { print; next }
+  /^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/ {
+    value = $0; sub(/^[^=]*=/, "", value)
+    first = substr(value, 1, 1)
+    if ((first == "\"" || first == sq) && !index(substr(value, 2), first)) open = first
+    sub(/=.*/, "=<redacted>"); print
+  }
 ' .env > "${STAGE}/env.redacted"
 
 # Snapshot the compose file too — useful when restoring on a server running a

@@ -3,7 +3,7 @@ const moment      = require('moment-timezone');
 const Project     = require('../models/project.model');
 const cache = require('../helpers/cache');
 const Transaction = require('../models/transaction.model');
-const logger      = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const {
     CreateProjectRequestDTO,
@@ -80,8 +80,7 @@ const listProjects = async (req, res) => {
             projects: projects.map(p => new ProjectResponseDTO(p, totals[String(p._id)])),
         }));
     } catch (err) {
-        logger.error(`List projects error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to list projects'));
+        return fail(res, err, 'Failed to list projects');
     }
 };
 
@@ -116,8 +115,7 @@ const listProjectTransactions = async (req, res) => {
             totalPages: Math.ceil(total / limit) || 1,
         }));
     } catch (err) {
-        logger.error(`List project transactions error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to list project transactions'));
+        return fail(res, err, 'Failed to list project transactions');
     }
 };
 
@@ -144,8 +142,7 @@ const createProject = async (req, res) => {
         if (err.code === 11000) {
             return res.status(409).json(BaseResponseDTO.error('A project with that name already exists'));
         }
-        logger.error(`Create project error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to create project'));
+        return fail(res, err, 'Failed to create project');
     }
 };
 
@@ -194,8 +191,7 @@ const updateProject = async (req, res) => {
         if (err.code === 11000) {
             return res.status(409).json(BaseResponseDTO.error('A project with that name already exists'));
         }
-        logger.error(`Update project error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to update project'));
+        return fail(res, err, 'Failed to update project');
     }
 };
 
@@ -226,8 +222,7 @@ const deleteProject = async (req, res) => {
             untagged: cleared.matchedCount ?? 0,
         }));
     } catch (err) {
-        logger.error(`Delete project error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to delete project'));
+        return fail(res, err, 'Failed to delete project');
     }
 };
 
@@ -272,8 +267,7 @@ const tagTransactions = async (req, res) => {
             tagged: result.matchedCount ?? 0,
         }));
     } catch (err) {
-        logger.error(`Tag project transactions error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to tag transactions'));
+        return fail(res, err, 'Failed to tag transactions');
     }
 };
 
@@ -295,8 +289,7 @@ const untagTransaction = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Transaction untagged', { id, transactionId: txId }));
     } catch (err) {
-        logger.error(`Untag project transaction error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to untag transaction'));
+        return fail(res, err, 'Failed to untag transaction');
     }
 };
 

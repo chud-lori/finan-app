@@ -1,6 +1,8 @@
 const Goal = require('../models/goal.model');
 const cache = require('../helpers/cache');
 const { toCents } = require('../helpers/toCents');
+const { MAX_AMOUNT } = require('../dtos/transaction.dto');
+const { fail } = require('../helpers/requestErrors');
 const {
     AddGoalRequestDTO,
     UpdateGoalRequestDTO,
@@ -33,7 +35,7 @@ const addGoal = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.status(201).json(BaseResponseDTO.success('Goal created successfully', new AddGoalResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to create goal', err.message));
+        return fail(res, err, 'Failed to create goal');
     }
 };
 
@@ -43,7 +45,7 @@ const getGoalDetail = async (req, res) => {
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
         return res.json(BaseResponseDTO.success('Goal detail retrieved', new GoalDetailResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to get goal detail', err.message));
+        return fail(res, err, 'Failed to get goal detail');
     }
 };
 
@@ -52,7 +54,7 @@ const getAllGoals = async (req, res) => {
         const goals = await Goal.find({ user: req.user.id }).sort({ achieve: 1, createdAt: -1 });
         return res.json(BaseResponseDTO.success('All goals retrieved', new GetAllGoalsResponseDTO(goals)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to get goals', err.message));
+        return fail(res, err, 'Failed to get goals');
     }
 };
 
@@ -86,17 +88,21 @@ const updateGoal = async (req, res) => {
         if (dto.achieve !== undefined) set.achieve = dto.achieve;
 
         // One update from the stored amounts, so additions sent together all count.
+        const own = { _id: req.params.id, user: req.user.id };
         const goal = await Goal.findOneAndUpdate(
-            { _id: req.params.id, user: req.user.id },
+            dto.addSavings > 0 ? { ...own, $expr: { $lte: [nextSaved, MAX_AMOUNT] } } : own,
             [{ $set: set }],
             { returnDocument: 'after', updatePipeline: true }
         );
+        if (!goal && dto.addSavings > 0 && await Goal.exists(own)) {
+            return res.status(400).json(BaseResponseDTO.error(`The saved amount must stay at ${MAX_AMOUNT} or less`));
+        }
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
 
         cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Goal updated', new GoalDetailResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to update goal', err.message));
+        return fail(res, err, 'Failed to update goal');
     }
 };
 
@@ -107,7 +113,7 @@ const deleteGoal = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Goal deleted'));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to delete goal', err.message));
+        return fail(res, err, 'Failed to delete goal');
     }
 };
 

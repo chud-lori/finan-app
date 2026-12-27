@@ -408,6 +408,22 @@ describe('Transaction Integration Tests', () => {
             expect(res.body.data.verdict).to.equal('not_enough');
         });
 
+        it('compares to the cent, for the budget and for the money that covers it', async () => {
+            await Transaction.deleteMany({ user: userId });
+            const verdictOf = async (monthly, spend) => (await chai.request(server)
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly, spend })).body.data.verdict;
+            await Balance.updateOne({ user: userId }, { $set: { amount: 0 } });
+            expect(await verdictOf(100.5, 100.8)).to.equal('over_budget');
+            expect(await verdictOf(100.5, 100.5)).to.equal('fits_budget');
+
+            await NetWorth.create({ user: userId, assets: [
+                { label: 'Wallet', amount: 0.7, type: 'cash' }, { label: 'Fund', amount: 0.1, type: 'investment' },
+            ] });
+            expect(await verdictOf(0.01, 0.8)).to.equal('from_investments');
+        });
+
         it('says which cash it used, when that was saved, and what the balance is now', async () => {
             const ask = async () => (await chai.request(server)
                 .post('/api/transaction/recommendation')

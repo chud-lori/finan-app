@@ -14,6 +14,7 @@ const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 
 const validTz = require('../helpers/validTz');
 const { toCents } = require('../helpers/toCents');
+const { fail } = require('../helpers/requestErrors');
 
 const getSmartRecommendations = async (req, res) => {
     const userId = req.user.id;
@@ -36,7 +37,7 @@ const getSmartRecommendations = async (req, res) => {
             Goal.find({ user: userId }).select('description achieve kind').lean(),
             Balance.findOne({ user: userId }).select('amount').lean(),
             MLInsight.findOne({ user: userId, yearMonth: now.format('YYYY-MM') }).select('anomalyCount').lean(),
-            Snapshot.find({ user: userId }).select('yearMonth expense').lean(),
+            Snapshot.find({ user: userId }).select('yearMonth expense byCategory').lean(),
             NetWorth.findOne({ user: userId }).select('assets').lean(),
             getSavingsCategoryNames(userId),
             Preference.findOne({ user: userId }).select('seasonalTips').lean(),
@@ -162,7 +163,13 @@ const getSmartRecommendations = async (req, res) => {
 
         const hasSeasonalGoal = goals.some(g => /ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i.test(g.description || ''));
         if (!hasSeasonalGoal) {
-            const ahead = lookAhead(snapshots, { year: now.year(), month: now.month() + 1 }, 2,
+            const spending = snapshots.map(s => ({
+                yearMonth: s.yearMonth,
+                expense: (s.byCategory || [])
+                    .filter(c => savingsNames.has((c.category || '').toLowerCase()))
+                    .reduce((left, c) => left - (c.total || 0), s.expense || 0),
+            }));
+            const ahead = lookAhead(spending, { year: now.year(), month: now.month() + 1 }, 2,
                 { calendar: preference?.seasonalTips === true });
             // The CTA saves a goal under this name, which clears the nudge for that month of that year only.
             const goalName = ahead && `${ahead.monthName} ${now.clone().add(ahead.monthsAway, 'months').year()} set-aside`;
@@ -244,8 +251,8 @@ const getSmartRecommendations = async (req, res) => {
         ].slice(0, 5);
 
         return res.json({ status: 1, data: { recommendations: sorted } });
-    } catch {
-        return res.status(500).json({ status: 0, message: 'Failed to compute recommendations' });
+    } catch (error) {
+        return fail(res, error, 'Failed to compute recommendations');
     }
 };
 

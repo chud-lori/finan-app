@@ -57,10 +57,10 @@ export default function SwipeToDelete({ onDelete, disabled, children }) {
 
   return (
     <div className="relative overflow-hidden">
-      {/* Delete zone — rendered behind */}
+      {/* Delete zone, behind the row. Hidden at rest so no red edge shows and Tab skips it. */}
       <div
         className="absolute inset-y-0 right-0 flex items-stretch bg-red-500"
-        style={{ width: REVEAL }}
+        style={{ width: REVEAL, visibility: offset > 0 ? 'visible' : 'hidden', transition: 'visibility 0.2s' }}
       >
         <button
           onPointerDown={(e) => e.stopPropagation()}

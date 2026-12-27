@@ -41,14 +41,14 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Error monitoring | Sentry (`@sentry/node` + `@sentry/nextjs`) |
 | File upload | Multer (`upload.array` for multi-file CSV) |
 | Rate limiting | Custom in-process sliding-window (no Redis dependency) |
-| Logging | Winston + Morgan (JSON access log + daily-rotate file) |
+| Logging | Winston + Morgan, one line per request, console only. Docker keeps and rotates the output |
 | Testing | Mocha + Chai + mongodb-memory-server |
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
 | Frontend testing | Playwright E2E |
 | Smart insights | `finance-management/services/ml/` — zero-dep JS modules: keyword + TF-IDF classifier, median/MAD anomaly detector, month-end spend forecast, gated recurring/subscription detector |
 | Container | Docker + Docker Compose |
-| CI/CD | GitHub Actions → GHCR → Watchtower (auto-deploy) |
+| CI/CD | GitHub Actions → GHCR → deploy over SSH |
 
 ---
 
@@ -101,8 +101,7 @@ finan-app/                          ← monorepo root
 │   │   └── emailVerification.model.js
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
-│   │   ├── rateLimit.js            ← sliding-window limiter (byIp / byUser)
-│   │   └── log.js                  ← Morgan request logger
+│   │   └── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   ├── dtos/
 │   │   ├── base.dto.js
 │   │   ├── transaction.dto.js      ← request validation + sanitizeText()
@@ -128,7 +127,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
-│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
+│   │   ├── requestErrors.js        ← rejected handlers, fail() for caught errors, reportAndExit() for a crash
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -169,6 +168,8 @@ finan-app/                          ← monorepo root
     │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
     │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
+    │   ├── Dialog.js               ← native <dialog> shell: focus stays inside, Escape closes, taps are ignored until 600 ms after the last one when it opens, and messages show inside it. Every new dialog uses it
+    │   ├── useEscape.js            ← Escape closes an open menu and gives focus back to its button
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
     │   ├── MoneyFlow.js            ← income → group → category flow (hand-rolled SVG on lg+, composition bar below)
@@ -262,7 +263,7 @@ Express
   │    ├─ SHA-256 hashes the token
   │    ├─ Looks up Session document by tokenHash
   │    ├─ Returns 403 if session not found (revoked or expired)
-  │    └─ Attaches req.user, req.token, req.sessionId; fires lastSeen update
+  │    └─ Attaches req.user, req.token, req.sessionId; updates lastSeen at most every 5 minutes
   ├─ Rate limiter (sliding-window, byUser)
   ├─ Controller handler
   │    ├─ Reads/writes MongoDB via Mongoose
@@ -291,7 +292,7 @@ req.cookies.token
     → SHA-256 hash
     → Session.findOne({ tokenHash })
         not found → 403 (revoked or expired)
-        found     → attach req.user; fire lastSeen update (non-blocking)
+        found     → attach req.user; update lastSeen at most every 5 minutes (non-blocking)
 ```
 
 **Revocation paths:**
@@ -328,7 +329,7 @@ req.cookies.token
 
 A database leak therefore cannot be replayed against the auth endpoints — every consumer-side handler SHA-256s the user-supplied token before `findOne`. The schema migration helper at `helpers/migrateTokenIndexes.js` drops the legacy `token_1` unique index on first startup after this change is deployed.
 
-The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by both request loggers and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in `middleware/log.js`, in the Morgan stream in `app.js`, and to `event.request.url` in Sentry's `beforeSend`. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
+The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by the request log and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in the Morgan stream in `app.js` and to the request address in Sentry reports. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
 
 ---
 
@@ -472,13 +473,13 @@ The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_bu
 
 | Operation | Method | Notes |
 |-----------|--------|-------|
-| Single transaction add | `applySnapshotDelta()` | Atomic positional `$inc` (+ guarded `$push` for a new category) — O(1) |
+| Single transaction add | `applySnapshotDelta()` | One atomic pipeline update, rounded to two decimals; no ledger read |
 | Transaction delete | `refreshSnapshot()` | Full recompute from ledger — always correct |
 | CSV import | `refreshSnapshot()` | Full recompute after all rows inserted |
 
 `refreshSnapshot()` never throws to the caller. If it fails, it logs and swallows the error — snapshots are advisory, not canonical. The `POST /api/profile/reconcile-balance` endpoint recomputes the balance from the raw transaction ledger if snapshots drift.
 
-**`byCategory` upsert — never branch on `modifiedCount`.** The schema declares `timestamps: true`, so Mongoose appends `$set: { updatedAt }` to every update; the document therefore always reports `modifiedCount: 1`, even when an `arrayFilters` identifier matched no array element. `applySnapshotDelta()` decides whether the category already exists from the **query filter plus `matchedCount`** (`{ …, 'byCategory.category': category }` with the positional `$` operator), falling back to a `$ne`-guarded `$push`. An earlier `modifiedCount === 0` check meant the push never fired, so any snapshot built purely from single adds carried an empty `byCategory` and the profile's top-category / spending-style maths silently read as "no categories". Months written before the fix stay empty until a `refreshSnapshot()` (delete, edit, or import) rebuilds them.
+**One update per addition.** `applySnapshotDelta()` sends a single pipeline update that adds to `income`, `expense`, `txCount` and the category row, and rounds each total to two decimals inside the update, so additions sent together all count and the totals never drift below a cent. A new category is added in the same update. Months whose `byCategory` is empty stay so until a `refreshSnapshot()` (delete, edit, or import) rebuilds them.
 
 `byCategory` is an exact decomposition of `expense` — it is populated from expense transactions only, so the per-category totals sum to the month's `expense`. Consumers rely on that to subtract a subset (e.g. savings-group outflow) without re-reading the ledger.
 
@@ -529,7 +530,7 @@ Collection: sessions
 | `device.os` | String | | |
 | `device.ip` | String | | |
 | `createdAt` | Date | default now | |
-| `lastSeen` | Date | default now | updated fire-and-forget on each request |
+| `lastSeen` | Date | default now | updated in the background, at most every 5 minutes |
 | `expiresAt` | Date | required, TTL index | MongoDB auto-deletes after expiry |
 
 **Indexes:** `{ tokenHash: 1 }` unique, `{ user: 1 }`, `{ expiresAt: 1 }` (TTL)
@@ -1173,7 +1174,7 @@ Graceful degradation: when income cadence can't be read (variable / gig income �
 
 Learns a user's recurring seasonal spending spikes from their **own monthly `Snapshot` history**, with an in-process Hijri/Ramadan calendar as a cold-start prior for the Ramadan / Lebaran / THR season (the biggest recurring spike for Indonesian users). **No external API and no network** — Hijri dates are a bundled static table (`RAMADAN_SEASON`, the Gregorian month(s) each year's fasting-and-Lebaran spend lands in) and the personal signal is learned entirely from which calendar months the user historically overspends.
 
-- `monthlyProfile(snapshots, excludeYm)` buckets months by calendar month (1–12), takes each month's average expense, and divides by the user's overall monthly average. A month at ≥ `SEASONAL_RATIO` (1.25×) the baseline is a personal spike. The in-progress month is excluded so the spike being judged can't move its own baseline.
+- `monthlyProfile(snapshots, excludeYm)` buckets months by calendar month (1–12), takes each month's average expense, and divides by the user's overall monthly average. A month at ≥ `SEASONAL_RATIO` (1.25×) the baseline is a personal spike. The in-progress month is excluded so the spike being judged can't move its own baseline. The tip on the dashboard is given each month's expense without savings categories.
 - `seasonalContext(snapshots, year, monthNum, excludeYm)` → `{ isSeasonal, ratio, multiplier, source, label }`. Learned spikes win (`source: 'history'`, or `'both'` when the month is also on the Hijri calendar) with the gate multiplier = the observed ratio clamped to `[1.25, 2.0]`; a Hijri-only month (`source: 'hijri'`) gets a modest fixed 1.4× prior. Consumed by both anomaly detectors for the suppression above.
 - `lookAhead(snapshots, { year, month }, horizon = 2, { calendar = true })` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. `ownRise` says whether the user spent at least 1.25× their average in that calendar month, or in the past Ramadan and Lebaran months, which move every year. With `calendar: false` a season without that rise is skipped. Powers the recommendation nudge below.
 
@@ -1209,7 +1210,7 @@ Copy `.env.example` → `.env` and fill in values:
 
 ```env
 NODE_ENV=development
-PORT=3000
+PORT=3001
 HOST=0.0.0.0
 DB_URI=mongodb://localhost:27017/finan
 SECRET_TOKEN=your_jwt_secret_here
@@ -1237,7 +1238,7 @@ NEXT_PUBLIC_SENTRY_DSN=<optional>
 | Node.js | 22 | Frontend (Next.js still uses Node) |
 | npm | 10 | Frontend |
 | MongoDB | 7 | Backend |
-| Docker | 24 | Container deployment |
+| Docker | 25 | Container deployment (`start_interval` in the health check) |
 | Docker Compose | v2 | Container deployment |
 
 ### 1. Start MongoDB
@@ -1261,11 +1262,11 @@ mongosh --eval "rs.initiate()"
 cd finance-management
 cp docker.env.template .env   # fill in values
 bun install
-bun run dev                   # bun --watch, http://localhost:3000
+bun run dev                   # bun --watch, http://localhost:3001
 # or: make dev-be
 ```
 
-Swagger UI (non-production): `http://localhost:3000/api-docs`
+Swagger UI (non-production): `http://localhost:3001/api-docs`
 
 ### 3. Frontend
 
@@ -1273,7 +1274,7 @@ Swagger UI (non-production): `http://localhost:3000/api-docs`
 cd finance-management-fe
 # create .env.local — see above
 npm install
-npm run dev                   # http://localhost:3001
+npm run dev                   # http://localhost:3000
 # or: make dev-fe
 ```
 
@@ -1299,7 +1300,6 @@ make down    # stop everything
 | `finan-mongo-init` | `mongo:7` | — | — | — (exits after init) |
 | `finan-be` | `ghcr.io/.../finan-app-backend` | 3000 | **3001** | 512 MB |
 | `finan-fe` | `ghcr.io/.../finan-app-frontend` | 3000 | **3000** | 256 MB |
-| `finan-watchtower` | `containrrr/watchtower` | — | — | 64 MB |
 
 MongoDB is capped at 256 MB WiredTiger cache (`--wiredTigerCacheSizeGB 0.25`) to prevent it consuming all RAM on a small VPS.
 
@@ -1311,7 +1311,7 @@ Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what
 - `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` are required. Compose fails to parse without them rather than starting an unauthenticated database, which is the one failure mode worth being loud about.
 - Mongo receives them as `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`. The image's entrypoint drops `--auth`, `--keyFile` and `--replSet` for the one-off startup that creates this user, and skips the whole step on a non-empty `/data/db`, so an existing deployment is unaffected.
 - `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
-- The `mongo` healthcheck stays a plain `db.adminCommand('ping')`, which MongoDB allows before authentication.
+- The `mongo` healthcheck is a plain `db.adminCommand('ping')`, which MongoDB allows before authentication. It runs every 5 seconds while the container boots and every 60 seconds after that, because each check starts a full `mongosh`. It connects to `mongo` rather than `localhost`, so the temporary server that creates the root user on a first boot does not count as ready.
 
 To rotate the password, change it in MongoDB with `changeUserPassword` on the `admin`
 database, update `MONGO_ROOT_PASSWORD` in the host's `.env`, then `docker compose up -d mongo`.
@@ -1319,24 +1319,27 @@ Confirm with `getUser(...).roles` which user actually holds root first: a user s
 `admin` database can still hold narrowly scoped roles, so `authSource=admin` in `DB_URI` does
 not mean the application connects as root.
 
-### Watchtower auto-deploy
+### Deploy over SSH
 
-Watchtower polls GHCR every 300 seconds (`WATCHTOWER_POLL_INTERVAL`). Only containers with label `com.centurylinklabs.watchtower.enable=true` are watched (backend, frontend). On a new `:latest` image, Watchtower pulls and recreates the container in-place.
+The last job in `cd.yml` logs in to the server and runs, in `/opt/finan-app`:
 
-The GHCR packages are private, so every poll needs registry credentials. Watchtower reads them from `$DOCKER_CONFIG/config.json`, which means `DOCKER_CONFIG` must name a **directory**: compose mounts the host's `/root/.docker/config.json` at `/config/config.json` and sets `DOCKER_CONFIG: /config`. Before that fix it was set to the file itself, so the resolved path was `/config.json/config.json`, Watchtower queried the registry anonymously, took a 401 on every manifest request and skipped the container instead of erroring. The symptom was silence: correct labels, correct interval, container never cycled, and every deploy needed a manual `docker compose pull`.
+1. `docker compose pull backend frontend`
+2. `docker compose up -d --wait --wait-timeout 120 backend`, which passes only once `/ready` answers
+3. the same for the frontend, with 60 seconds. It has no health check, so this only proves the container is running
+4. `docker image prune -f`
 
-**The deployed `/opt/finan-app/docker-compose.yml` is maintained by hand**, and CD never touches it (see [CI/CD pipeline](#cicd-pipeline)). Merging the repo-side fix therefore does **not** fix production. Edit the same two lines on the server, then recreate the container:
+The first command that fails stops the script and fails the job. After a failed backend wait, the new backend container is still there (restarting or unhealthy), the frontend keeps running its previous version, and no image is pruned. Compose has already replaced the old backend by then, so the API stays down until you fix or roll back. Every image is also tagged with its commit, so a rollback is one line on the server:
 
 ```bash
-# In /opt/finan-app/docker-compose.yml, watchtower service:
-#   volumes:     - /root/.docker/config.json:/config/config.json:ro
-#   environment: DOCKER_CONFIG: /config
 cd /opt/finan-app
-docker compose up -d watchtower
-docker logs --tail 50 finan-watchtower | grep -iE "401|unauthorized|credential|denied"
+IMAGE_TAG=<full commit hash> docker compose up -d --no-deps --wait --wait-timeout 120 backend
 ```
 
-The credentials have to exist as well. `/root/.docker/config.json` must be the file written by `docker login ghcr.io` with a `read:packages` PAT, not an empty `{}` and not the directory Docker auto-creates when a bind-mount source is missing.
+Use a commit that changed `finance-management/`, since only those have a backend image. The next deploy goes back to `latest`.
+
+The job reads four repository secrets: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER` and `DEPLOY_SSH_KEY`. The GHCR packages are private, so the deploy user on the server needs a `docker login ghcr.io` with a `read:packages` token.
+
+**The deployed `/opt/finan-app/docker-compose.yml` is maintained by hand**, and CD never touches it. Merging a change to the file in this repository does not change production: make the same edit on the server, then run `docker compose up -d`. The rollback line needs the server's file to use `${IMAGE_TAG:-latest}` as this one does.
 
 ---
 
@@ -1350,11 +1353,11 @@ The credentials have to exist as well. `/root/.docker/config.json` must be the f
 # → ./backups/finan-YYYYMMDD-HHMMSSZ.tar.gz
 
 # Or pull from a remote server to your laptop in one shot:
-./scripts/backup.sh --from root@vps.example:/root/finan-app
+./scripts/backup.sh --from root@vps.example:/opt/finan-app
 # Same output path, but on your laptop.
 ```
 
-The script uses `mongodump`'s live archive stream — no container downtime needed. `.env` keys matching `SECRET|TOKEN|PASSWORD|KEY|CLIENT_ID|DSN` are replaced with `<redacted>` so the tarball is safe to `scp` around. Non-secret keys (`DB_URI`, URLs, `FROM_EMAIL`) are preserved.
+The script uses `mongodump`'s live archive stream, so no container downtime is needed. It logs in with the root user the mongo container was started with. In `.env`, only a short list of plain settings keeps its value (`NODE_ENV`, the public URLs, the sender addresses, `MONGO_ROOT_USER`, `IMAGE_TAG`). Every other value becomes `<redacted>`, `DB_URI` included because it holds the database password, and comments are dropped. `docker-compose.yml` is copied as it is, so keep secrets out of it.
 
 ### What's in the tarball
 
@@ -1380,13 +1383,13 @@ Each run:
 
 `Persistent=true` on the timer means a run missed while the host was down fires at the next boot.
 
-Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup.env.example`). All are optional:
+Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `MONGO_CONTAINER` | `finan-mongo` | Container that runs mongod |
 | `MONGO_DB` | `finan` | Database to dump |
-| `MONGO_BACKUP_URI` | empty (no auth) | Connection string once Mongo has auth, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
+| `MONGO_BACKUP_URI` | empty (no login) | **Required with this compose file**, because its Mongo needs a login. Connection string, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
 | `BACKUP_DIR` | `/var/backups/finan` | Where dumps land on the host |
 | `BACKUP_RETENTION_DAYS` | `14` | Local dumps older than this many days are deleted |
 | `BACKUP_RCLONE_REMOTE` | empty (local only) | rclone destination, e.g. `r2:finan-backups` |
@@ -1411,6 +1414,12 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now finan-backup.timer
 ```
 
+The dump needs a database user. Create one that can only read for backups and put it in `MONGO_BACKUP_URI`. Open a root shell with `sudo docker exec -it finan-mongo mongosh -u <root user> --authenticationDatabase admin`, which asks for the password, then:
+
+```js
+db.getSiblingDB('admin').createUser({ user: 'backup', pwd: passwordPrompt(), roles: ['backup'] })
+```
+
 To update later, repeat the `scp` and the first two `install` lines, then `sudo systemctl daemon-reload`.
 
 #### Run it manually and verify
@@ -1423,24 +1432,37 @@ systemctl list-timers finan-backup.timer           # NEXT should be 03:00 WIB
 sudo ls -lh /var/backups/finan/
 ```
 
+Reading a dump back needs the root login, which the mongo container already holds. Paste this function into the server shell first. The restore steps below use it too:
+
+```bash
+finan_restore() {
+  sudo docker exec -i finan-mongo bash -c '
+    p=${MONGO_INITDB_ROOT_PASSWORD//\\/\\\\}; p=${p//\"/\\\"}
+    exec mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --authenticationDatabase admin \
+      --config <(printf "password: \"%s\"\n" "$p") --archive --gzip "$@"' _ "$@"
+}
+```
+
 Check that the newest dump is readable and lists the expected collections. `--dryRun` writes nothing:
 
 ```bash
 F=$(sudo sh -c 'ls -t /var/backups/finan/finan-*.archive.gz | head -1')
 sudo gzip -t "$F" && echo gzip ok
-sudo cat "$F" | sudo docker exec -i finan-mongo mongorestore --archive --gzip --dryRun --verbose 2>&1 | grep 'found collection'
+sudo cat "$F" | finan_restore --dryRun --verbose 2>&1 | grep 'found collection'
 ```
 
 #### Restore
 
-`--drop` replaces every `finan.*` collection with the dump's contents. Stop the backend first so nothing writes mid-restore:
+`--drop` replaces every `finan.*` collection with the dump's contents. Stop the backend first so nothing writes mid-restore. Define `finan_restore` from the section above, then:
 
 ```bash
 F=/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz
 cd /opt/finan-app && sudo docker compose stop backend
-sudo cat "$F" | sudo docker exec -i finan-mongo mongorestore --archive --gzip --drop --nsInclude='finan.*'
+sudo cat "$F" | finan_restore --drop --nsInclude='finan.*'     # last line should say 0 document(s) failed
 sudo docker compose start backend
 ```
+
+Rehearsed on 27 December 2026 on a throwaway MongoDB 7.0 with a login and invented data: a dump from each script was restored, one over damaged data and one into an empty database with a different root password, and the database hash matched the original both times.
 
 To restore an off-site copy, fetch it first with `sudo rclone copy r2:finan-backups/finan-YYYYMMDD-HHMMSSZ.archive.gz /var/backups/finan/` and use the same commands.
 
@@ -1475,66 +1497,74 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 1. **Take a fresh backup just before the move:**
    ```bash
    ssh root@vpsA
-   cd /root/finan-app
+   cd /opt/finan-app
    ./scripts/backup.sh
    exit
    ```
 2. **Pull the tarball to your laptop:**
    ```bash
    # From your laptop
-   scp root@vpsA:/root/finan-app/backups/finan-*.tar.gz ~/finan-migration/
+   mkdir -p ~/finan-migration
+   scp root@vpsA:/opt/finan-app/backups/finan-*.tar.gz ~/finan-migration/
    ```
 3. **(Optional) Stop accepting new writes** if data consistency matters more than uptime — `docker compose stop backend` on VPS A. Otherwise leave it running and accept that the few minutes of writes after the backup may be lost.
 
 #### Phase B — On VPS B (the fresh target)
 
-4. **Provision the VPS** with enough resources to match the [2 GB constraint](#docker-compose-full-stack) (mongo 1G + backend 512M + frontend 256M + watchtower 64M = ~2 GB stack ceiling). Ubuntu 22.04 LTS or 24.04 LTS works.
+4. **Provision the VPS** with enough resources to match the [2 GB constraint](#docker-compose-full-stack) (mongo 1G + backend 512M + frontend 256M = 1.75 GB stack ceiling). Ubuntu 22.04 LTS or 24.04 LTS works.
 5. **Install Docker + Compose:**
    ```bash
    curl -fsSL https://get.docker.com | sh
    # Compose is bundled with the modern docker-ce package — verify:
    docker compose version
    ```
-6. **Authenticate to GHCR** so Docker (and Watchtower) can pull the private `ghcr.io/chud-lori/finan-app-*` images. Generate a GitHub PAT with `read:packages` scope at https://github.com/settings/tokens, then:
+6. **Authenticate to GHCR** so Docker can pull the private `ghcr.io/chud-lori/finan-app-*` images. Generate a GitHub PAT with `read:packages` scope at https://github.com/settings/tokens, then:
    ```bash
    echo "<your-pat>" | docker login ghcr.io -u <your-github-username> --password-stdin
-   # Watchtower reads /root/.docker/config.json (the file `docker login` just wrote);
-   # the compose mount `/root/.docker/config.json:/config/config.json:ro` handles the rest.
    ```
 7. **Clone the repo:**
    ```bash
-   cd /root
-   git clone https://github.com/chud-lori/finance-management.git finan-app
+   cd /opt                       # the deploy job expects /opt/finan-app
+   git clone https://github.com/chud-lori/finan-app.git
    cd finan-app
    ```
-8. **Extract the backup and restore `.env`:**
+8. **Copy the tarball over, extract it and restore `.env`:**
    ```bash
+   # From your laptop
+   ssh root@vpsB mkdir -p finan-migration
+   scp ~/finan-migration/finan-YYYYMMDD-HHMMSSZ.tar.gz root@vpsB:finan-migration/
+
+   # On VPS B, in /opt/finan-app
    mkdir -p /tmp/finan-restore
    tar -xzf ~/finan-migration/finan-YYYYMMDD-HHMMSSZ.tar.gz -C /tmp/finan-restore
    cp /tmp/finan-restore/env.redacted .env
-   # Hand-fill every <redacted> value:
-   #   SECRET_TOKEN, RESEND_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-   #   NEXT_PUBLIC_GOOGLE_CLIENT_ID, SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN
-   nano .env
+   nano .env                     # hand-fill every <redacted> value
    ```
-9. **Boot mongo only and wait for it to be healthy:**
+   `MONGO_ROOT_PASSWORD` becomes the root password of the new database, so it can be a new one (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as root, or fill it in and create its user in step 10: database users are not part of the dump.
+9. **Boot mongo only and wait until it accepts writes:**
    ```bash
-   docker compose up -d mongo mongo-init
-   until docker exec finan-mongo mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1; do sleep 1; done
+   make keyfile                  # Mongo does not start without it (apt-get install make)
+   docker compose up -d --wait mongo
+   docker compose up mongo-init  # prints "replica set initiated"
+   until docker exec finan-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; do sleep 1; done
    ```
-10. **Restore the database:**
+10. **Restore the database.** Define `finan_restore` from [Run it manually and verify](#run-it-manually-and-verify), then:
     ```bash
-    docker exec -i finan-mongo mongorestore --archive --gzip --drop --nsInclude='finan.*' \
-      < /tmp/finan-restore/finan.archive.gz
+    finan_restore --drop --nsInclude='finan.*' < /tmp/finan-restore/finan.archive.gz
     ```
     `--drop` is destructive — it wipes existing `finan.*` collections before restoring. On a fresh VPS there's nothing to drop, but if you're re-running the restore for any reason, double-check you're on the right host.
+
+    If `DB_URI` names its own user, create it now in the same kind of root shell as in [Install on the server](#install-on-the-server):
+    ```js
+    db.getSiblingDB('admin').createUser({ user: '<user>', pwd: passwordPrompt(), roles: [{ role: 'readWrite', db: 'finan' }] })
+    ```
 11. **Bring up the rest of the stack:**
     ```bash
     docker compose up -d
     ```
 12. **Smoke test locally on the VPS** (before touching DNS):
     ```bash
-    curl -s http://localhost:3001/ -w '\n%{http_code}\n'        # backend health
+    curl -s http://localhost:3001/ready -w '\n%{http_code}\n'   # backend and its database
     curl -s http://localhost:3000/ -o /dev/null -w '%{http_code}\n'  # frontend
     docker compose ps                                          # all services healthy
     docker compose logs --tail 50 backend                      # no errors
@@ -1564,7 +1594,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 - **Cloudflare WAF rules**: per-zone, follow the domain — no action needed.
 - **TLS certificates**: terminated at Cloudflare, also follows the domain.
 - **GHCR rate limits**: anonymous pulls are limited; the `docker login` in step 6 raises your quota.
-- **Watchtower's docker config**: the file at `/root/.docker/config.json` is created by `docker login` (step 6). If it's missing, Watchtower silently fails to pull and you'll never get auto-deploys.
+- **Deploy target**: point the `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER` and `DEPLOY_SSH_KEY` repository secrets at the new server, or the next merge deploys to the old one.
 
 ---
 
@@ -1592,6 +1622,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `errorReporting.integration.test.js` | A failed request is logged, reported once and answered with a generic 500; unreadable values get a 400; reports are flushed on shutdown |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
@@ -1632,6 +1663,8 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
+| `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
@@ -1758,7 +1791,7 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | DELETE | `/api/auth/sessions/:id` | — | ✓ | Revoke a specific session (cannot revoke current) |
 | GET | `/api/auth/connectors` | — | ✓ | Authorised connectors: one row per client holding a live token (`id`, `name`, `scopes`, `authorisedAt`, `lastUsedAt`). Never returns token values or hashes |
 | DELETE | `/api/auth/connectors/:clientId` | 20/min per user | ✓ | Revoke every access and refresh token for that client. 404 when the caller holds none, including another user's client |
-| PATCH | `/api/auth/password` | 5/min per user | ✓ | Change password (deletes all sessions) |
+| PATCH | `/api/auth/password` | 5/min per user | ✓ | Change password (deletes all sessions). 400 when a password is missing or is not text |
 ### MCP connector (remote MCP server + OAuth 2.1)
 
 Finan is a Claude/ChatGPT **custom connector**: an MCP server at `/mcp` plus the OAuth 2.1 authorization server that protects it. Both live inside the existing backend — the tools are thin readers over the same models the app uses, so a separate service would only duplicate the model layer.
@@ -1911,7 +1944,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, projection, status, note }`, where `projection` is the 90-day balance walk (`points[]`, `checkpoints[]` at 30/60/90, `bills[]`, `income[]`, `overdueBills[]`, `incomeAssumed`, `dailyPace`). Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
 | GET | `/api/transaction/year-over-year` | 30/min | ✓ | A complete month against the same calendar month a year earlier — the only baseline that holds still while a habit moves with the season. Query: `?month=YYYY-MM` (defaults to the most recent complete month). Reads two Snapshots and nothing else. Returns `{ available, yearMonth, baselineYearMonth, monthLabel, baselineLabel, spend, baselineSpend, spendDelta, income, baselineIncome, incomeDelta, materialityFloor, movers[] }`, where `movers[]` is up to 5 categories by absolute delta, each `{ category, total, baselineTotal, delta }`. Spending excludes `group='savings'` categories, subtracted from `byCategory` rather than re-read from the ledger. `available:false` when either month has no Snapshot — never a 100% fall against a zero. Both windows are whole months; a partial current month would read as a collapse in spending |
 | GET | `/api/transaction/active-months` | 60/min | ✓ | List of months with at least one transaction (reads from Snapshots) |
-| PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
+| PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }`. Clears the cached forecast of that month, or of every month with `updateDefault` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
 | POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
@@ -1954,7 +1987,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price }` |
 | GET | `/api/goal/goals` | 60/min | ✓ | List all goals with progress percentage |
 | GET | `/api/goal/goal/:id` | 60/min | ✓ | Goal detail with savings projection |
-| PATCH | `/api/goal/:id` | 30/min | ✓ | Update `description`, `price`, `savedAmount` or `achieve`. `addSavings` adds to the saved amount instead of replacing it, may be negative, and never takes it below 0; sent together with `savedAmount` it is a 400. A goal is achieved when the saved amount covers the price, and stops being achieved when the saved amount drops or the price rises past it |
+| PATCH | `/api/goal/:id` | 30/min | ✓ | Update `description`, `price`, `savedAmount` or `achieve`. `addSavings` adds to the saved amount instead of replacing it, may be negative, and never takes it below 0; sent together with `savedAmount` it is a 400. An amount that is not finite or is above `MAX_AMOUNT`, or a sum above it, is a 400. A goal is achieved when the saved amount covers the price, and stops being achieved when the saved amount drops or the price rises past it |
 | DELETE | `/api/goal/:id` | 20/min | ✓ | Delete a goal |
 
 ### Profile
@@ -2181,6 +2214,8 @@ Theme preference is stored in `localStorage`. The root layout injects a blocking
 
 `Tooltip.js` supports a `fixed` prop that renders the bubble via `createPortal` at `position: fixed`, escaping any `overflow: hidden` / `overflow: auto` container. Always use `<Tooltip text="..." fixed />` in dashboards and tight layouts to prevent viewport clipping on mobile.
 
+It opens on mouse hover, on keyboard focus and on tap; a second tap or Escape closes it. The press decides whether it was a mouse, because Safari reports the click after a tap as `pointerType: 'mouse'`.
+
 ### Charts on mobile
 
 The app is used mostly on a phone, installed as a PWA. Every chart is designed at **390px first**. Checklist for a new chart or any chart-adjacent control:
@@ -2204,6 +2239,16 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 An empty list means the user has no entries at all. Only then does the form show the currency picker, which saves through `PATCH /api/profile/preferences`. A failed request shows neither.
 
+### Ending a session in the browser
+
+`lib/clearSession.js` is the only way out: log out, log out everywhere, a changed password, a deleted account, and a refused request in `lib/api.js`. It removes what was saved for the person (name, currency settings, dismissed banners), keeps what belongs to the device (theme), and opens the login page with a full load so nothing stays in memory for the next person. A new `localStorage` key that is not tied to an account id belongs in its list. It does not remove `last_export_at_*`, or the backup reminder would call every returning user late.
+
+The session cookie is HttpOnly, so only the server can end the session. `lib/useLogout.js` leaves the page only when the server confirms, or answers 401 or 403. Otherwise it stays and says the user is still signed in.
+
+### Email verification needs a press
+
+Opening `/verify-email/<token>` changes nothing. The address is confirmed by the button on the page, because mail scanners open links too.
+
 ### A failed session check is not a logout
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
@@ -2224,7 +2269,7 @@ Cents show only when an amount has some, and never for IDR or a currency without
 
 Typed text is read in the field's own format. In a currency without cents, typed cents stay on screen until the field loses focus and are never part of the value. Text that fills the whole field at once (a paste, a keyboard's clipboard, autofill) goes through `parsePastedAmount()`, which reads the text by itself: a last separator with one or two digits after it marks cents, and `1.500` or `1,500` is always 1500. A paste into the middle of an amount is treated as typing.
 
-The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Every figure read back from the ledger keeps them too: snapshots, analytics, group budgets, project totals, both recaps and the assistant tools. Percentages stay whole, and so do estimates: the forecast, the runway and its projection, bill costs per month, zakat and suggested amounts. An average of whole amounts can carry decimals in the response, which the browser drops for a currency without cents. The monthly email rounds for display.
+The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Every figure read back from the ledger keeps them too: snapshots, analytics, group budgets, project totals, both recaps and the assistant tools. Percentages stay whole, and so do estimates: the forecast (the affordability check compares in cents), the runway and its projection, bill costs per month, zakat and suggested amounts. An average of whole amounts can carry decimals in the response, which the browser drops for a currency without cents. The monthly email rounds for display.
 
 ### Page weight
 
@@ -2369,11 +2414,11 @@ The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance
 
 Two workflows in `.github/workflows/`:
 
-**`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. CI installs Bun via `oven-sh/setup-bun@v1`.
+**`ci.yml`** runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
 
-**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
+**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. The deploy job then restarts the server over SSH and fails if the backend does not become ready (see [Deploy over SSH](#deploy-over-ssh)).
 
-**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — those changes require a manual `git pull` + `docker compose up -d` on the server.
+**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild. The server keeps its own copy of the compose file, so make the same edit there and run `docker compose up -d`.
 
 ---
 
@@ -2386,9 +2431,13 @@ Two separate Sentry projects:
 | Backend (Express) | `@sentry/node` | `SENTRY_DSN` | Runtime — add to `.env`, recreate container |
 | Frontend (Next.js) | `@sentry/nextjs` | `NEXT_PUBLIC_SENTRY_DSN` | **Build-time** — set as GitHub Actions variable, triggers on next image build |
 
-**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` also calls `Sentry.captureException()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
+**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` and `unhandledRejection` report through `helpers/requestErrors.js#reportAndExit`, which waits up to 2 seconds for the report to leave before it exits. A controller that catches an error answers with `fail(res, error, message)` from the same file: the reason goes to the log and Sentry with the route pattern and the user id, the client gets only `message`, and a value Mongoose cannot read as an id, date or number is answered with a 400 instead. Code that shapes its own reply, such as the MCP and OAuth controllers or a reply that must stay the same for every address, calls `reportError()`. A refused Google credential is logged but not reported. `app.handle` runs each request in its own Sentry scope that holds its method and address, because Bun never sends the signal Sentry uses for this and every report would carry the first request served; a report from work outside a request has no address. `cleanReport` runs on error reports and on timing reports (`beforeSend`, `beforeSendTransaction`). It replaces email addresses in error messages and drops the `authorization`, `cookie`, `set-cookie` and `referer` headers and the parsed cookies, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer, verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
 
-**Frontend:** `sentry.client.config.js` initialises Session Replay (5% of sessions, 100% on error). `instrumentation.js` initialises the server SDK via the Next.js instrumentation hook.
+**Frontend server:** `instrumentation.js` initialises the SDK via the Next.js instrumentation hook. Every event and trace passes through `lib/redactEvent.js`, which hides the secrets in reset, verification and unsubscribe links, in addresses and in the router's state header, and drops cookies and authorization headers.
+
+**Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser and server events use the same redaction, which also removes everything after `?` or `#` in an address. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
+
+A new link that carries a secret needs its path or query name in `lib/redactEvent.js`.
 
 ---
 

@@ -1,6 +1,5 @@
 // @ts-check
 const winston = require('winston');
-require('winston-daily-rotate-file');
 
 const logFormat = winston.format.combine(
   winston.format.timestamp(),
@@ -11,34 +10,10 @@ const logFormat = winston.format.combine(
   })
 );
 
-
-// `json` is read only to permit this transport's query(); the line shape comes from the logger-level `format`.
-const transportInfoRotate = new winston.transports.DailyRotateFile({
-    level: 'info',
-    filename: './logs/app-%DATE%.log',
-    datePattern: 'YYYY-MM-DD',
-    zippedArchive: true,
-    json: true,
-    maxSize: '20m',
-    maxFiles: '14d'
-  });
-
-transportInfoRotate.on('rotate', function(oldFilename, newFilename) {
-});
-
+// Console only: Docker keeps and rotates this output, while files inside the container are lost on each deploy.
 const logger = winston.createLogger({
     format: logFormat,
-    transports: [
-        transportInfoRotate,
-        new winston.transports.Console({
-            level: 'info'
-        }),
-        new winston.transports.File({
-            filename: './logs/error.log', level: 'error',
-            handleExceptions: true,
-
-        }),
-    ]
+    transports: [new winston.transports.Console({ level: 'info' })],
 });
 
 module.exports = logger;

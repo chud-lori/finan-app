@@ -180,6 +180,24 @@ describe('Goal Integration Tests', () => {
             expect((await Goal.findById(goal._id).lean()).savedAmount).to.equal(40);
         });
 
+        it('refuses an amount that is not finite or too large, and a sum that would be', async () => {
+            const goal = await create();
+            // 1e400 reads back as Infinity, which JSON.stringify cannot write.
+            const raw = (method, path, body) => chai.request(server)[method](path)
+                .set('Cookie', authCookie).set('Content-Type', 'application/json').send(body);
+            for (const field of ['savedAmount', 'price', 'addSavings']) {
+                for (const value of ['1e400', '1e16']) {
+                    expect(await raw('patch', `/api/goal/${goal._id}`, `{"${field}":${value}}`), `${field} ${value}`).to.have.status(400);
+                }
+            }
+            for (const field of ['savedAmount', 'price']) {
+                expect(await raw('post', '/api/goal/add', `{"description":"x","price":5,"${field}":1e400}`), field).to.have.status(400);
+            }
+            await Goal.updateOne({ _id: goal._id }, { savedAmount: 1e15 });
+            expect(await patch(goal._id, { addSavings: 1 })).to.have.status(400);
+            expect((await Goal.findById(goal._id).lean())).to.include({ savedAmount: 1e15, price: 100 });
+        });
+
         it('answers 404 for a goal of someone else', async () => {
             const goal = await create({ user: new Goal()._id });
             expect(await patch(goal._id, { addSavings: 10 })).to.have.status(404);

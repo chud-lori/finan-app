@@ -1,10 +1,10 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { Card } from '@/components/SectionCard';
+import Dialog from '@/components/Dialog';
 import ConfirmModal from '@/components/ConfirmModal';
 import LoadFailed from '@/components/LoadFailed';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
@@ -18,8 +18,8 @@ import {
   revokeConnector,
   deleteAccount,
 } from '@/lib/api';
+import { clearSession } from '@/lib/clearSession';
 import { timeAgo } from '@/lib/format';
-import { useCurrency } from '@/components/CurrencyContext';
 
 function DeleteModal({ username, onCancel, onConfirmed }) {
   const [input,   setInput]   = useState('');
@@ -39,15 +39,16 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-5 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+    <Dialog onClose={onCancel} busy={loading} aria-labelledby="delete-account-title"
+      className="my-auto sm:max-w-sm max-h-[90vh] overflow-y-auto border border-gray-200 backdrop:bg-black/50">
+      <div className="p-5">
         <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-3">
           <svg className="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
               d="M12 9v2m0 4h.01M10.293 4.293a1 1 0 011.414 0L21 14.586A2 2 0 0119.586 17H4.414A2 2 0 013 14.586L10.293 4.293z" />
           </svg>
         </div>
-        <h3 className="text-base font-bold text-gray-900 text-center">Delete account</h3>
+        <h3 id="delete-account-title" className="text-base font-bold text-gray-900 text-center">Delete account</h3>
         <p className="text-xs text-gray-500 text-center mt-1">
           This action is permanent and cannot be undone.
         </p>
@@ -86,13 +87,13 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
           </p>
         </div>
 
-        <p className="text-xs text-gray-700 mb-1.5">
+        <label htmlFor="delete-account-username" className="block text-xs text-gray-700 mb-1.5">
           Type <span className="font-semibold">{username}</span> to confirm:
-        </p>
-        <input type="text" value={input} onChange={e => setInput(e.target.value)}
+        </label>
+        <input id="delete-account-username" type="text" value={input} onChange={e => setInput(e.target.value)}
           placeholder={username}
           className="w-full px-3 py-2 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500 mb-3" />
-        {error && <p className="text-xs text-red-600 mb-2">{error}</p>}
+        {error && <p role="alert" className="text-xs text-red-600 mb-2">{error}</p>}
         <div className="flex gap-2">
           <button onClick={onCancel} disabled={loading}
             className="flex-1 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
@@ -105,13 +106,11 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
 export default function SettingsPage() {
-  const router = useRouter();
-  const { clearCurrency } = useCurrency();
 
   const [profile,      setProfile]      = useState(null);
   const [profileFailed, setProfileFailed] = useState(false);
@@ -178,11 +177,7 @@ export default function SettingsPage() {
       await changePassword({ currentPassword: pwForm.current, newPassword: pwForm.next });
       setPwMsg({ ok: true, text: 'Password changed. Please log in again.' });
       setPwForm({ current: '', next: '', confirm: '' });
-      setTimeout(() => {
-        try { localStorage.removeItem('username'); } catch {}
-        clearCurrency();
-        router.replace('/login');
-      }, 1500);
+      setTimeout(clearSession, 1500);
     } catch (err) {
       setPwMsg({ ok: false, text: err.message || 'Failed to change password' });
     } finally {
@@ -196,9 +191,7 @@ export default function SettingsPage() {
     setLogoutAllError(null);
     try {
       await logoutAllDevices();
-      try { localStorage.removeItem('username'); } catch {}
-      clearCurrency();
-      router.replace('/login');
+      clearSession();
     } catch (e) {
       setLogoutAllError(e.message || 'Failed to sign out all devices');
       setLogoutAllLoading(false);
@@ -233,12 +226,6 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDeleteConfirmed = () => {
-    try { localStorage.removeItem('username'); } catch {}
-    clearCurrency();
-    router.replace('/login');
-  };
-
   const user        = profile?.user || {};
   const hasPassword = profile?.account?.hasPassword !== false;
 
@@ -248,7 +235,7 @@ export default function SettingsPage() {
         <DeleteModal
           username={user.username || ''}
           onCancel={() => setShowDeleteModal(false)}
-          onConfirmed={handleDeleteConfirmed}
+          onConfirmed={() => clearSession()}
         />
       )}
       {showLogoutAllConfirm && (

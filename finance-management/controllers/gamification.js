@@ -4,10 +4,11 @@ const Goal = require('../models/goal.model');
 const Balance = require('../models/balance.model');
 const NetWorth = require('../models/netWorth.model');
 const Transaction = require('../models/transaction.model');
-const logger = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const { computeFinancialHealth } = require('../helpers/financialHealth');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
+const { toCents } = require('../helpers/toCents');
 const { BaseResponseDTO } = require('../dtos/transaction.dto');
 
 const validTz = require('../helpers/validTz');
@@ -103,15 +104,15 @@ const getGamificationSummary = async (req, res) => {
 
         let budgetWin = null;
         if (prevBudget > 0) {
-            const spent = prevTxns
+            const spent = toCents(prevTxns
                 .filter(t => !winSavingsNames.has((t.category || '').toLowerCase()))
-                .reduce((sum, t) => sum + t.amount, 0);
+                .reduce((sum, t) => sum + t.amount, 0));
             if (spent < prevBudget) {
                 budgetWin = {
                     month: prevMonth,
                     spent,
                     budget: prevBudget,
-                    saved: prevBudget - spent,
+                    saved: toCents(prevBudget - spent),
                     won: true,
                 };
             }
@@ -145,8 +146,7 @@ const getGamificationSummary = async (req, res) => {
             health,
         }));
     } catch (err) {
-        logger.error(`getGamificationSummary ${req.user?.id} error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to load gamification summary'));
+        return fail(res, err, 'Failed to load gamification summary');
     }
 };
 

@@ -32,10 +32,14 @@ services:
     networks:
       - finan-net
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s
+      # Each check starts a full shell, so it is frequent only while booting (needs Docker 25+).
+      # --host mongo skips the localhost-only server that creates the root user on first boot.
+      test: ["CMD", "mongosh", "--host", "mongo", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 60s
       timeout: 5s
       retries: 5
+      start_period: 60s
+      start_interval: 5s
     deploy:
       resources:
         limits:
@@ -102,6 +106,7 @@ services:
       - finan-net
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/ready"]
+      start_period: 60s
       interval: 10s
       timeout: 5s
       retries: 5
@@ -109,8 +114,6 @@ services:
       resources:
         limits:
           memory: 512M
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
 
   # ── Frontend (Next.js) ──────────────────────────────────────
   frontend:
@@ -136,31 +139,6 @@ services:
       resources:
         limits:
           memory: 256M
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
-
-  # ── Watchtower ──────────────────────────────────────────────
-  watchtower:
-    image: containrrr/watchtower
-    container_name: finan-watchtower
-    logging: *default-logging
-    restart: unless-stopped
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /root/.docker/config.json:/config/config.json:ro
-    environment:
-      WATCHTOWER_POLL_INTERVAL: 300
-      WATCHTOWER_LABEL_ENABLE: "true"
-      WATCHTOWER_CLEANUP: "true"
-      # DOCKER_CONFIG is a directory; Docker reads credentials from $DOCKER_CONFIG/config.json.
-      DOCKER_CONFIG: /config
-      DOCKER_API_VERSION: "1.44"
-    networks:
-      - finan-net
-    deploy:
-      resources:
-        limits:
-          memory: 64M
 
 volumes:
   mongo_data:

@@ -5,7 +5,7 @@ const moment = require('moment-timezone');
 const { expect } = require('chai');
 const server = require('./server');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
-const { refreshSnapshot } = require('../helpers/snapshot');
+const { refreshSnapshot, applySnapshotDelta } = require('../helpers/snapshot');
 const { findTool } = require('../services/mcp/tools');
 const Snapshot = require('../models/snapshot.model');
 const NetWorth = require('../models/netWorth.model');
@@ -135,5 +135,21 @@ describe('Figures with two decimals', () => {
         expect(row.spent).to.equal(1525000);
         const { categories } = await read(`/api/transaction/analytics?year=${year}&month=${monthNumber}&tz=UTC`);
         expect(categories.map(c => c.avgMonthly)).to.deep.equal([1500000, 25000]);
+    });
+
+    it('stores clean totals when entries are added one by one, even at the same moment', async () => {
+        const step = (expenseDelta, category) => applySnapshotDelta(user, month, { expenseDelta, category });
+        await step(0.1, 'coffee');
+        await Promise.all([...Array.from({ length: 9 }, () => step(0.1, 'coffee')), step(0.2, '$tea'), step(0.1, '$tea')]);
+        await applySnapshotDelta(user, month, { incomeDelta: 0.7 });
+        await applySnapshotDelta(user, month, { incomeDelta: 0.1 });
+
+        const snapshot = await Snapshot.findOne({ user, yearMonth: month }).lean();
+        expect(snapshot).to.include({ income: 0.8, expense: 1.3, txCount: 14 });
+        expect(snapshot.byCategory).to.have.deep.members([
+            { category: 'coffee', total: 1, count: 10 }, { category: '$tea', total: 0.3, count: 2 },
+        ]);
+        expect(snapshot.createdAt).to.be.a('date');
+        expect(snapshot.updatedAt).to.be.a('date');
     });
 });

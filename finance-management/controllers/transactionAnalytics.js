@@ -7,6 +7,7 @@ const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
+const { fail } = require('../helpers/requestErrors');
 const cache = require('../helpers/cache');
 const { refreshSnapshot } = require('../helpers/snapshot');
 const Snapshot = require('../models/snapshot.model');
@@ -154,8 +155,7 @@ const getAnalytics = async (req, res) => {
         cache.set(userId, 'analytics', cacheParams, analyticsResponse, cacheVersion);
         res.status(200).json(analyticsResponse);
     } catch (error) {
-        logger.error(`Get analytics error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -210,8 +210,7 @@ const getMerchants = async (req, res) => {
         cache.set(userId, 'merchants', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get merchants error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -337,8 +336,7 @@ const getAnomalies = async (req, res) => {
         cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse, cacheVersion);
         res.status(200).json(anomalyResponse);
     } catch (error) {
-        logger.error(`Get anomalies error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -488,8 +486,7 @@ const getExplainability = async (req, res) => {
         cache.set(req.user.id, 'explain', cacheParams, explainResponse, cacheVersion);
         res.status(200).json(explainResponse);
     } catch (error) {
-        logger.error(`Get explainability error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -536,8 +533,7 @@ const getRecurring = async (req, res) => {
         cache.set(req.user.id, 'recurring', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get recurring error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -553,8 +549,7 @@ const getActiveMonths = async (req, res) => {
         const months = snapshots.map(s => s.yearMonth);
         res.status(200).json(BaseResponseDTO.success('Active months retrieved', { months }));
     } catch (e) {
-        logger.error(`Get active months error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to get active months', e.message));
+        return fail(res, e, 'Failed to get active months');
     }
 };
 
@@ -564,7 +559,8 @@ const setBudget = async (req, res) => {
         if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
             return res.status(400).json(BaseResponseDTO.error('Invalid yearMonth — expected YYYY-MM'));
         }
-        const amount = parseFloat(req.body.amount);
+        const raw = req.body.amount;
+        const amount = typeof raw === 'number' || typeof raw === 'string' ? parseFloat(raw) : NaN;
         if (isNaN(amount) || amount < 0) {
             return res.status(400).json(BaseResponseDTO.error('Amount must be a non-negative number'));
         }
@@ -589,14 +585,14 @@ const setBudget = async (req, res) => {
 
         // The cached forecast carries budget/over_budget/pct_of_budget, and its freshness check keys
         // only on the transaction count, so without this it keeps judging against the old budget.
-        await MLInsight.deleteOne({ user: req.user.id, yearMonth });
+        // A new default reaches every month that has no budget of its own.
+        await MLInsight.deleteMany({ user: req.user.id, ...(updateDefault ? {} : { yearMonth }) });
         cache.invalidateUser(req.user.id);
 
         logger.info(`Budget set: user=${req.user.id} month=${yearMonth} amount=${rounded} updateDefault=${updateDefault}`);
         res.status(200).json(BaseResponseDTO.success('Budget set', { yearMonth, amount: rounded, updatedDefault: updateDefault }));
     } catch (e) {
-        logger.error(`Set budget error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to set budget'));
+        return fail(res, e, 'Failed to set budget');
     }
 };
 
@@ -750,8 +746,7 @@ const getMLInsights = async (req, res) => {
             }));
         }
     } catch (e) {
-        logger.error(`ML insights error: ${e.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to load ML insights'));
+        return fail(res, e, 'Failed to load ML insights');
     }
 };
 
@@ -802,8 +797,7 @@ const refreshMLInsights = async (req, res) => {
             }));
         }
     } catch (e) {
-        logger.error(`Refresh ML insights error: ${e.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to refresh ML insights'));
+        return fail(res, e, 'Failed to refresh ML insights');
     }
 };
 
@@ -880,8 +874,7 @@ const getRecap = async (req, res) => {
         cache.set(userId, 'recap', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get recap error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1040,8 +1033,7 @@ const getYearRecap = async (req, res) => {
         cache.set(userId, 'recapYear', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get year recap error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1138,8 +1130,7 @@ const getYearOverYear = async (req, res) => {
         cache.set(userId, 'yoy', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get year-over-year error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1224,8 +1215,7 @@ const getRunway = async (req, res) => {
         cache.set(userId, 'runway', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get runway error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 

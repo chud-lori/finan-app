@@ -117,4 +117,15 @@ describe('Budget change invalidates the cached ML forecast', () => {
         await chai.request(server).patch('/api/profile/preferences').set('Cookie', authCookie).send({ monthlyBudget: 700 });
         expect(cache.get(String(user._id), 'recap', 'any')).to.not.be.ok;
     });
+
+    it('judges this month against a new default set from another month', async () => {
+        await seedSpend();
+        const setFor = (yearMonth, amount, updateDefault) => chai.request(server)
+            .put(`/api/transaction/budget/${yearMonth}`).set('Cookie', authCookie).send({ amount, updateDefault });
+
+        await setFor('2026-02', 500, true);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(500);
+        await setFor('2026-02', 900, true);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(900);
+    });
 });
