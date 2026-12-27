@@ -35,7 +35,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 |-------|-----------|
 | Backend | Bun 1.x runtime, Express.js (CommonJS via Bun's Node compat) |
 | Database | MongoDB 7 (Mongoose ODM, single-node replica set `rs0`) |
-| Auth | JWT (jsonwebtoken) in HttpOnly cookies + Google OAuth 2.0 (Passport.js) + stateful session store (MongoDB) |
+| Auth | JWT (jsonwebtoken) in HttpOnly cookies + Google Sign-In (`google-auth-library` verifies the ID token) + stateful session store (MongoDB) |
 | Password hashing | bcrypt (salt 10) |
 | Email | Resend SDK |
 | Error monitoring | Sentry (`@sentry/node` + `@sentry/nextjs`) |
@@ -77,7 +77,8 @@ finan-app/                          ← monorepo root
 │   │   ├── goal.js                 ← savings goals
 │   │   ├── profile.js              ← profile, preferences, CSV export, balance reconcile
 │   │   ├── gamification.js         ← streaks, budget wins, goal rings
-│   │   └── recommendation.js       ← rule-based personalised nudges
+│   │   ├── recommendation.js       ← rule-based personalised nudges
+│   │   └── ...                     ← projects, net worth, allocation, group budgets, dismissals, OAuth, MCP
 │   ├── routers/
 │   │   ├── auth.js
 │   │   ├── transaction.js
@@ -85,7 +86,8 @@ finan-app/                          ← monorepo root
 │   │   ├── goal.js
 │   │   ├── profile.js
 │   │   ├── gamification.js
-│   │   └── recommendation.js
+│   │   ├── recommendation.js
+│   │   └── ...                     ← one router per path prefix mounted in app.js
 │   ├── models/                     ← Mongoose schemas (see Data schemas section)
 │   │   ├── user.model.js
 │   │   ├── session.model.js
@@ -98,42 +100,43 @@ finan-app/                          ← monorepo root
 │   │   ├── preference.model.js
 │   │   ├── mlinsight.model.js
 │   │   ├── passwordReset.model.js
-│   │   └── emailVerification.model.js
+│   │   ├── emailVerification.model.js
+│   │   └── ...
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
 │   │   ├── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   │   └── log.js                  ← Morgan request logger
 │   ├── dtos/
-│   │   ├── base.dto.js
-│   │   ├── transaction.dto.js      ← request validation + sanitizeText()
-│   │   ├── auth.dto.js
-│   │   └── goal.dto.js
+│   │   ├── base.dto.ts
+│   │   ├── transaction.dto.ts      ← request validation + sanitizeText()
+│   │   ├── auth.dto.ts
+│   │   ├── goal.dto.ts
+│   │   └── ...                     ← one file per resource
 │   ├── services/
-│   │   └── ml/                     ← in-process JS smart insights and classification
-│   │       ├── index.js            ← facade: classifyBatch() + analyze()
-│   │       ├── classifier.js       ← keyword + TF-IDF char-ngram cosine
-│   │       ├── anomaly.js          ← per-category median/MAD outlier detector
-│   │       ├── recurring.js        ← subscription/bill detection (category + amount + cadence gate)
-│   │       ├── merchants.js        ← top-merchants aggregation (shared merchantKey, one-off roll-up)
-│   │       ├── forecast.js         ← month-end forecast: everyday pace plus bills still due
-│   │       └── keywords.js         ← bilingual EN/ID taxonomy
+│   │   └── ml/                     ← in-process smart insights and classification
+│   │       ├── index.ts            ← facade: classifyBatch() + analyze()
+│   │       ├── classifier.ts       ← keyword + TF-IDF char-ngram cosine
+│   │       ├── anomaly.ts          ← per-category median/MAD outlier detector
+│   │       ├── recurring.ts        ← subscription/bill detection (category + amount + cadence gate)
+│   │       ├── merchants.ts        ← top-merchants aggregation (shared merchantKey, one-off roll-up)
+│   │       ├── forecast.ts         ← month-end forecast: everyday pace plus bills still due
+│   │       └── keywords.ts         ← bilingual EN/ID taxonomy
 │   ├── helpers/
-│   │   ├── categoryClassifier.js   ← user-override pre-resolver; delegates remaining names to services/ml
-│   │   ├── seedDefaultCategories.js ← idempotent per-user upsert of default categories from categories.json
-│   │   ├── validator.js            ← express-validator rule sets
+│   │   ├── categoryClassifier.ts   ← user-override pre-resolver; delegates remaining names to services/ml
+│   │   ├── seedDefaultCategories.ts ← idempotent per-user upsert of default categories from categories.json
+│   │   ├── validator.ts            ← express-validator rule sets
 │   │   ├── mailer.js               ← Resend SDK (password reset + email verification)
-│   │   ├── snapshot.js             ← refreshSnapshot() + applySnapshotDelta()
-│   │   ├── spendingVolatility.js  ← classifyVolatility() — CV-based fixed/flexible category class
-│   │   ├── savingsCategories.js   ← getSavingsCategoryNames() — group==='savings' names to exclude from spend
-│   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
-│   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
+│   │   ├── snapshot.ts             ← refreshSnapshot() + applySnapshotDelta()
+│   │   ├── spendingVolatility.ts  ← classifyVolatility() — CV-based fixed/flexible category class
+│   │   ├── savingsCategories.ts   ← getSavingsCategoryNames() — group==='savings' names to exclude from spend
+│   │   ├── merchantKey.ts         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
+│   │   ├── financialHealth.ts     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
 │   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
 │   │   ├── keys.js                 ← env var exports + REQUIRED_IN_PRODUCTION guard
-│   │   ├── passport.js             ← Google OAuth strategy
 │   │   └── swagger.js              ← Swagger/OpenAPI config
 │   └── test/
 │       ├── README.md
@@ -150,7 +153,8 @@ finan-app/                          ← monorepo root
 │       ├── financialHealth.test.js
 │       ├── dataIntegrity.integration.test.js
 │       ├── explain.integration.test.js
-│       └── end-to-end.test.js
+│       ├── end-to-end.test.js
+│       └── ...
 │
 └── finance-management-fe/          ← Frontend (Next.js 16 + Tailwind CSS v4)
     ├── Dockerfile
@@ -195,7 +199,8 @@ finan-app/                          ← monorepo root
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         ├── page-weight.spec.js     ← chart code on demand, Google script on login only
-        └── auth-flow.spec.js
+        ├── auth-flow.spec.js
+        └── ...
 ```
 
 ---
@@ -254,7 +259,7 @@ nginx
 Express
   ├─ CORS check (origin must match FE_URL)
   ├─ Helmet headers applied
-  ├─ Body size limit enforced (100 kb JSON / URL-encoded)
+  ├─ Body size limit enforced (100 kb JSON; only `/oauth` also accepts URL-encoded, 10 kb)
   ├─ authJWT middleware
   │    ├─ Extracts JWT from req.cookies.token
   │    ├─ Verifies JWT signature (SECRET_TOKEN)
@@ -299,7 +304,7 @@ req.cookies.token
 |--------|--------|
 | `POST /logout` | Deletes current Session doc + clears cookie |
 | `DELETE /sessions/:id` | Deletes one Session by ID (can't revoke current) |
-| `POST /logout-all` | `Session.deleteMany({ user })` + bumps `tokenVersion` + clears cookie |
+| `POST /logout-all` | `Session.deleteMany({ user })` + clears cookie |
 | `DELETE /connectors/:clientId` | Revokes every live `OAuthToken` the user holds for one client and deletes its unspent codes. Sessions and other connectors are untouched |
 | Password change | `Session.deleteMany({ user })` + clears cookie |
 | Password reset | `Session.deleteMany({ user })` + clears cookie |
@@ -353,7 +358,7 @@ New transaction added
 Category document upserted (group = 'other' by default)
         │
         ▼ (fire-and-forget)
-categoryClassifier.js
+categoryClassifier.ts
         │
         ├─ 1. Load user's groupOverridden=true categories from MongoDB
         │      (learning hints from past manual overrides)
@@ -501,7 +506,7 @@ Collection: users
 | `lastLoginAt` | Date | | |
 | `lastActivityAt` | Date | | |
 | `lastActivityType` | String | | |
-| `tokenVersion` | Number | default 0 | bumped on logout-all / password change |
+| `tokenVersion` | Number | default 0 | raised on logout-all, password change and reset, and signed into the JWT, but never compared. Deleting the Session documents is what ends a login |
 | `emailVerified` | Boolean | default true | false for new password-only accounts until verified |
 | `streakDays` | Number | default 0 | current consecutive days on which the user logged a transaction, counted by the logging date rather than the transaction's own date |
 | `streakLastDate` | String | `YYYY-MM-DD` | last day a transaction was logged |
@@ -872,6 +877,7 @@ Collection: preferences
 | `numberFormat` | String | enum: `dot \| comma` | `dot` = 5.000.000; `comma` = 5,000,000 |
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
+| `announcementEmails` | Boolean | default `true` | occasional news such as the year in review; turned off in Preferences or by the unsubscribe link |
 
 ---
 
@@ -904,7 +910,7 @@ Collection: passwordresets
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
 | `user` | ObjectId | ref: User, required | |
-| `token` | String | required, unique | `crypto.randomBytes(32).toString('hex')` |
+| `tokenHash` | String | required, unique | SHA-256 of the emailed token, which is never stored |
 | `expiresAt` | Date | required, TTL index | auto-deleted after 1 hour |
 | `used` | Boolean | default false | |
 
@@ -919,7 +925,7 @@ Collection: emailverifications
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
 | `user` | ObjectId | ref: User, required | |
-| `token` | String | required, unique | |
+| `tokenHash` | String | required, unique | SHA-256 of the emailed token, which is never stored |
 | `expiresAt` | Date | required, TTL index | auto-deleted after expiry |
 
 ---
@@ -1183,12 +1189,11 @@ Copy `.env.example` → `.env` and fill in values:
 | `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
 | `PUBLIC_URL` | falls back to `FE_URL` | | Public origin of the app. Becomes the OAuth issuer and the MCP resource id (`<PUBLIC_URL>/mcp`), both baked into issued tokens — changing it invalidates every authorised connector |
-| `GOOGLE_CLIENT_ID` | — | | Google OAuth client ID |
-| `GOOGLE_CLIENT_SECRET` | — | | Google OAuth client secret |
-| `GOOGLE_CALLBACK_URL` | `http://localhost:3001/api/auth/google/callback` | | Google OAuth redirect URI |
+| `GOOGLE_CLIENT_ID` | — | **production** | Google OAuth client ID. The backend exits at startup without it, because it is the audience every Google token is checked against |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | — | | Same as `GOOGLE_CLIENT_ID` (exposed to browser) |
-| `RESEND_API_KEY` | — | **always** | Resend API key |
+| `RESEND_API_KEY` | — | | Resend API key. The app starts without it, but no email is sent, so nobody can verify an address or reset a password |
 | `FROM_EMAIL` | `noreply@lori.my.id` | | Sender address (must be on a verified Resend domain) |
+| `REPORT_FROM_EMAIL` | falls back to `FROM_EMAIL` | | Sender of the monthly report, kept apart so a spam mark cannot hurt password reset mail |
 | `SENTRY_DSN` | — | | Backend Sentry DSN (runtime env var) |
 | `NEXT_PUBLIC_SENTRY_DSN` | — | | Frontend Sentry DSN (**build-time** — set as GitHub Actions variable) |
 
@@ -1569,7 +1574,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | File | What it covers |
 |------|---------------|
 | `app.integration.test.js` | CORS, security headers, 404 handling, Swagger availability |
-| `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
+| `auth.integration.test.js` | Register, login, JWT, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
@@ -1695,10 +1700,10 @@ Currently opted in:
 |------|------------------------|
 | `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
-| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, all 8 files |
-| `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The 14 pure decision modules: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
+| `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
+| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
@@ -1735,12 +1740,14 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | GET | `/api/auth/check` | — | ✓ | Verify session validity; returns current user |
 | POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie |
 | POST | `/api/auth/logout` | — | ✓ | Delete current session + clear cookie |
-| POST | `/api/auth/logout-all` | 5/min per user | ✓ | Delete all sessions + bump tokenVersion + clear cookie |
+| POST | `/api/auth/logout-all` | 5/min per user | ✓ | Delete all sessions + clear cookie |
 | GET | `/api/auth/sessions` | — | ✓ | List all active sessions with device info |
 | DELETE | `/api/auth/sessions/:id` | — | ✓ | Revoke a specific session (cannot revoke current) |
 | GET | `/api/auth/connectors` | — | ✓ | Authorised connectors: one row per client holding a live token (`id`, `name`, `scopes`, `authorisedAt`, `lastUsedAt`). Never returns token values or hashes |
 | DELETE | `/api/auth/connectors/:clientId` | 20/min per user | ✓ | Revoke every access and refresh token for that client. 404 when the caller holds none, including another user's client |
 | PATCH | `/api/auth/password` | 5/min per user | ✓ | Change password (deletes all sessions) |
+| GET | `/api/auth/verify-email/:token` | 20/min per IP | — | Confirm an address with the emailed token. 400 when it is wrong or expired |
+| POST | `/api/auth/resend-verification` | 5/min per IP | — | Send a new verification email; body: `{ email }`. The reply is the same whether or not the account exists |
 ### MCP connector (remote MCP server + OAuth 2.1)
 
 Finan is a Claude/ChatGPT **custom connector**: an MCP server at `/mcp` plus the OAuth 2.1 authorization server that protects it. Both live inside the existing backend — the tools are thin readers over the same models the app uses, so a separate service would only duplicate the model layer.
@@ -1820,8 +1827,8 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
 | POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development |
 | POST | `/oauth/revoke` | 20/min per IP | — | Revokes one token. Always 200, so it cannot be used to probe which tokens exist |
-| POST | `/mcp` | 120/min per user | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |
-| GET | `/mcp` | — | Bearer | 405 — no SSE stream is opened |
+| POST | `/mcp` | 120/min per user, plus 240/min per IP | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |
+| GET | `/mcp` | 240/min per IP | Bearer | 405 — no SSE stream is opened |
 
 ### Monthly email report
 
@@ -1838,7 +1845,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 | Headline + comparison chip | `buildHeadline`, `buildBadge` | current vs prior `Snapshot` |
 | Money in / money out cards, savings rate | `buildMoneyCards`, `buildSummaryLines` | `Snapshot` + `getSavingsCategoryNames` |
 | Where it went (top 5 + rolled-up tail, bars) | `buildCategories` | `Snapshot.byCategory` |
-| Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.js#topMover` |
+| Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.ts#topMover` |
 | The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak, `MLInsight` |
 
 `buildComparison` and `buildBadge` reuse `helpers/materiality.ts` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
@@ -1880,9 +1887,9 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/transaction` | 30/min | ✓ | Add transaction; body: `{ description, amount, category, type, time, transaction_timezone, currency? }` |
-| GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
+| GET | `/api/transaction/:type?` | 60/min | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
 | PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction, measured from the values the update itself replaced, so overlapping edits stay correct; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
-| DELETE | `/api/transaction/:id` | — | ✓ | Delete transaction; balance updated atomically |
+| DELETE | `/api/transaction/:id` | 20/min | ✓ | Delete transaction; balance updated atomically |
 | GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group` |
 | GET | `/api/transaction/merchants` | 60/min | ✓ | Top merchants for a period; query: `?year=YYYY&month=M&limit=N&tz=` (`month` omitted = whole year, `limit` defaults to 12 and is clamped to 50). Returns `{ merchants[], oneOff, total, merchantCount, year, month, limit }`. Merchants are grouped on read by the shared `merchantKey()`, savings-group outflow is excluded, and single-transaction merchants are collapsed into `oneOff` — see Merchant analytics |
 | GET | `/api/transaction/anomalies` | 60/min | ✓ | Rule-based anomaly detection (z-score on rolling average) |
@@ -1897,11 +1904,11 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
 | POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
-| GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
-| GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
+| GET | `/api/transaction/category` | 60/min | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
+| GET | `/api/transaction/category/suggestions` | 60/min | ✓ | Smart category suggestions based on time of day and past habits |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
-| POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
-| GET | `/api/transaction/date/:date` | — | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
+| POST | `/api/transaction/category` | 10/min | ✓ | Seed default categories (idempotent) |
+| GET | `/api/transaction/date/:date` | 60/min | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
 | GET | `/api/transaction/range/:start/:end` | 60/min | ✓ | Transactions in date range (`YYYY-MM-DD`) with income/expense summary. Unpaginated — the whole range comes back, which is what the spending calendar needs. Query: `?tz=IANA` bounds the range in the user's zone (defaults to UTC) |
 | POST | `/api/transaction/recommendation` | 30/min per user | ✓ | Affordability verdict; body: `{ monthly, spend }`, query: `?tz=IANA`. Saves nothing: it is a POST so the amounts stay out of server logs and browser history. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashOnHand`, `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
 
@@ -1936,6 +1943,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price }` |
 | GET | `/api/goal/goals` | 60/min | ✓ | List all goals with progress percentage |
 | GET | `/api/goal/goal/:id` | 60/min | ✓ | Goal detail with savings projection |
+| PATCH | `/api/goal/:id` | 30/min | ✓ | Update `savedAmount`, `achieve`, `description` and/or `price`. Saving at least the price marks the goal achieved |
+| DELETE | `/api/goal/:id` | 20/min | ✓ | Delete a goal |
 
 ### Profile
 
@@ -1954,6 +1963,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/category/classify-all` | 10/min | ✓ | Classify all unclassified categories (`group === 'other'`) for the user; skips `groupOverridden` |
+| POST | `/api/category/repair-types` | 10/min | ✓ | Set each category to income or expense from the entries that use it: income only when all of them are income |
 | GET | `/api/category/group-summary` | 30/min | ✓ | Spending totals by semantic group; query: `?month=YYYY-MM&tz=IANA`. Each category entry includes `_id` |
 | GET | `/api/category` | 60/min | ✓ | List all user categories with `_id`, `name`, `type`, `group`, `groupOverridden` |
 | PATCH | `/api/category/:id/group` | 30/min | ✓ | Override a category's spending group; body: `{ group }` — sets `groupOverridden: true` |
@@ -2110,7 +2120,7 @@ Multi-document writes go through `helpers/withOptionalTransaction.js`. The norma
 
 ### Input sanitization
 
-`sanitizeText()` in `transaction.dto.js` strips HTML tags and null bytes from `description`, `category`, project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
+`sanitizeText()` in `transaction.dto.ts` strips HTML tags and null bytes from `description`, `category`, project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
 
 Text over `MAX_RAW_TEXT_LENGTH` (10,000 characters, counted before cleaning) is returned uncleaned, so every caller must check the length of the result and reject it. A net worth label is shortened to that length first, because it is truncated to 60 characters instead of rejected.
 

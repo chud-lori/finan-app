@@ -12,7 +12,7 @@ Sign up in 30 seconds. No credit card required. Google OAuth supported.
 
 ## The problem it solves
 
-Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and 11 planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
+Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
 
 ---
 
@@ -39,7 +39,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Money Recap** — a monthly "wrapped" on the dashboard for the first week of each month (and in the monthly email): a plain-language narrative plus stat tiles (net saved, spend vs last month, top category, streak, net-worth change) stitched entirely from your own numbers, no AI
 - **Year in review**: your year played back as a full-screen story with music, about a minute long. It covers what came in and where it went, the month that stood out, projects, net worth, goals and how the year compares with the one before. Skip, pause, or read it all as text, then save a picture or a video. The video is made on your device, with or without amounts. Open it from Profile at any time, or from the dashboard in December and January
 - **Cash Flow** — one Insights card for "will I make it to payday": safe-to-spend before your next expected income (detects your income cadence, subtracts the bills due before it and your everyday pace, and shows that arithmetic on the card), the day the balance would run out, this month's projected spend against your budget, and the balance projected 30, 60 and 90 days out from your recurring bills, income cadence and everyday pace, with every assumption listed and any overdue bill called out. Degrades to a rolling view for variable income, and lists any recurring bill whose price went up
-- **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 28 default categories pre-loaded for every new account
+- **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 40 default categories pre-loaded for every new account
 
 ### Plan
 Built-in financial planning tools, no external apps needed:
@@ -53,7 +53,7 @@ Built-in financial planning tools, no external apps needed:
 | Debt Payoff | Snowball vs avalanche — which saves more interest? |
 | FIRE Calculator | What's my financial independence number? |
 | Tax Estimator | Estimate Indonesian PPh 21 tax (progressive + TER awareness); auto-fills from your average income |
-| Net Worth | Track assets vs liabilities with a saved monthly trend — one point per month |
+| Net Worth (on the Profile page) | Track assets vs liabilities with a saved monthly trend — one point per month |
 | Windfall Planner | Detects a THR / bonus / large one-off income and splits it into your goals, one tap each |
 | Zakat Estimator | Estimates zakat-maal (2.5% of zakatable assets) and tracks your giving this year — a clearly-labelled estimate, optional for everyone |
 
@@ -96,7 +96,7 @@ Built-in financial planning tools, no external apps needed:
 - **Stateful session store** — every request validated against a live MongoDB Session document; revoke = instant, no waiting for token expiry
 - **All bearer-style tokens hashed in the database** — JWT session, password-reset, and email-verification tokens are stored as SHA-256 hashes. The raw token only lives in your cookie or your inbox, so a database leak cannot be replayed for account takeover
 - **Per-device session management** — see and revoke any active session from the profile page
-- **Logout all devices** — deletes every session and bumps `tokenVersion`; old tokens are dead immediately
+- **Logout all devices** — deletes every session, so old tokens stop working immediately
 - **Authorised connectors** — every app connected over OAuth is listed in Settings with its scopes, when it was authorised and when it was last used, and can be revoked on its own
 - **Password change / reset** — automatically deletes all sessions across all devices
 - **Account deletion revokes all sessions immediately** — no ghost-session window after you delete your account
