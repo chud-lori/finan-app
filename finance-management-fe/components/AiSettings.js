@@ -28,9 +28,9 @@ export default function AiSettings() {
     const enabled = !status.enabled;
     setSaving(true); setError('');
     try {
-      await updatePreferences({ aiEnabled: enabled });
-      if (enabled) toast('AI is on. Try it in Insights.');
-      else toast('AI is off. Saved groups are removed.', 'info');
+      await updatePreferences({ aiQuestions: enabled });
+      if (enabled) toast('AI is on. Ask a question in Insights.');
+      else toast('AI is off.', 'info');
       await load();
     } catch (e) {
       setError(e.message || 'Could not save this setting');
@@ -46,9 +46,9 @@ export default function AiSettings() {
     <Card title="AI features" subtitle={status.enabled ? 'On' : 'Off unless you turn it on'}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p id="ai-switch-label" className="text-sm font-medium text-gray-800">See what is inside a category</p>
+          <p id="ai-switch-label" className="text-sm font-medium text-gray-800">Ask questions about your money</p>
           <p id="ai-switch-help" className="text-xs text-gray-500 mt-1 leading-relaxed">
-            AI sorts the entries in a category into groups, such as groceries and delivery. You choose when, from Insights.
+            Ask in your own words, such as what your car cost in the last 3 months. AI works out what to look for, and the app adds up your entries.
           </p>
         </div>
         <button type="button" role="switch" aria-checked={status.enabled} aria-labelledby="ai-switch-label" aria-describedby="ai-switch-help"
@@ -59,16 +59,16 @@ export default function AiSettings() {
       </div>
       {status.enabled && (
         <p className="text-xs text-gray-700 mt-3 leading-relaxed">
-          In <Link href="/insights" className="text-teal-600 font-medium hover:underline">Insights</Link>, find Where It&apos;s Going and press See inside on a category.
+          In <Link href="/insights" className="text-teal-600 font-medium hover:underline">Insights</Link>, type your question at the top of the page.
         </p>
       )}
       <p className="text-xs text-gray-500 mt-3 leading-relaxed">
-        When you use it, the category name, the descriptions in it and your group names go to Cloudflare. Amounts, dates, your name and your email do not.
-        Numbers and email addresses inside a description are hidden first, but a person&apos;s name is sent.
+        When you ask, the question, your category names and today&apos;s date go to Cloudflare. Your entries, their descriptions and amounts, your name and your email do not, unless you type them into the question.
+        Email addresses and long numbers in a question are hidden first.
         Cloudflare says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
       </p>
       <p className="text-xs text-gray-500 mt-2">
-        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} requests left today.`} Turning it off removes the saved groups.
+        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today.`}
       </p>
       {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
     </Card>
