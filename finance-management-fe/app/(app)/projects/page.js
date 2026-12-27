@@ -1,7 +1,5 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
@@ -502,9 +500,8 @@ export default function ProjectsPage() {
   const { open, closed } = splitProjects(projects);
 
   return (
-    <AuthGuard>
-      <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
-        <Navbar />
+    <>
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Projects</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">
@@ -545,6 +542,6 @@ export default function ProjectsPage() {
           )}
         </main>
       </div>
-    </AuthGuard>
+    </>
   );
 }

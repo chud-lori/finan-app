@@ -1,8 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import AffordTool from '@/components/planner/AffordTool';
 import BudgetRuleTool from '@/components/planner/BudgetRuleTool';
 import SavingsGoalTool from '@/components/planner/SavingsGoalTool';
@@ -99,9 +97,8 @@ function PlannerInner() {
   const { Component, passbudget } = tool;
 
   return (
-    <AuthGuard>
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
+    <>
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 mb-1">Planner</h1>
           <p className="text-sm text-gray-500 mb-6">Financial tools to help you plan, save, and spend smarter</p>
@@ -158,7 +155,7 @@ function PlannerInner() {
           </div>
         </main>
       </div>
-    </AuthGuard>
+    </>
   );
 }
 

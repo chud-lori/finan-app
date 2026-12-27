@@ -1,7 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import AuthGuard from '@/components/AuthGuard';
 import { useCurrency } from '@/components/CurrencyContext';
 import RecapTextView from '@/components/recap/RecapTextView';
 import StoryPlayer from '@/components/recap/StoryPlayer';
@@ -29,7 +28,7 @@ function Message({ title, body, onRetry, onClose }) {
   );
 }
 
-function YearRecap() {
+export default function RecapPage() {
   const router = useRouter();
   const { formatAmount, currency, numberFormat } = useCurrency();
   const [recap, setRecap] = useState(null);
@@ -91,13 +90,5 @@ function YearRecap() {
       onReadAsText={() => setAsText(true)}
       onClose={close}
     />
-  );
-}
-
-export default function RecapPage() {
-  return (
-    <AuthGuard>
-      <YearRecap />
-    </AuthGuard>
   );
 }

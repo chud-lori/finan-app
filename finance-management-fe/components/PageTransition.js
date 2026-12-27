@@ -1,10 +1,11 @@
 'use client';
-import { usePathname } from 'next/navigation';
+import { useSelectedLayoutSegment } from 'next/navigation';
 
 export default function PageTransition({ children }) {
-  const pathname = usePathname();
+  // The segment under the layout this sits in. The full path would remount the signed-in layout on every page.
+  const segment = useSelectedLayoutSegment();
   return (
-    <div key={pathname} className="page-enter flex-1">
+    <div key={segment} className="page-enter flex-1">
       {children}
     </div>
   );

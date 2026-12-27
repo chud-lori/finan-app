@@ -188,6 +188,9 @@ body {
   transform-origin: top right;
 }
 
+/* A new page under the sticky bar opens at its top, not with its title behind the bar. */
+html:has([data-app-bar]) { scroll-padding-top: 3.75rem; }
+
 /* ── Page transition ── */
 @keyframes pageEnter {
   from { opacity: 0; transform: translateX(16px); }

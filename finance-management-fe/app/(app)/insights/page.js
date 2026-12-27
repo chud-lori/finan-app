@@ -1,8 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
 import { getTransactions, getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
@@ -1052,9 +1050,8 @@ export default function InsightsPage() {
   );
 
   return (
-    <AuthGuard>
-      <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
-        <Navbar />
+    <>
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Insights</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">Your finances, translated into plain language</p>
@@ -1163,6 +1160,6 @@ export default function InsightsPage() {
           onClose={() => setMixDrill(null)}
         />
       )}
-    </AuthGuard>
+    </>
   );
 }
