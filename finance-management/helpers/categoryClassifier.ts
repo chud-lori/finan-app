@@ -3,6 +3,7 @@ import type { Types } from 'mongoose';
 import logger from './logger';
 import Category from '../models/category.model';
 import * as nativeMl from '../services/ml';
+import { asWords } from '../services/ml/classifier';
 
 export const classifyCategories = async (
     names: string[],
@@ -25,7 +26,7 @@ export const classifyCategories = async (
         }
     }
 
-    // User overrides win before the classifier runs: exact → substring → shared token.
+    // User overrides win before the classifier runs: exact → whole phrase → shared token.
     const preClassified: Record<string, { group: string, confidence: number }> = {};
     const toClassify: string[] = [];
 
@@ -39,7 +40,8 @@ export const classifyCategories = async (
 
         let matched = false;
         for (const [overrideName, overrideGroup] of Object.entries(overrides)) {
-            if (norm.includes(overrideName) || overrideName.includes(norm)) {
+            const [a, b] = [asWords(norm), asWords(overrideName)];
+            if (a.trim() && b.trim() && (a.includes(b) || b.includes(a))) {
                 preClassified[name] = { group: overrideGroup, confidence: 0.85 };
                 matched = true;
                 break;

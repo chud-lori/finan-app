@@ -2,7 +2,9 @@ import { KEYWORD_RULES } from './keywords';
 
 const NGRAM_MIN = 2;
 const NGRAM_MAX = 4;
-const SIM_THRESHOLD = 0.25;
+const SIM_THRESHOLD = 0.4;
+// Savings are left out of spending, so a wrong guess there changes the user's totals.
+const SAVINGS_THRESHOLD = 0.75;
 // Every single letter and 43% of letter pairs sit inside some keyword, so a shorter query is answered by insertion order rather than by its text.
 const MIN_SUBSTRING_QUERY = 4;
 
@@ -72,6 +74,9 @@ const cosine = (a: Map<string, number>, b: Map<string, number>): number => {
   return dot;
 };
 
+// Turns "Pet-food" into " pet food ", so a phrase can be looked up as whole words.
+export const asWords = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
 export const classify = (name: unknown): { group: string; confidence: number } => {
   if (!name || typeof name !== 'string') return { group: 'other', confidence: 0.0 };
   const norm = name.toLowerCase().trim();
@@ -81,11 +86,16 @@ export const classify = (name: unknown): { group: string; confidence: number } =
     if (kws.includes(norm)) return { group, confidence: 1.0 };
   }
 
+  // Whole words only: "haircut" holds "air" and "party" holds "art". The longest match is the most specific.
+  const words = asWords(norm);
+  let match = { group: '', length: 0 };
   for (const [group, kws] of Object.entries(KEYWORD_RULES)) {
     for (const kw of kws) {
-      if ((norm.length >= MIN_SUBSTRING_QUERY && kw.includes(norm)) || norm.includes(kw)) return { group, confidence: 0.9 };
+      if (norm.length >= MIN_SUBSTRING_QUERY && ` ${kw}`.includes(` ${norm}`)) return { group, confidence: 0.9 };
+      if (kw.length > match.length && words.includes(` ${kw} `)) match = { group, length: kw.length };
     }
   }
+  if (match.length) return { group: match.group, confidence: 0.9 };
 
   const queryVec = buildTfidfVec(counts(charWbNgrams(norm)));
   if (queryVec.size === 0) return { group: 'other', confidence: 0.0 };
@@ -100,7 +110,7 @@ export const classify = (name: unknown): { group: string; confidence: number } =
   for (const [g, s] of Object.entries(groupScores)) {
     if (s > bestScore) { bestGroup = g; bestScore = s; }
   }
-  if (bestScore > SIM_THRESHOLD) {
+  if (bestScore > (bestGroup === 'savings' ? SAVINGS_THRESHOLD : SIM_THRESHOLD)) {
     // Match Python's rounding: round to 3 decimal places
     return { group: bestGroup, confidence: Math.round(bestScore * 1000) / 1000 };
   }

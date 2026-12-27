@@ -40,4 +40,27 @@ describe('services/ml/classifier substring stage', () => {
     it('still reads a four-character truncation as a keyword fragment', () => {
         expect(classify('groc')).to.deep.equal({ group: 'essential', confidence: 0.9 });
     });
+
+    it('matches whole words, not letters inside another word', () => {
+        // "haircut" holds "air", "party" holds "art", "methods" holds "eth".
+        for (const [name, group] of [['haircut', 'discretionary'], ['party', 'discretionary'], ['methods course', 'essential'], ['Pet-food', 'essential'], ['weekly party', 'discretionary']]) {
+            expect(classify(name).group, name).to.equal(group);
+        }
+        expect(classify('chair').confidence).to.be.below(0.9);
+    });
+
+    it('lets the longest matching phrase win', () => {
+        expect(classify('art supplies for kids')).to.deep.equal({ group: 'discretionary', confidence: 0.9 });
+    });
+
+    it('guesses savings from a look-alike only when it is a close one', () => {
+        expect(classify('investmnt').group).to.equal('savings');
+        for (const name of ['time off', 'star chart', 'goldfish']) expect(classify(name).group, name).to.not.equal('savings');
+    });
+
+    it('gives every default expense category a spending group', () => {
+        for (const { name, type, group } of require('../categories.json').categories) {
+            if (type === 'expense' && !group) expect(classify(name).group, name).to.be.oneOf(['essential', 'discretionary', 'social']);
+        }
+    });
 });
