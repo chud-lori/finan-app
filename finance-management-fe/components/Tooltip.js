@@ -22,7 +22,8 @@ export default function Tooltip({ text, trigger, position = 'top', align = 'cent
     return () => document.removeEventListener('pointerdown', handler);
   }, [show]);
 
-  useEscape(show, () => setShow(false), btnRef);
+  // No opener: a hovered tip never had focus, so Escape must not move it.
+  useEscape(show, () => setShow(false));
 
   const measure = () => {
     if (useFixed && btnRef.current) setRect(btnRef.current.getBoundingClientRect());
