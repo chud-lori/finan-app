@@ -406,4 +406,42 @@ describe('Flushing reports on shutdown', () => {
         expect(sent).to.include('token=%5Bredacted%5D');
         for (const secret of ['query-secret', 'code-secret', 'header-secret', 'cookie-secret', 'page-secret', 'body-secret']) expect(sent).to.not.include(secret);
     });
+
+    it('gives every report the address of its own request, or none', async () => {
+        const receiver = await startReceiver(true);
+        await runApp(receiver.port, `
+            require('mongoose').set('bufferCommands', false);
+            const send = (method, path, body) => fetch('http://127.0.0.1:' + listener.address().port + path, {
+                method, headers: { 'content-type': 'application/json', authorization: 'Bearer x' }, body: body && JSON.stringify(body),
+            }).then((res) => res.text());
+            const routes = [
+                () => send('GET', '/health'),
+                () => send('POST', '/api/auth/login?n=1', { identifier: 'someone', password: 'password123' }),
+                () => send('GET', '/api/auth/verify-email/abc?n=2'),
+                () => send('POST', '/mcp?n=3', {}),
+                () => send('POST', '/oauth/token?n=4', { client_id: 'abc' }),
+                () => send('POST', '/api/auth/reset-password?n=5', { token: 'abc', newPassword: 'password456' }),
+            ];
+            for (const route of routes) await route();
+            await Promise.all([...routes, ...routes].map((route) => route()));
+            setTimeout(() => { throw new Error('last report for person@example.com'); }, 10);`);
+        receiver.stop();
+
+        const reports = receiver.received.flatMap((r) => r.body.split('\n')).filter((line) => line.includes('"exception"')).map((line) => JSON.parse(line));
+        const seen = {};
+        for (const { tags, request } of reports.filter((report) => report.tags?.where)) {
+            const address = `${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`;
+            (seen[tags.where] ??= []).push(address);
+        }
+        expect(seen).to.deep.equal({
+            'POST /api/auth/login': Array(3).fill('POST /api/auth/login?n=1'),
+            'GET /api/auth/verify-email/:token': Array(3).fill('GET /api/auth/verify-email/[redacted]?n=2'),
+            'MCP token check': Array(3).fill('POST /mcp?n=3'),
+            'OAuth token': Array(3).fill('POST /oauth/token?n=4'),
+            'POST /api/auth/reset-password': Array(3).fill('POST /api/auth/reset-password?n=5'),
+        });
+        const last = reports.find((report) => report.exception.values[0].value.startsWith('last report'));
+        expect(last.request?.url).to.equal(undefined);
+        expect(last.exception.values[0].value).to.equal('last report for [email]');
+    });
 });
