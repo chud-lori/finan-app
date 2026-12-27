@@ -273,8 +273,13 @@ const detectRecurring = (
       continue;
     }
 
+    const priceHistory = priceLevels(sorted);
+    const newest = priceHistory[priceHistory.length - 1];
+    // One charge at a new price can be a one-off; usage bills rarely repeat an amount, so they stay on the median.
+    const usual = newest && newest.count >= 2 ? newest.amount : typical;
+
     const nextDue = addDays(last.date, Math.round(medGap));
-    const monthlyEquivalent = typical * (DAYS_PER_MONTH / canonicalDays);
+    const monthlyEquivalent = usual * (DAYS_PER_MONTH / canonicalDays);
 
     // Confidence: more history + tighter schedule + steadier amount = higher.
     const occScore = Math.min(sorted.length / 6, 1);
@@ -286,14 +291,14 @@ const detectRecurring = (
       merchant: key,
       category,
       cadence: label,
-      typicalAmount: toCents(typical),
+      typicalAmount: toCents(usual),
       monthlyEquivalent: Math.round(monthlyEquivalent),
       lastDate: last.date,
       nextDue,
       intervalDays: Math.round(medGap),
       occurrences: sorted.length,
       amountStable: amountCv <= AMOUNT_STABLE_CV,
-      priceHistory: priceLevels(sorted),
+      priceHistory,
       confidence,
     });
 
@@ -303,7 +308,7 @@ const detectRecurring = (
     if (daysBetween(nextDue, asOf) > grace) {
       alerts.push({
         type: 'missing', merchant: key, category,
-        expected: toCents(typical), dueDate: nextDue, cadence: label,
+        expected: toCents(usual), dueDate: nextDue, cadence: label,
       });
     }
 
