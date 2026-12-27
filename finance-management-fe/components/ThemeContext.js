@@ -15,7 +15,8 @@ export function ThemeProvider({ children }) {
 
   useEffect(() => {
     if (!mounted) return;
-    document.documentElement.classList.toggle('dark', dark);
+    // The landing page is always light. This runs after ForceLightMode, so it has to skip that page too.
+    document.documentElement.classList.toggle('dark', dark && window.location.pathname !== '/');
     localStorage.setItem('theme', dark ? 'dark' : 'light');
     // Never "light dark" — that lets the browser override our explicit light default from system preference
     const meta = document.querySelector('meta[name="color-scheme"]');
