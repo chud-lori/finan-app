@@ -3,7 +3,6 @@
   "exit": true,
   "file": ["./test/setup.js"],
   "recursive": true,
-  "spec": "test/**/*.test.js",
-  "exclude": "test/auth.test.js"
+  "spec": "test/**/*.test.js"
 }
 

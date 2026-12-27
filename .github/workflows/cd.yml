@@ -44,6 +44,7 @@ jobs:
         with:
           bun-version: '1.3'
       - run: bun install --frozen-lockfile
+      - run: bun run typecheck
       - run: bun run test
 
   build-backend:
@@ -98,6 +99,8 @@ jobs:
           cache-dependency-path: finance-management-fe/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
 
   build-frontend:
     name: Build & push frontend
