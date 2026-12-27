@@ -109,6 +109,10 @@ services:
       FROM_EMAIL: ${FROM_EMAIL:-noreply@lori.my.id}
       REPORT_FROM_EMAIL: ${REPORT_FROM_EMAIL:-}
       SENTRY_DSN: ${SENTRY_DSN}
+      CF_AI_ACCOUNT_ID: ${CF_AI_ACCOUNT_ID:-}
+      CF_AI_API_TOKEN: ${CF_AI_API_TOKEN:-}
+      AI_DAILY_NEURONS: ${AI_DAILY_NEURONS:-}
+      AI_USER_DAILY_LIMIT: ${AI_USER_DAILY_LIMIT:-}
       # Smart insights and category classification run in-process via services/ml.
     depends_on:
       mongo-init:
