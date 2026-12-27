@@ -194,6 +194,7 @@ finan-app/                          ← monorepo root
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
+        ├── page-weight.spec.js     ← chart code on demand, Google script on login only
         └── auth-flow.spec.js
 ```
 
@@ -2182,6 +2183,10 @@ Pages that open without a session are listed once in `lib/publicPaths.js`. A ref
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
 Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field uses `formatAmountInput()` while typing, `parseAmountInput()` on submit and `amountInputMode()` for the phone keypad, all from `lib/format.js`.
+
+### Page weight
+
+Charts load through `next/dynamic` with a placeholder of the chart's exact height, never by a direct import, so a page does not download Recharts before a chart is on screen and does not move when it arrives. Google's sign-in script comes from `GoogleProvider`, which wraps the login page alone. Any other page that gets a Google button needs its own `GoogleProvider`. `e2e/page-weight.spec.js` checks both.
 
 ### Spending calendar is derived client-side
 
