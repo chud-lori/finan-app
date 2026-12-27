@@ -20,7 +20,8 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { CURRENCIES, amountToInput, toCents, toTitleCase, timeAgo } from '@/lib/format';
+import { csvPreview } from '@/lib/csvPreview';
+import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
@@ -456,7 +457,7 @@ const HEALTH_BANDS = {
   excellent:       { label: 'Excellent',    ring: '#059669', chip: 'bg-emerald-100 text-emerald-700' },
   healthy:         { label: 'Healthy',      ring: '#0d9488', chip: 'bg-teal-100 text-teal-700'       },
   building:        { label: 'Building',     ring: '#d97706', chip: 'bg-amber-100 text-amber-700'     },
-  needs_attention: { label: 'Getting started', ring: '#e11d48', chip: 'bg-rose-100 text-rose-700'    },
+  needs_attention: { label: 'Needs attention', ring: '#e11d48', chip: 'bg-rose-100 text-rose-700'    },
 };
 
 function HealthStrip({ health }) {
@@ -672,7 +673,7 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
             </p>
           )}
           {lastSaved && (
-            <p className="text-xs text-gray-400 mt-1">Last saved {new Date(lastSaved).toLocaleDateString()}</p>
+            <p className="text-xs text-gray-400 mt-1">Last saved {formatDay(lastSaved, { year: true })}</p>
           )}
         </div>
 
@@ -785,7 +786,7 @@ export default function ProfilePage() {
   const [importResult,  setImportResult]  = useState(null);
   const [importError,   setImportError]   = useState('');
   const [showCsvGuide,  setShowCsvGuide]  = useState(false);
-  const [csvPreview,    setCsvPreview]    = useState(null); // { headers, rows }
+  const [preview,       setPreview]       = useState(null); // { headers, rows }
   const importInputRef = useRef(null);
 
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -875,23 +876,6 @@ export default function ProfilePage() {
     }
   };
 
-  const parseCsvPreview = (text) => {
-    const lines = text.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 4);
-    if (lines.length === 0) return null;
-    const parseRow = (line) => {
-      const cols = []; let cur = '', inQ = false;
-      for (let i = 0; i < line.length; i++) {
-        if (line[i] === '"') { inQ = !inQ; }
-        else if (line[i] === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
-        else { cur += line[i]; }
-      }
-      cols.push(cur.trim());
-      return cols;
-    };
-    const [headerLine, ...dataLines] = lines;
-    return { headers: parseRow(headerLine), rows: dataLines.map(parseRow) };
-  };
-
   const handleImportFiles = (fileList) => {
     if (!fileList || fileList.length === 0) return;
     const valid = Array.from(fileList).filter(f => f.name.endsWith('.csv') || f.type === 'text/csv');
@@ -901,13 +885,13 @@ export default function ProfilePage() {
     if (valid.length === 0) return;
     setImportFiles(valid); setImportResult(null);
     const reader = new FileReader();
-    reader.onload = (e) => setCsvPreview(parseCsvPreview(e.target.result));
+    reader.onload = (e) => setPreview(csvPreview(e.target.result));
     reader.readAsText(valid[0]);
   };
 
   const clearImportFiles = () => {
     setImportFiles([]);
-    setCsvPreview(null);
+    setPreview(null);
     if (importInputRef.current) importInputRef.current.value = '';
   };
 
@@ -964,7 +948,6 @@ export default function ProfilePage() {
       accent: identity.avgSavingsRate > 20 ? 'emerald' : identity.avgSavingsRate > 0 ? 'teal' : 'rose' },
     { label: 'Net Worth',           value: formatAmount(netWorth?.netWorth || 0),         show: hasNetWorth,
       accent: (netWorth?.netWorth || 0) >= 0 ? 'teal' : 'rose' },
-    { label: 'Months Tracked',      value: `${identity.monthsTracked || 0} mo`, accent: 'gray',  show: identity.monthsTracked > 0 },
     { label: 'Logging Streak',      value: `🔥 ${streak?.current ?? 0} day${streak?.current === 1 ? '' : 's'}`, accent: 'amber', show: streak?.current > 0 },
   ].filter(t => t.show);
 
@@ -1100,7 +1083,7 @@ export default function ProfilePage() {
             <div className="space-y-4">
 
               {/* Financial Identity */}
-              <Card title="Financial Identity" subtitle="Your money at a glance — averages across months with activity">
+              <Card title="Financial Identity" subtitle="Your money at a glance">
                 {loadingProfile ? (
                   <div className="space-y-3">
                     <div className="h-16 bg-gray-100 rounded-xl animate-pulse" />
@@ -1136,6 +1119,12 @@ export default function ProfilePage() {
                       </div>
                     )}
 
+                    {identity.monthsTracked > 0 && (
+                      <p className="text-xs text-gray-500">
+                        Averages cover {identity.monthsTracked === 1 ? 'the one month' : `the last ${identity.monthsTracked} months`} with entries.
+                      </p>
+                    )}
+
                     {identity.topCategory && (
                       <div className="flex items-center justify-between gap-3 bg-gray-50 rounded-xl px-3 py-2.5 border border-gray-100">
                         <div className="min-w-0">
@@ -1164,7 +1153,7 @@ export default function ProfilePage() {
               <NetWorthCard netWorth={netWorth} status={netWorthLoad} onSaved={setNetWorth} onRetry={loadNetWorth} />
 
               {/* Preferences */}
-              <Card title="Preferences" subtitle="Currency, timezone & formatting">
+              <Card title="Preferences" subtitle="Currency, formatting & emails">
                 {!prefs ? (loadingProfile
                   ? <div className="h-64 bg-gray-100 rounded-xl animate-pulse" />
                   : <LoadFailed what="your preferences" onRetry={loadProfile} />
@@ -1177,7 +1166,7 @@ export default function ProfilePage() {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="pref-timezone" className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
+                    <label htmlFor="pref-timezone" className="block text-xs font-medium text-gray-600 mb-1">Timezone for emails</label>
                     <select id="pref-timezone" value={prefs.timezone} onChange={e => setPrefs(p => ({ ...p, timezone: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
                       {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
@@ -1223,6 +1212,20 @@ export default function ProfilePage() {
                       onChange={v => setPrefs(p => ({ ...p, announcementEmails: v === 'on' }))}
                     />
                   </div>
+                  {/* Absent until the server knows the setting. */}
+                  {typeof prefs.seasonalTips === 'boolean' && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-600 mb-1">
+                        Seasonal spending tips
+                        <span className="ml-1 text-gray-400 font-normal">a reminder before Ramadan and similar months</span>
+                      </p>
+                      <Toggle
+                        options={[{ val: 'on', label: 'On' }, { val: 'off', label: 'Off' }]}
+                        value={prefs.seasonalTips ? 'on' : 'off'}
+                        onChange={v => setPrefs(p => ({ ...p, seasonalTips: v === 'on' }))}
+                      />
+                    </div>
+                  )}
                   <div>
                     <label htmlFor="pref-budget" className="block text-xs font-medium text-gray-600 mb-1">
                       Monthly budget ({prefs.currency})
@@ -1236,7 +1239,7 @@ export default function ProfilePage() {
                         numberFormat={prefs.numberFormat}
                         value={prefs.monthlyBudget}
                         onChange={v => setPrefs(p => ({ ...p, monthlyBudget: v }))}
-                        placeholder={amountToInput(5000000, prefs.currency, prefs.numberFormat)}
+                        placeholder="0"
                         className="w-full pl-12 pr-3 py-2 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
                       />
                     </div>
@@ -1258,6 +1261,9 @@ export default function ProfilePage() {
               {/* Export */}
               <Card title="Export Data">
                 <div className="space-y-3">
+                  <p className="text-xs text-gray-600">
+                    The file holds your transactions only. Goals, projects, net worth and budgets are not in it.
+                  </p>
                   <Toggle
                     options={[
                       { val: 'all',     label: 'All' },
@@ -1391,10 +1397,10 @@ export default function ProfilePage() {
                     {importError && <p className="mt-2 text-xs text-red-600">{importError}</p>}
 
                     {/* CSV preview */}
-                    {csvPreview && !importError && (
+                    {preview && !importError && (
                       <div className="mt-3 rounded-xl border border-gray-200 overflow-hidden">
                         <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-200">
-                          <p className="text-xs font-semibold text-gray-600">Preview — first {csvPreview.rows.length} row{csvPreview.rows.length !== 1 ? 's' : ''}</p>
+                          <p className="text-xs font-semibold text-gray-600">Preview — first {preview.rows.length} row{preview.rows.length !== 1 ? 's' : ''}</p>
                           <button type="button" onClick={clearImportFiles}
                             className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
                             Clear
@@ -1404,15 +1410,15 @@ export default function ProfilePage() {
                           <table className="w-full text-xs">
                             <thead>
                               <tr className="bg-gray-50 border-b border-gray-100">
-                                {csvPreview.headers.map((h, i) => (
+                                {preview.headers.map((h, i) => (
                                   <th key={i} className="px-3 py-1.5 text-left font-semibold text-gray-500 whitespace-nowrap">{h || `Col ${i + 1}`}</th>
                                 ))}
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
-                              {csvPreview.rows.map((row, ri) => (
+                              {preview.rows.map((row, ri) => (
                                 <tr key={ri} className="hover:bg-gray-50">
-                                  {csvPreview.headers.map((_, ci) => (
+                                  {preview.headers.map((_, ci) => (
                                     <td key={ci} className="px-3 py-1.5 text-gray-700 max-w-[120px] truncate">{row[ci] ?? ''}</td>
                                   ))}
                                 </tr>
