@@ -3,7 +3,7 @@ const Category = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
 const Preference = require('../models/preference.model');
 const CategoryBreakdown = require('../models/categoryBreakdown.model');
-const { isAiConfigured, askAi, AI_TIMEOUT_MS } = require('../services/ai/client');
+const { isAiConfigured, askAi, maxNeurons, AI_TIMEOUT_MS } = require('../services/ai/client');
 const { MAX_TEXTS, buildBreakdown, buildRequest, readAnswer, textKey, cleanGroupName } = require('../services/ai/breakdown');
 const { reserve, settle, refund, usageOf } = require('../helpers/aiUsage');
 const { track } = require('../helpers/backgroundJobs');
@@ -82,17 +82,20 @@ const getBreakdown = async (req, res) => {
     }
 };
 
-const sortInBackground = async (userId, { category, texts, known, startedAt, ticket }) => {
+const sortInBackground = async (userId, { category, request, texts, known, startedAt, ticket }) => {
     // startedAt in the filter: a run that was given up on must not overwrite the one after it.
     const run = { user: userId, category: category._id, startedAt };
     try {
-        const { content, neurons } = await askAi(buildRequest(category.name, texts.map(t => t.text), known));
-        await settle(ticket, neurons);
+        const { content, neurons } = await askAi(request);
+        if (neurons !== null) await settle(ticket, neurons);
         const labels = readAnswer(content, texts.map(t => t.key), known);
-        await CategoryBreakdown.updateOne(run, {
-            $set: { status: 'idle', expiresAt: CategoryBreakdown.nextExpiry() },
-            $push: { labels: { $each: labels, $slice: -CategoryBreakdown.MAX_LABELS } },
-        });
+        // Only descriptions without a group: the user may have moved one while this ran.
+        const added = { $filter: { input: { $literal: labels }, cond: { $not: [{ $in: ['$$this.key', '$labels.key'] }] } } };
+        await CategoryBreakdown.updateOne(run, [{ $set: {
+            status: 'idle',
+            expiresAt: CategoryBreakdown.nextExpiry(),
+            labels: { $slice: [{ $concatArrays: ['$labels', added] }, -CategoryBreakdown.MAX_LABELS] },
+        } }], { updatePipeline: true });
     } catch (error) {
         reportError(error, 'AI category breakdown', userId);
         await Promise.all([
@@ -124,20 +127,29 @@ const startBreakdown = async (req, res) => {
         if (!target) return;
 
         const { groups, unsorted } = buildBreakdown(target.entries, target.saved?.labels || []);
-        const texts = unsorted.entries.filter(t => t.key).slice(0, MAX_TEXTS);
+        const texts = unsorted.entries.filter(t => t.key).slice(0, MAX_TEXTS)
+            // Highest total first would tell the order of spending.
+            .sort((a, b) => (a.key < b.key ? -1 : 1));
         if (!texts.length || (!groups.length && texts.length < MIN_TEXTS)) return await answer(req, res, target);
 
         const saved = await claim(userId, target.category._id);
         if (!saved) return await answer(req, res, { ...target, saved: { ...target.saved, status: 'pending', startedAt: new Date() } }, 202);
 
-        const ticket = await reserve(userId);
+        const known = [...new Set((saved.labels || []).map(l => l.group))];
+        const request = buildRequest(target.category.name, texts.map(t => t.text), known);
+        const ticket = await reserve(userId, maxNeurons(request));
         if (ticket.refused) {
             await CategoryBreakdown.updateOne({ _id: saved._id, startedAt: saved.startedAt }, { $set: { status: 'idle' } });
             return refuse(res, 429, REFUSED[ticket.refused], 'AI_LIMIT');
         }
 
-        const known = [...new Set((saved.labels || []).map(l => l.group))];
-        track(sortInBackground(userId, { category: target.category, texts, known, startedAt: saved.startedAt, ticket })
+        // Turned off since the first check.
+        if (!(await isAiEnabled(userId))) {
+            await Promise.all([settle(ticket, 0), refund(userId, ticket), CategoryBreakdown.deleteOne({ _id: saved._id })]);
+            return refuse(res, 409, 'Turn on AI in Settings first', 'AI_OFF');
+        }
+
+        track(sortInBackground(userId, { category: target.category, request, texts, known, startedAt: saved.startedAt, ticket })
             .catch(error => reportError(error, 'AI category breakdown', userId)));
         await answer(req, res, { ...target, saved }, 202);
     } catch (error) {

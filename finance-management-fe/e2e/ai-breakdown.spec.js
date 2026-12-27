@@ -63,7 +63,7 @@ test('AI is off at first, says what it sends, and turns on in Settings', async (
   await page.goto('/settings');
   const toggle = page.getByRole('switch', { name: 'See what is inside a category' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByText(/the descriptions in it go to Cloudflare/)).toBeVisible();
+  await expect(page.getByText(/the descriptions in it and your group names go to Cloudflare/)).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   expect(saved).toEqual([{ aiEnabled: true }]);
@@ -113,17 +113,23 @@ test('a category is sorted in the background, and an entry can be moved', async 
   expect(calls).toHaveLength(0);
   await page.screenshot({ path: info.outputPath('before.png') });
   await expect(async () => { await dialog.getByRole('button', { name: 'Sort into groups' }).click({ timeout: 500 }); expect(calls).toHaveLength(1); }).toPass();
-  await expect(dialog.getByRole('status').filter({ hasText: 'Sorting your entries' })).toBeVisible();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Sorting your entries' })).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('sorting.png') });
 
-  await expect(dialog.getByText('Groceries')).toBeVisible({ timeout: 8000 });
+  await expect(dialog.locator('summary', { hasText: 'Groceries' })).toBeVisible({ timeout: 8000 });
   await expect(dialog.getByText('$105.50')).toBeVisible();
-  await dialog.getByText('Coffee').click();
+  await dialog.locator('summary', { hasText: 'Coffee' }).click();
   await page.screenshot({ path: info.outputPath('sorted.png') });
+  await expect(dialog.getByRole('status').filter({ hasText: 'Your entries are sorted' })).toHaveCount(1);
+  // Choosing alone must not save.
+  await dialog.getByLabel('Group for Iced latte').selectOption('Groceries');
+  await expect(dialog.getByRole('button', { name: 'Move Iced latte to Groceries' })).toBeVisible();
+  expect(calls).toHaveLength(1);
   await dialog.getByLabel('Group for Iced latte').selectOption({ label: 'New group…' });
   await dialog.getByLabel('New group for Iced latte').fill('Treats');
   await dialog.getByRole('button', { name: 'Move' }).click();
-  await expect(dialog.getByText('Treats')).toBeVisible();
+  await expect(dialog.locator('summary', { hasText: 'Treats' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Inside Food' })).toBeFocused();
   expect(calls[0][1]).toMatchObject({ category: 'food', month: expect.stringMatching(/^\d{4}-\d{2}$/) });
   expect(calls[1]).toEqual(['PATCH', expect.objectContaining({ key: 'iced latte', group: 'Treats' })]);
   await dialog.getByRole('button', { name: 'Close' }).click();

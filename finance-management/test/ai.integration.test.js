@@ -51,7 +51,7 @@ describe('AI category breakdown', () => {
     beforeEach(() => {
         Object.assign(keys, { CF_AI_ACCOUNT_ID: 'account', CF_AI_API_TOKEN: 'test-token' });
         sent = [];
-        reply = groupsReply([{ name: 'Delivery', items: [1] }, { name: 'Groceries', items: [2, 4] }, { name: 'Coffee', items: [3] }]);
+        reply = groupsReply([{ name: 'Delivery', items: [3] }, { name: 'Groceries', items: [1, 4] }, { name: 'Coffee', items: [2] }]);
         globalThis.fetch = async (url, options) => {
             if (!String(url).startsWith('https://api.cloudflare.com/')) return realFetch(url, options);
             sent.push(JSON.parse(options.body));
@@ -90,6 +90,8 @@ describe('AI category breakdown', () => {
         expect(data).to.include({ status: 'idle', total: 40, count: 4, canSort: false, left: 2 });
         expect(data.groups.map(g => [g.name, g.total])).to.deep.equal([['Delivery', 20], ['Groceries', 15], ['Coffee', 5]]);
         expect(JSON.stringify(sent[0])).to.not.match(/Old bread|airun|example\.com/);
+
+        expect(sent[0].messages[1].content).to.include('1. Bread\n2. Latte\n3. Pizza delivery\n4. Rice');
 
         const app = await AiUsage.findOne({ user: null }).lean();
         expect(app.neurons).to.be.closeTo(9.091 + 2.7273, 0.01);
@@ -154,13 +156,14 @@ describe('AI category breakdown', () => {
         const people = [];
         for (const name of ['aione', 'aitwo', 'aithree']) people.push(await signUp(name));
         await Promise.all(people.map(p => p.add(FOUR)));
-        await AiUsage.create({ user: null, day: new Date().toISOString().slice(0, 10), neurons: keys.AI_DAILY_NEURONS - 60, expiresAt: new Date(Date.now() + 1e7) });
+        await AiUsage.create({ user: null, day: new Date().toISOString().slice(0, 10), neurons: keys.AI_DAILY_NEURONS - 40, expiresAt: new Date(Date.now() + 1e7) });
         const results = await Promise.all(people.map(p => p.start()));
         expect(results.map(r => r.status).sort()).to.deep.equal([202, 429, 429]);
         await drainBackgroundJobs();
         expect(sent).to.have.length(1);
         const refused = people[results.findIndex(r => r.status === 429)];
         expect(await refused.read()).to.include({ status: 'idle', left: 3 });
+        expect(await AiUsage.findOne({ user: refused.user }).lean()).to.include({ requests: 0, attempts: 0 });
     });
 
     it('starts one run when two taps arrive together', async () => {
@@ -181,6 +184,34 @@ describe('AI category breakdown', () => {
         expect(await mine.start()).to.have.status(200);
         expect(await mine.read()).to.deep.include({ total: 28, canSort: false, left: 3 });
         expect(sent).to.have.length(0);
+    });
+
+    it('keeps a move made while a run is going, and can move it again', async () => {
+        const { start, read, add, call } = await signUp('airace');
+        await add(FOUR);
+        let finish;
+        const held = new Promise((resolve) => { finish = resolve; });
+        const answer = reply;
+        reply = async () => { await held; return answer(); };
+        await start();
+        const move = (group) => call('patch', '/api/ai/breakdown', { category: 'food', month: MONTH, tz: 'UTC', key: 'latte', group });
+        expect(await move('Treats')).to.have.status(200);
+        finish();
+        await drainBackgroundJobs();
+        const groupOf = async () => (await read()).groups.find(g => g.entries.some(e => e.key === 'latte')).name;
+        expect(await groupOf()).to.equal('Treats');
+        await move('Drinks');
+        expect(await groupOf()).to.equal('Drinks');
+        expect((await read()).status).to.equal('idle');
+    });
+
+    it('keeps the reserved amount when the answer does not say what it used', async () => {
+        const { start, add } = await signUp('ainousage');
+        await add(FOUR);
+        const answer = reply;
+        reply = async () => { const body = await answer().json(); delete body.result.usage; return Response.json(body); };
+        await start(); await drainBackgroundJobs();
+        expect((await AiUsage.findOne({ user: null }).lean()).neurons).to.be.above(20);
     });
 
     it('removes the saved groups when AI is turned off, even with a run going', async () => {

@@ -15,7 +15,12 @@ export interface AiRequest {
 
 export const isAiConfigured = (): boolean => Boolean(keys.CF_AI_ACCOUNT_ID && keys.CF_AI_API_TOKEN);
 
-export const askAi = async ({ system, user, schema, maxTokens }: AiRequest): Promise<{ content: string; neurons: number }> => {
+// The most a request can cost: a token is never less than one byte.
+export const maxNeurons = ({ system, user, schema, maxTokens }: AiRequest): number =>
+  Buffer.byteLength(system + user + JSON.stringify(schema)) * NEURONS_PER_INPUT_TOKEN + maxTokens * NEURONS_PER_OUTPUT_TOKEN;
+
+// `neurons` is null when the answer does not say what it used.
+export const askAi = async ({ system, user, schema, maxTokens }: AiRequest): Promise<{ content: string; neurons: number | null }> => {
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${keys.CF_AI_ACCOUNT_ID}/ai/run/${MODEL}`, {
     method: 'POST',
     redirect: 'error',
@@ -36,9 +41,7 @@ export const askAi = async ({ system, user, schema, maxTokens }: AiRequest): Pro
   }
   const content = body.result?.choices?.[0]?.message?.content;
   if (typeof content !== 'string') throw new Error('Workers AI sent no text');
-  const usage = body.result.usage || {};
-  return {
-    content,
-    neurons: (usage.prompt_tokens || 0) * NEURONS_PER_INPUT_TOKEN + (usage.completion_tokens || 0) * NEURONS_PER_OUTPUT_TOKEN,
-  };
+  const { prompt_tokens: input, completion_tokens: output } = body.result.usage || {};
+  const known = Number.isFinite(input) && Number.isFinite(output);
+  return { content, neurons: known ? input * NEURONS_PER_INPUT_TOKEN + output * NEURONS_PER_OUTPUT_TOKEN : null };
 };

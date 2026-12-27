@@ -2,11 +2,16 @@ const { expect } = require('chai');
 const { buildBreakdown, buildRequest, readAnswer, maskText, cleanGroupName, textKey } = require('../services/ai/breakdown');
 
 describe('services/ai/breakdown', () => {
-    it('hides numbers and addresses that identify someone, and keeps small ones', () => {
+    it('hides every number and email address', () => {
         expect(maskText('transfer to 1234 5678 9012')).to.equal('transfer to ***');
-        expect(maskText('call +62 812-3456-7890')).to.equal('call ***');
+        expect(maskText('call +62 812-3456-7890')).to.equal('call +***');
         expect(maskText('for sam@example.com lunch')).to.equal('for *** lunch');
-        expect(maskText('2 coffees, room 101')).to.equal('2 coffees, room 101');
+        for (const text of ['pulsa 5.000', 'lunch 45rb', 'tv 1,234,567', 'paid $45.50', 'gym 12/05/2026', 'to 0812/3456/7890', 'to ٠١٢٣٤٥', 'to ０８１２']) {
+            expect(maskText(text)).to.not.match(/\p{N}/u);
+        }
+        const { user } = buildRequest('trip 2026', ['x'], ['Rent 0812 3456 7890', 'Kids 2']);
+        expect(user).to.include('Names in use: Rent, Kids').and.not.match(/2026|0812|Kids 2/);
+        expect(cleanGroupName('sam@example.com')).to.equal('');
     });
 
     it('sends descriptions and never an amount', () => {
@@ -45,5 +50,10 @@ describe('services/ai/breakdown', () => {
         expect(cleanGroupName({})).to.equal('');
         expect(textKey('  Two   Words ')).to.equal('two words');
         expect(textKey('y'.repeat(500))).to.have.length(80);
+        expect(textKey('y'.repeat(79) + '🍜🍜')).to.equal('y'.repeat(79) + '🍜');
+    });
+
+    it('matches a group whose number was hidden', () => {
+        expect(readAnswer('{"groups":[{"name":"Kids","items":[1]}]}', ['toy'], ['Kids 2'])).to.deep.equal([{ key: 'toy', group: 'Kids 2' }]);
     });
 });

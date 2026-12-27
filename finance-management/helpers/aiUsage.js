@@ -2,8 +2,6 @@ const AiUsage = require('../models/aiUsage.model');
 const User = require('../models/user.model');
 const { AI_DAILY_NEURONS, AI_USER_DAILY_LIMIT } = require('../config/keys');
 
-// More than one request can cost, so requests running together cannot pass the daily amount.
-const RESERVED_NEURONS = 50;
 const ATTEMPTS_PER_REQUEST = 3;
 const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -25,8 +23,9 @@ const take = async (filter, amounts) => {
 // aiUnlimited is set by hand in the database and never through the API. The app-wide amount still applies.
 const isUnlimited = async (userId) => Boolean((await User.findById(userId).select('aiUnlimited').lean())?.aiUnlimited);
 
-// Returns { refused: 'user' | 'app' } or { day, limited }, which settle() and refund() take back.
-const reserve = async (userId) => {
+// `neurons` is the most this request can cost, so requests running together cannot pass the daily amount.
+// Returns { refused: 'user' | 'app' } or a ticket for settle() and refund().
+const reserve = async (userId, neurons) => {
     const day = today();
     const limited = !(await isUnlimited(userId));
     if (limited && !(await take(
@@ -34,20 +33,20 @@ const reserve = async (userId) => {
         { requests: 1, attempts: 1 },
     ))) return { refused: 'user' };
 
-    const ticket = { day, limited };
-    if (!(await take({ user: null, day, neurons: { $lte: AI_DAILY_NEURONS - RESERVED_NEURONS } }, { neurons: RESERVED_NEURONS }))) {
-        await refund(userId, ticket);
+    const ticket = { day, limited, reserved: neurons };
+    if (!(await take({ user: null, day, neurons: { $lte: AI_DAILY_NEURONS - neurons } }, { neurons }))) {
+        await refund(userId, ticket, { attempts: -1 });
         return { refused: 'app' };
     }
     return ticket;
 };
 
-const settle = ({ day }, neurons) =>
-    AiUsage.updateOne({ user: null, day }, { $inc: { neurons: neurons - RESERVED_NEURONS } });
+const settle = ({ day, reserved }, neurons) =>
+    AiUsage.updateOne({ user: null, day }, { $inc: { neurons: neurons - reserved } });
 
 // The reserved neurons stay spent: a request that timed out may still have been charged.
-const refund = async (userId, { day, limited }) => {
-    if (limited) await AiUsage.updateOne({ user: userId, day, requests: { $gt: 0 } }, { $inc: { requests: -1 } });
+const refund = async (userId, { day, limited }, more = {}) => {
+    if (limited) await AiUsage.updateOne({ user: userId, day, requests: { $gt: 0 } }, { $inc: { requests: -1, ...more } });
 };
 
 const usageOf = async (userId) => {
@@ -60,4 +59,4 @@ const usageOf = async (userId) => {
     return { limit: AI_USER_DAILY_LIMIT, left: Math.max(left, 0) };
 };
 
-module.exports = { reserve, settle, refund, usageOf, RESERVED_NEURONS };
+module.exports = { reserve, settle, refund, usageOf };

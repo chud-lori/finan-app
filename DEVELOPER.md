@@ -2125,9 +2125,9 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 
 **What is inside a category** (`services/ai/`, `controllers/ai.js`). The model only names groups; `buildBreakdown` adds up the ledger on every read, so an amount cannot be invented or go stale.
 
-- **Consent and data.** Nothing is sent until `Preference.aiEnabled` is on and the user presses the button. A request holds the category name, descriptions and group names in use. No amount, date or identity. `maskText` hides long numbers and email addresses; names of people cannot be recognised, and Settings says so.
+- **Consent and data.** Nothing is sent until `Preference.aiEnabled` is on and the user presses the button. A request holds the category name, descriptions and group names in use. No amount, date or identity, and the order says nothing about spending. `maskText` hides every number and email address; names of people cannot be recognised, and Settings says so.
 - **Saved labels.** `CategoryBreakdown` maps a description to a group, per category and across months, so a description is sent once. It expires 90 days after the last run.
-- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). Three requests per user per UTC day, and `AI_DAILY_NEURONS` for the whole app. Each request reserves 50 neurons first and settles to the real use, so parallel requests cannot pass the amount. A failed run gives the request back, up to nine tries a day.
+- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). Three requests per user per UTC day (`AI_USER_DAILY_LIMIT`), and `AI_DAILY_NEURONS` for the whole app. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed run gives the request back, up to nine tries a day.
 - **Unlimited user.** `User.aiUnlimited` lifts the per-user limit only. No endpoint can set it: change it in the database.
 - **Never 403** from these routes: the frontend reads 401 and 403 as signed out.
 

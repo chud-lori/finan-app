@@ -12,6 +12,7 @@ const MAX_GROUP_NAME = 30;
 const entriesLabel = (count) => `${count} ${count === 1 ? 'entry' : 'entries'}`;
 
 function MoveSelect({ entry, group, names, onMove, disabled }) {
+  const [chosen, setChosen] = useState(group || '');
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const input = useRef(null);
@@ -27,14 +28,21 @@ function MoveSelect({ entry, group, names, onMove, disabled }) {
       </form>
     );
   }
+  // Saved by a button: arrow keys on a closed list change its value at every step.
   return (
-    <select value={group || ''} disabled={disabled} aria-label={`Group for ${entry.text}`}
-      onChange={e => { if (e.target.value === NEW_GROUP) setNaming(true); else onMove(entry.key, e.target.value); }}
+    <>
+    <select value={chosen} disabled={disabled} aria-label={`Group for ${entry.text}`}
+      onChange={e => { if (e.target.value === NEW_GROUP) setNaming(true); else setChosen(e.target.value); }}
       className="max-w-[8.5rem] min-h-8 px-2 py-1 rounded-lg border border-gray-200 bg-white text-base sm:text-xs text-gray-700 disabled:opacity-60">
       {!group && <option value="" disabled>Choose group</option>}
       {names.map(n => <option key={n} value={n}>{n}</option>)}
       <option value={NEW_GROUP}>New group…</option>
     </select>
+    {chosen && chosen !== group && (
+      <button type="button" onClick={() => onMove(entry.key, chosen)} disabled={disabled} aria-label={`Move ${entry.text} to ${chosen}`}
+        className="min-h-8 px-3 py-1 rounded-lg bg-teal-600 text-white text-xs font-semibold disabled:opacity-50">Move</button>
+    )}
+    </>
   );
 }
 
@@ -57,7 +65,7 @@ function EntryRows({ entries, group, names, onMove, moving }) {
 function Sorting({ entries }) {
   return (
     <div>
-      <p role="status" className="text-sm font-medium text-gray-800">Sorting your entries</p>
+      <p className="text-sm font-medium text-gray-800">Sorting your entries</p>
       <p className="text-xs text-gray-500 mt-0.5">Usually a few seconds. You can close this and come back.</p>
       <ul aria-hidden="true" className="mt-4 space-y-2">
         {entries.slice(0, 5).map((e, i) => (
@@ -75,6 +83,9 @@ export default function CategoryInside({ category, title, month, onClose }) {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [news, setNews] = useState('');
+  const heading = useRef(null);
+  const wasPending = useRef(false);
   const pending = data?.status === 'pending';
 
   const load = useCallback(() => {
@@ -91,10 +102,18 @@ export default function CategoryInside({ category, title, month, onClose }) {
     return () => clearTimeout(timer);
   }, [data, pending, failed, load]);
 
+  useEffect(() => {
+    if (pending) setNews('Sorting your entries');
+    else if (wasPending.current) setNews(data?.status === 'failed' ? 'Sorting did not finish' : 'Your entries are sorted');
+    wasPending.current = pending;
+  }, [pending, data]);
+
   const run = async (action) => {
     setBusy(true); setError('');
     try {
       setData((await action()).data);
+      // The control that was used is gone now.
+      heading.current?.focus();
     } catch (e) {
       setError(e.message || 'Something went wrong. Please try again.');
     } finally {
@@ -114,11 +133,13 @@ export default function CategoryInside({ category, title, month, onClose }) {
       <div className="p-5">
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="min-w-0">
-            <h2 id="inside-title" className="text-base font-bold text-gray-900 break-words">Inside {title}</h2>
+            <h2 id="inside-title" ref={heading} tabIndex={-1} className="outline-none text-base font-bold text-gray-900 break-words">Inside {title}</h2>
             {data && <p className="text-xs text-gray-500 mt-0.5 tabular-nums">{formatAmount(data.total)} this month, {entriesLabel(data.count)}</p>}
           </div>
           <button type="button" onClick={onClose} className="shrink-0 px-3 py-1.5 rounded-lg border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-50">Close</button>
         </div>
+
+        <p role="status" className="sr-only">{news}</p>
 
         {failed ? <LoadFailed what="this category" onRetry={load} />
           : !data ? <div className="space-y-3" role="status" aria-label="Loading">{[0, 1, 2].map(i => <div key={i} className="h-10 bg-gray-100 rounded-lg animate-pulse" />)}</div>

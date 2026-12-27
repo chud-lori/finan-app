@@ -53,8 +53,8 @@ export default function AiSettings() {
         </button>
       </div>
       <p className="text-xs text-gray-500 mt-3 leading-relaxed">
-        When you use it, the category name and the descriptions in it go to Cloudflare. Amounts, your name and your email do not.
-        Long numbers and email addresses are hidden first, but a person&apos;s name inside a description is sent.
+        When you use it, the category name, the descriptions in it and your group names go to Cloudflare. Amounts, dates, your name and your email do not.
+        Numbers and email addresses inside a description are hidden first, but a person&apos;s name is sent.
         Cloudflare says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
       </p>
       <p className="text-xs text-gray-500 mt-2">
