@@ -1176,7 +1176,7 @@ Copy `.env.example` → `.env` and fill in values:
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
-| `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32` |
+| `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32`. Under 32 characters logs a warning at startup |
 | `MONGO_ROOT_USER` | — | **always** | MongoDB root username, in the `admin` database. Compose refuses to start without it |
 | `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotating it means changing it in MongoDB with `changeUserPassword`, then updating this value and recreating the mongo service |
 | `DB_URI` | root credentials against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Production sets it explicitly, usually as a database-scoped user; `authSource=admin` is required because the user lives in `admin` |
@@ -1572,6 +1572,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
+| `requestLimits.integration.test.js` | Field, password, connector registration and CSV upload limits, text cleaning on edit and import, `no-store` on `/api` |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
@@ -1761,7 +1762,7 @@ location /.well-known/oauth- { proxy_pass http://backend; }
 
 | Model | Holds | Notes |
 |---|---|---|
-| `OAuthClient` | registered clients | **Not** user-scoped — one record serves every user who authorises it |
+| `OAuthClient` | registered clients | **Not** user-scoped — one record serves every user who authorises it. A dynamically registered client carries `expiresAt` (TTL index): 30 days after registration, moved to 30 days past the refresh token's end each time tokens are issued, so a client with a live refresh token is never removed. Records without the field, manual or from before it existed, stay |
 | `OAuthGrant` | pending authorization codes | hash only, 60s TTL, `usedAt` marks spend |
 | `OAuthToken` | access + refresh tokens | hash only, `resource` is the audience, TTL index. `authorisedAt` is carried across refresh rotation; `lastUsedAt` is stamped by `mcpAuth` on both halves of the pair, at most once per 5 minutes |
 
@@ -1818,7 +1819,7 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | GET | `/oauth/authorize` | 20/min per IP | session cookie | Consent screen. Logged out → `FE_URL/login?next=…`. An unregistered `redirect_uri` renders an error rather than redirecting |
 | POST | `/oauth/authorize` | 20/min per IP | session cookie | Approval. Requires the HMAC `consent_token` from the page; mints a 60s single-use code |
 | POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
-| POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development |
+| POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development; at most 10, of 2,000 characters each |
 | POST | `/oauth/revoke` | 20/min per IP | — | Revokes one token. Always 200, so it cannot be used to probe which tokens exist |
 | POST | `/mcp` | 120/min per user | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |
 | GET | `/mcp` | — | Bearer | 405 — no SSE stream is opened |
@@ -1896,7 +1897,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
-| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
+| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each. 413 when the upload is over 15 MB in total, 411 when it does not state its size, 400 when one file has over 20,000 rows or a row over 64 KB; nothing is saved in any of these cases. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
 | GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
@@ -2110,7 +2111,7 @@ Multi-document writes go through `helpers/withOptionalTransaction.js`. The norma
 
 ### Input sanitization
 
-`sanitizeText()` in `transaction.dto.js` strips HTML tags and null bytes from `description`, `category`, project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
+`sanitizeText()` in `transaction.dto.ts` strips HTML tags and null bytes from `description` and `category` (on add, edit and CSV import), project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
 
 Text over `MAX_RAW_TEXT_LENGTH` (10,000 characters, counted before cleaning) is returned uncleaned, so every caller must check the length of the result and reject it. A net worth label is shortened to that length first, because it is truncated to 60 characters instead of rejected.
 
@@ -2127,14 +2128,15 @@ Mongoose's `max` is a Number and Date validator; on a String it is silently igno
 | Field | Cap | Enforced in |
 |-------|-----|-------------|
 | `User.name` | 100 | `dtos/auth.dto.ts` (register), `controllers/profile.js#updateIdentity` (update) |
-| `User.username` | 100 | schema only; `updateIdentity` applies a stricter `^[a-z0-9_]{3,30}$` on update |
+| `User.email` | 254 | `dtos/auth.dto.ts` (register, and the identifier on sign-in), `controllers/auth.js` (forgot password, resend verification), always before the text becomes a rate limit key |
+| `User.username` | 100 | `dtos/auth.dto.ts` (register); `updateIdentity` applies a stricter `^[a-z0-9_]{3,30}$` on update |
 | `Category.name` | 100 | `dtos/transaction.dto.ts` (created via a transaction), `controllers/category.js#renameCategory` |
 | `Transaction.description` | 500 | `dtos/transaction.dto.ts`, `controllers/transaction.js#patchTransaction` |
 | `Transaction.category` | 100 | same as `Category.name`, the field stores the resolved category name |
 
 `maxlength` only runs on `save()` and on an update passing `runValidators`. Every update path here uses `findOneAndUpdate`, so a cap that must hold on an edit is checked in the handler as well, not only on the schema.
 
-`User.password` carries no cap: the stored value is a bcrypt hash, and the 8-char minimum on the plaintext is enforced where the plaintext exists (`helpers/validator.ts` for register, `controllers/auth.js` for change-password and reset).
+`User.password` carries no cap on the schema: the stored value is a bcrypt hash. The plaintext is checked where it exists. The 8-char minimum is in `helpers/validator.ts` for register and `controllers/auth.js` for change-password and reset. The maximum is 72 bytes, all that bcrypt reads (`dtos/auth.dto.ts#isPasswordTooLong`), and applies only when a password is set: sign-in still accepts a longer one chosen earlier.
 
 ### Rate limiting
 
