@@ -418,7 +418,7 @@ spend_m          = max(0, snapshot.expense − savingsOutflow_m)
 avgMonthlyExpense = Σ spend_m / (# months with spend_m > 0)
 avgSavingsRate    = (Σ income − Σ spend_m) / Σ income
 topCategory       = argmax over byCategory totals, savings categories excluded
-spendingStyle     = derived from the same savings-excluded totals
+spendingStyle     = derived from the same savings-excluded totals ("Mostly rent" from 45% in one category)
 ```
 
 Two decisions worth keeping:
@@ -2003,7 +2003,7 @@ nothing is indistinguishable from a broken feature. See the
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
-| GET | `/api/gamification/summary` | 30/min | ✓ | Streak count, budget win, goal ring progress, and `health` — the Financial Health Score (0–100 + band + per-pillar breakdown) |
+| GET | `/api/gamification/summary` | 30/min | ✓ | Streak count, budget win, goal ring progress, and `health`, the Financial Health Score (0–100 + band + per-pillar breakdown). Its emergency part uses the net worth `emergency_fund` rows when there are any, as the planner does, and the balance otherwise |
 
 ### Recommendations (smart nudges)
 

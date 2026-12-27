@@ -50,7 +50,7 @@ function deriveSpendingStyle(snapshots, savingsNames) {
     const topFreq = top ? top[1].count / snapshots.length : 0; // avg tx/month in top cat
 
     if (avgMonthly === 0)   return 'New Saver';
-    if (topPct >= 45)       return `${topName} Dependent`;
+    if (topPct >= 45)       return `Mostly ${top[0].toLowerCase()}`;
     if (topFreq >= 20)      return `Frequent ${topName} Buyer`;
     if (topPct >= 30)       return `${topName} Enthusiast`;
     if (avgMonthly < 500000) return 'Minimalist Spender';
