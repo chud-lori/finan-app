@@ -1571,6 +1571,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `app.integration.test.js` | CORS, security headers, 404 handling, Swagger availability |
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
+| `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
@@ -1895,7 +1896,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
-| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included |
+| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
 | GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
@@ -1909,15 +1910,24 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | CSV header | Field | Notes |
 |------------|-------|-------|
 | `Title` or `Description` | description | sanitized |
-| `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four |
-| `Type` | type | anything not `income` treated as `expense` |
-| `Category` | category | created if not exists, only for a row that passes every check. An empty name or one over 100 characters is a row error |
+| `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four. The export therefore writes that amount as `1.2340`. Above 1e15 is a row error, and `POST` and `PATCH /api/transaction` refuse it too |
+| `Type` | type | any case. Income: `income`, `credit`, `cr`, `in`, `deposit`, `pemasukan`, `pendapatan`, `kredit`, `masuk`, `uang masuk`, `dana masuk`. Expense: `expense`, `expenses`, `debit`, `dr`, `db`, `out`, `withdraw`, `withdrawal`, `purchase`, `spending`, `pengeluaran`, `debet`, `keluar`, `uang keluar`, `dana keluar`, or empty. Anything else is a row error |
+| `Category` | category | created if not exists, only for a row that is saved. An empty name or one over 100 characters is a row error |
 | `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
 | `Timezone` | transaction_timezone | IANA, defaults to `Asia/Jakarta` |
 | `Currency` | currency | three-letter code; falls back to the user's `Preference.currency` |
 
 A title block above the header is skipped: the parser scans for the first line holding at least two known
 column names, so the preamble `GET /api/profile/export` writes does not become the header row.
+
+**CSV import rules**
+
+- **Rows already in the ledger are skipped.** Two entries are the same when all of these match: time to the second, amount, currency, type, and description (trimmed, line ends as `\n`, without the quote the export puts before a leading `=`, `+`, `-` or `@`). Category is left out, because the user may have moved the entry since. Counts are compared per file, not presence: a file with three identical coffees against a ledger with two adds one. Only the dates the file covers are read, on the `(user, time)` index.
+- **A row without a `Timezone` or `Currency` is matched with the values it is read with**, the browser's zone and the preferred currency, so the same file is not recognised after either one changes. A row timed inside the hour that repeats when clocks go back may not be recognised either.
+- **Older imports read `credit` as an expense.** Those entries are still stored as expenses, so importing the same file again adds the rows as income instead of recognising them. Delete the old entries first.
+- **Each batch of 100 rows and its balance change are saved together** through `withOptionalTransaction`. A row the database refuses undoes its batch, which is then saved again without that row. After an import that did not finish, importing the file again adds only what is missing.
+- A row the database refuses gets one plain sentence; the original error goes to the log. An error repeats at most 40 characters of a cell.
+- One import per user at a time, held in the backend process.
 
 ### Goals
 

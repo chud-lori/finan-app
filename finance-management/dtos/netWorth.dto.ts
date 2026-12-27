@@ -1,10 +1,9 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
-import { sanitizeText, MAX_RAW_TEXT_LENGTH } from './transaction.dto';
+import { MAX_AMOUNT, MAX_RAW_TEXT_LENGTH, sanitizeText } from './transaction.dto';
 import { ASSET_TYPES, LIABILITY_TYPES } from '../models/netWorth.model';
 
 const MAX_ROWS   = 50;
 const MAX_LABEL  = 60;
-const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // A long label is shortened, not rejected, so it is cut to what sanitizeText cleans: a label must never round-trip as markup.
 const sanitizeLabel = (value: string) =>
