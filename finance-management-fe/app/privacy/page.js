@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       <main className="max-w-2xl mx-auto px-6 py-12">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Privacy Policy</h1>
-          <p className="text-sm text-gray-400">Last updated: March 2026</p>
+          <p className="text-sm text-gray-400">Last updated: 27 December 2026</p>
         </div>
 
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 text-sm text-amber-800">
@@ -37,9 +37,10 @@ export default function PrivacyPage() {
         </div>
 
         <Section title="1. What we collect">
-          <p>When you create an account we store your <strong>name</strong>, <strong>email address</strong>, and <strong>hashed password</strong> (bcrypt). If you sign in with Google we store your Google account ID and email.</p>
+          <p>When you create an account we store your <strong>name</strong>, <strong>username</strong>, <strong>email address</strong>, and <strong>hashed password</strong> (bcrypt). If you sign in with Google we store your Google account ID and email.</p>
           <p className="mt-2">We may email you news about the app, such as your year in review. Every one of those emails has an unsubscribe link, and you can also turn them off in your Profile preferences.</p>
-          <p>When you add transactions we store the <strong>description</strong>, <strong>amount</strong>, <strong>category</strong>, <strong>date/time</strong>, and <strong>type</strong> (income or expense) that you provide.</p>
+          <p>When you add transactions we store the <strong>description</strong>, <strong>amount</strong>, <strong>category</strong>, <strong>date/time</strong>, and <strong>type</strong> (income or expense) that you provide. If you use them, we also store your budgets, goals, projects, assets and debts.</p>
+          <p>When you sign in we store your <strong>IP address</strong>, <strong>browser</strong> and <strong>device type</strong>, so you can see and end your sessions in Settings. A session ends after 7 days at most. Our web server also keeps a log of requests, with IP addresses, for about 14 days.</p>
           <p>We store your <strong>timezone</strong> (browser-detected) so amounts are correctly attributed to the right day in your local time.</p>
         </Section>
 
@@ -49,13 +50,21 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="3. Data sharing">
-          <p>We do not sell, rent, or share your personal data with third parties.</p>
-          <p>We use <strong>MongoDB Atlas</strong> to store your data. Atlas is hosted in the cloud; its data handling is governed by MongoDB&apos;s privacy policy.</p>
-          <p>If you sign in with Google, the initial authentication uses Google&apos;s identity service; after that, all session tokens are managed by Finan App independently.</p>
+          <p>We do not sell or rent your personal data. Finan App runs on a server in Jakarta, Indonesia, and your data is stored in a database on that server. These companies handle some of it so the app can work:</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li><strong>Tencent Cloud</strong> hosts the server.</li>
+            <li><strong>Cloudflare</strong> passes traffic between you and the server, and stores copies of our backups.</li>
+            <li><strong>Resend</strong> delivers our emails. It receives your email address and the content of each email. If you turn on the monthly report, that includes your monthly figures.</li>
+            <li><strong>Sentry</strong> receives technical reports when something fails. We remove passwords, sign-in tokens and cookies before a report is sent.</li>
+            <li><strong>Google</strong> confirms who you are, if you sign in with Google. After that, Finan App manages your session itself.</li>
+          </ul>
+          <p>If you connect another app, such as an AI assistant, that app and its provider receive the financial data it asks for. You choose whether to connect one, and you can revoke it in Settings.</p>
+          <p>Some of these companies may process data outside your country.</p>
         </Section>
 
         <Section title="4. Data retention">
-          <p>Your data is retained as long as your account exists. You can permanently delete your account and all associated data at any time from the Profile page. Deletion is immediate and irreversible.</p>
+          <p>Your data is retained as long as your account exists. You can delete your account at any time in Settings. Your data is removed from the app right away, and this cannot be undone.</p>
+          <p>We back up the database every day. Deleted data stays in the backups on our server for about 14 days, and in the copies at Cloudflare for up to 90 days. After that it is gone.</p>
         </Section>
 
         <Section title="5. Security">
@@ -68,7 +77,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="7. Your rights">
-          <p>You have the right to access, export, and delete your data at any time. Use the export and delete-account features in the Profile page. For any other requests, contact us.</p>
+          <p>You have the right to access, export, and delete your data at any time. You can export your transactions as a CSV file from your Profile and delete your account in Settings. For anything else, including a copy of your other data, contact us.</p>
         </Section>
 
         <Section title="8. Contact">
