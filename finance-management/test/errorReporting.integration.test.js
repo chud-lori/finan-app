@@ -11,7 +11,6 @@ const server = require('./server');
 
 const logger = require('../helpers/logger');
 const OAuthToken = require('../models/oauthToken.model');
-const Category = require('../models/category.model');
 const Session = require('../models/session.model');
 const Transaction = require('../models/transaction.model');
 const User = require('../models/user.model');
@@ -266,7 +265,6 @@ describe('Reporting a failed request', () => {
         const cookie = await signIn();
         await call(cookie, ['post', '/api/transaction', ENTRY]);
         const entryId = (await Transaction.findOne().lean())._id;
-        const categoryId = (await Category.findOne().lean())._id;
         for (const request of [
             ['get', '/api/goal/goal/abc'],
             ['patch', '/api/goal/abc', { savedAmount: 5 }],
@@ -287,8 +285,6 @@ describe('Reporting a failed request', () => {
             ]),
             ...[{ amount: { toString: 1 } }, { amount: true }, { time: { toString: 1 } }, { time: ENTRY.time, transaction_timezone: { a: 1 } }]
                 .map((patch) => ['patch', `/api/transaction/${entryId}`, patch]),
-            ['patch', `/api/transaction/${entryId}`, { category: '<b></b>' }],
-            ['patch', `/api/category/${categoryId}/rename`, { name: '<b></b>' }],
             ...[undefined, 5, { a: 1 }, ''].map((currentPassword) => ['patch', '/api/auth/password', { currentPassword, newPassword: 'password456' }]),
             ['patch', '/api/auth/password', { currentPassword: 'password123', newPassword: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }],
             ...[{ a: 1 }, 5, ['abc']].map((token) => ['post', '/api/auth/reset-password', { token, newPassword: 'password456' }]),
