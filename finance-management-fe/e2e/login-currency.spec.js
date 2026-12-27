@@ -75,6 +75,7 @@ test('the next account to log in gets its own currency', async ({ page, isMobile
   }
   await page.getByRole('button', { name: /log ?out/i }).click();
   await expect(page).toHaveURL(/\/login/);
+  await page.waitForLoadState();
   await passwordLogin(page);
   await expect(amounts(page)).toContainText('€');
 });

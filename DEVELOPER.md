@@ -1614,6 +1614,8 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/spendingCalendar.test.js` | Spending-calendar day bucketing (per-transaction timezone), month-boundary fetch window across east/west zones, weekday alignment for both `weekStartsOn` values, savings-group exclusion and its failure path, intensity scaling |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
+| `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
@@ -2182,6 +2184,16 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 An empty list means the user has no entries at all. Only then does the form show the currency picker, which saves through `PATCH /api/profile/preferences`. A failed request shows neither.
 
+### Ending a session in the browser
+
+`lib/clearSession.js` is the only way out: log out, log out everywhere, a changed password, a deleted account, and a refused request in `lib/api.js`. It removes what was saved for the person (name, currency settings, dismissed banners), keeps what belongs to the device (theme), and opens the login page with a full load so nothing stays in memory for the next person. A new `localStorage` key that is not tied to an account id belongs in its list. It does not remove `last_export_at_*`, or the backup reminder would call every returning user late.
+
+The session cookie is HttpOnly, so only the server can end the session. `lib/useLogout.js` leaves the page only when the server confirms, or answers 401 or 403. Otherwise it stays and says the user is still signed in.
+
+### Email verification needs a press
+
+Opening `/verify-email/<token>` changes nothing. The address is confirmed by the button on the page, because mail scanners open links too.
+
 ### A failed session check is not a logout
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
@@ -2366,7 +2378,11 @@ Two separate Sentry projects:
 
 **Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` also calls `Sentry.captureException()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
 
-**Frontend:** `sentry.client.config.js` initialises Session Replay (5% of sessions, 100% on error). `instrumentation.js` initialises the server SDK via the Next.js instrumentation hook.
+**Frontend server:** `instrumentation.js` initialises the SDK via the Next.js instrumentation hook. Every event and trace passes through `lib/redactEvent.js`, which hides the secrets in reset, verification and unsubscribe links, in addresses and in the router's state header, and drops cookies and authorization headers.
+
+**Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser and server events use the same redaction, which also removes everything after `?` or `#` in an address. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
+
+A new link that carries a secret needs its path or query name in `lib/redactEvent.js`.
 
 ---
 
