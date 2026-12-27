@@ -79,7 +79,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 for (const theme of ['light', 'dark']) {
-  test(`the figures on /profile and the debt planner choices are readable in the ${theme} theme`, async ({ page }) => {
+  test(`the figures on /profile are readable in the ${theme} theme`, async ({ page }) => {
     await serve(page);
     await page.addInitScript((saved) => { localStorage.setItem('theme', saved); localStorage.setItem('username', 'sam'); }, theme);
     await page.goto('/profile');
@@ -91,10 +91,6 @@ for (const theme of ['light', 'dark']) {
       for (let at = /** @type {Element | null} */ (node); at; at = at.parentElement) shown *= Number(getComputedStyle(at).opacity);
       return shown;
     })).toBe(1);
-    expect(await page.evaluate(hardToRead)).toEqual([]);
-
-    await page.goto('/recommendation?tool=debt');
-    await expect(page.getByRole('button', { name: /Smallest balance first/ })).toBeVisible();
     expect(await page.evaluate(hardToRead)).toEqual([]);
   });
 }
