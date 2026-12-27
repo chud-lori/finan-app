@@ -3,9 +3,10 @@ import { useCallback, useState, useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import useEscape from '@/components/useEscape';
 import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
-import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getTransactions, updatePreferences } from '@/lib/api';
+import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getRangeTransactions, getTransactions, updatePreferences } from '@/lib/api';
 import MoneyInput from '@/components/MoneyInput';
 import { CURRENCIES, currencySymbol, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
@@ -16,14 +17,18 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
   const [open,  setOpen]  = useState(false);
   const [query, setQuery] = useState('');
   const containerRef      = useRef(null);
-  const inputRef          = useRef(null);
+  const triggerRef        = useRef(null);
+
+  const close = () => {
+    setOpen(false);
+    setQuery('');
+  };
+
+  useEscape(open, close, triggerRef);
 
   useEffect(() => {
     const handler = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
-        setOpen(false);
-        setQuery('');
-      }
+      if (containerRef.current && !containerRef.current.contains(e.target)) close();
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -36,28 +41,35 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
 
   const select = (cat) => {
     onChange(cat.toLowerCase());
-    setOpen(false);
-    setQuery('');
+    close();
+    triggerRef.current?.focus();
   };
 
-  const clear = (e) => {
-    e.stopPropagation();
+  const clear = () => {
     onChange('');
-    setQuery('');
-    setOpen(false);
+    close();
+    triggerRef.current?.focus();
   };
 
-  const openDropdown = () => {
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 0);
+  const handleSearchKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault(); // Enter would save the entry
+    if (trimmed) select(exactMatch ? trimmed : filtered[0] ?? trimmed);
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div
+      ref={containerRef}
+      className="relative"
+      // Safari reports no target when a button is clicked, and that must not close the list.
+      onBlur={(e) => { if (e.relatedTarget && !containerRef.current.contains(e.relatedTarget)) close(); }}
+    >
       {/* Trigger button */}
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => open ? setOpen(false) : openDropdown()}
+        aria-expanded={open}
+        onClick={() => open ? close() : setOpen(true)}
         className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-sm hover:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500 transition ${
           value ? 'border-teal-400 bg-teal-50' : 'border-gray-300 bg-white'
         }`}
@@ -65,24 +77,24 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
         <span className={value ? 'text-gray-900 font-medium capitalize' : 'text-gray-400'}>
           {value ? toTitleCase(value) : 'Select or create a category…'}
         </span>
-        <span className="flex items-center gap-1.5 shrink-0 ml-2">
-          {value && (
-            <span
-              onClick={clear}
-              className="text-gray-300 hover:text-gray-500 text-xs px-1 rounded transition-colors"
-              title="Clear"
-            >
-              ✕
-            </span>
-          )}
-          <svg
-            className={`w-4 h-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
-            fill="none" stroke="currentColor" viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </span>
+        <svg
+          className={`w-4 h-4 shrink-0 ${value ? 'ml-9' : 'ml-2'} text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`}
+          fill="none" stroke="currentColor" viewBox="0 0 24 24"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
       </button>
+      {value && (
+        <button
+          type="button"
+          onClick={clear}
+          aria-label="Clear category"
+          title="Clear"
+          className="absolute right-9 top-1/2 -translate-y-1/2 p-2 text-gray-400 hover:text-gray-600 text-xs leading-none rounded transition-colors"
+        >
+          ✕
+        </button>
+      )}
 
       {/* Dropdown panel */}
       {open && (
@@ -90,38 +102,42 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
           {/* Search */}
           <div className="p-2 border-b border-gray-100">
             <input
-              ref={inputRef}
+              autoFocus
               type="text"
+              aria-label="Search categories"
               placeholder="Search or type to create…"
               value={query}
               autoComplete="off"
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
               className="w-full px-3 py-1.5 text-base border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
             />
           </div>
 
           <ul className="max-h-52 overflow-y-auto py-1">
             {filtered.map(c => (
-              <li
-                key={c}
-                onClick={() => select(c)}
-                className={`px-3.5 py-2 text-sm cursor-pointer transition-colors flex items-center justify-between gap-2 ${
-                  value === c.toLowerCase()
-                    ? 'bg-teal-50 text-teal-700 font-medium'
-                    : 'text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <span className="capitalize truncate">{toTitleCase(c)}</span>
-                  {looksLikeSavings(c) && (
-                    <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">savings</span>
+              <li key={c}>
+                <button
+                  type="button"
+                  onClick={() => select(c)}
+                  className={`w-full px-3.5 py-2 text-sm text-left cursor-pointer transition-colors flex items-center justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 ${
+                    value === c.toLowerCase()
+                      ? 'bg-teal-50 text-teal-700 font-medium'
+                      : 'text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className="capitalize truncate">{toTitleCase(c)}</span>
+                    {looksLikeSavings(c) && (
+                      <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">savings</span>
+                    )}
+                  </span>
+                  {value === c.toLowerCase() && (
+                    <svg className="w-3.5 h-3.5 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                    </svg>
                   )}
-                </span>
-                {value === c.toLowerCase() && (
-                  <svg className="w-3.5 h-3.5 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                  </svg>
-                )}
+                </button>
               </li>
             ))}
 
@@ -139,12 +155,15 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
             )}
 
             {showCreate && (
-              <li
-                onClick={() => select(trimmed)}
-                className="px-3.5 py-2.5 text-sm cursor-pointer text-teal-600 hover:bg-teal-50 flex items-center gap-2 border-t border-gray-100"
-              >
-                <span className="w-5 h-5 rounded-full bg-teal-100 flex items-center justify-center text-teal-500 font-bold text-xs shrink-0">+</span>
-                Create &ldquo;{toTitleCase(trimmed)}&rdquo;
+              <li className="border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => select(trimmed)}
+                  className="w-full px-3.5 py-2.5 text-sm text-left cursor-pointer text-teal-600 hover:bg-teal-50 flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600"
+                >
+                  <span className="w-5 h-5 rounded-full bg-teal-100 flex items-center justify-center text-teal-500 font-bold text-xs shrink-0">+</span>
+                  Create &ldquo;{toTitleCase(trimmed)}&rdquo;
+                </button>
               </li>
             )}
           </ul>
@@ -285,20 +304,15 @@ function SidePanel() {
   useEffect(() => {
     const now = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    getTransactions({ month, sortBy: 'time', order: 'desc', limit: 10 })
-      .then(res => {
-        const txns = res.data?.transactions || [];
-        const todayStr = now.toDateString();
-        let inc = 0, exp = 0;
-        txns.forEach(t => {
-          if (new Date(t.time).toDateString() === todayStr) {
-            if (t.type === 'income')  inc += t.amount;
-            if (t.type === 'expense') exp += t.amount;
-          }
-        });
-        setTodayIncome(inc);
-        setTodayExpense(exp);
-        setRecent(txns.slice(0, 5));
+    const today = `${month}-${String(now.getDate()).padStart(2, '0')}`;
+    Promise.all([
+      getTransactions({ month, sortBy: 'time', order: 'desc', limit: 5 }),
+      getRangeTransactions(today, today),
+    ])
+      .then(([latest, day]) => {
+        setTodayIncome(day.data?.income ?? 0);
+        setTodayExpense(day.data?.expense ?? 0);
+        setRecent(latest.data?.transactions || []);
         setFailed(false);
       })
       .catch(() => setFailed(true))
@@ -516,7 +530,7 @@ export default function AddPage() {
                   </div>
                 )}
                 {error && (
-                  <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+                  <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
                     {error}
                   </div>
                 )}
