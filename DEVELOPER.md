@@ -1585,6 +1585,9 @@ bun run test:file test/auth.integration.test.js   # one file
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
+| `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
+| `yearlyTotals.integration.test.js` | Yearly totals on each entry's own clock, suggestions from the last 180 days |
+| `indexes.test.js` | No schema declares an index that another one already covers |
 | `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |

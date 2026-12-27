@@ -46,7 +46,7 @@ Built-in financial planning tools, no external apps needed:
 
 | Tool | What it answers |
 |------|----------------|
-| Can I Afford This? | Will this purchase break my budget this month? |
+| Can I Afford This? | Will this purchase break my budget this month? Says which cash figure it counted and when you last saved it |
 | 50/30/20 Rule | How should I split my income? |
 | Savings Goal | How long until I reach my target? |
 | Emergency Fund | How much should I keep in reserve? Saves the 3- or 6-month target as a tracked goal |
