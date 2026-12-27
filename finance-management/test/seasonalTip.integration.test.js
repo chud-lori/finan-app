@@ -5,6 +5,7 @@ const { expect } = require('chai');
 const moment = require('moment-timezone');
 const server = require('./server');
 const Snapshot = require('../models/snapshot.model');
+const Category = require('../models/category.model');
 
 chai.use(chaiHttp);
 
@@ -68,6 +69,15 @@ describe('Seasonal tip', () => {
         await preferences({ seasonalTips: 'no' });
         expect(await tip()).to.not.equal(undefined);
         await preferences({ seasonalTips: false });
+        expect(await tip()).to.equal(undefined);
+    });
+
+    it('does not count money moved to savings as a more expensive month', async () => {
+        await Category.create({ user, name: 'index fund', group: 'savings' });
+        await spend2026({ '2026-02': 3000 });
+        await Snapshot.updateOne({ user, yearMonth: '2026-02' }, { $set: { byCategory: [
+            { category: 'Index Fund', total: 2000, count: 1 }, { category: 'food', total: 1000, count: 4 },
+        ] } });
         expect(await tip()).to.equal(undefined);
     });
 });
