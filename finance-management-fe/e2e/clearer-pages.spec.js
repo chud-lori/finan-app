@@ -63,6 +63,55 @@ test('phone filters stay closed until one is set', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove Type filter' })).toBeVisible();
 });
 
+test('clearing the only filter keeps the phone panel open for the next one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await serve(page, { '/transaction/range': { transactions: [] } });
+  await page.goto('/analytics?min=5');
+  const min = page.getByLabel('Min amount');
+  await expect(min).toBeVisible();
+  await min.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await expect(page).not.toHaveURL(/min=/);
+  await expect(min).toBeFocused();
+  await page.keyboard.type('75');
+  await expect(min).toHaveValue('75');
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  await expect(min).toBeHidden();
+});
+
+test.describe('in a browser set to American English', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } });
+
+  test('dates still put the day first', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-27T12:00:00'));
+    await serve(page, {
+      '/transaction/analytics': {
+        monthStats: { income: 0, expense: 300 }, monthly: [], availableYears: [2026],
+        categories: [{ category: 'travel', total: 300, count: 1, avgMonthly: 300, activeMonths: 1, group: 'discretionary' }],
+      },
+      '/transaction/range': { transactions: [{ id: 'a', description: 'Train', category: 'travel', type: 'expense', amount: 300, time: '2026-12-20T12:00:00Z', transaction_timezone: 'UTC' }] },
+      '/transaction/merchants': { merchants: [{ key: 'train', total: 300, count: 2, share: 100, category: 'travel', lastDate: '2026-12-20', txIds: [] }] },
+      '/transaction/runway': { ...RUNWAY, projection: { ...RUNWAY.projection, points: [{ day: 0, date: '2026-12-27', balance: 8400 }, { day: 90, date: '2027-03-27', balance: 9000 }] } },
+    });
+    await page.goto('/analytics?tab=monthly&year=2026&month=12');
+    await expect.soft(page.getByText('last 20 Dec')).toBeVisible();
+    await page.getByRole('button', { name: 'travel' }).filter({ visible: true }).first().click();
+    await expect.soft(page.getByText(/travel · 20 Dec/i)).toBeVisible();
+
+    await page.goto('/insights');
+    await page.locator('#runway .recharts-surface').first().hover({ position: { x: 60, y: 60 } });
+    await expect.soft(page.getByText('27 Dec · day 0')).toBeVisible();
+  });
+});
+
+test('Manage Categories colours a group as the other pages do', async ({ page }) => {
+  await serve(page, { '/category': { categories: [{ _id: 'c1', name: 'groceries', type: 'expense', group: 'essential' }] } });
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await expect(page.getByText('essential', { exact: true })).toHaveClass(/bg-indigo-100/);
+});
+
 test('the yearly average counts months with entries, and its list opens the right month', async ({ page }) => {
   await serve(page, {
     '/transaction/analytics': {
@@ -102,7 +151,8 @@ test('cash flow gives one daily figure, and none to a new user', async ({ page }
 test('a dismissed nudge stays away for the month', async ({ page }) => {
   const nudge = (/** @type {string} */ id) => ({ id, type: 'info', icon: '📊', title: `Nudge ${id}`, body: 'Body' });
   await page.clock.setFixedTime(new Date('2026-12-27T12:00:00'));
-  await serve(page, { '/recommendations': { recommendations: [nudge('one'), nudge('two')] } });
+  const recommendations = [nudge('one'), nudge('two')];
+  await serve(page, { '/recommendations': { recommendations } });
   await page.goto('/dashboard');
   await expect(page.getByText('Nudge one')).toBeVisible();
   await page.getByRole('button', { name: 'Hide this until next month' }).click();
@@ -111,6 +161,13 @@ test('a dismissed nudge stays away for the month', async ({ page }) => {
   await expect(page.getByText('Nudge two')).toBeVisible();
   await page.getByRole('button', { name: 'Hide this until next month' }).click();
   await expect(page.getByText(/Nudge/)).toHaveCount(0);
+  const top = async () => (await page.getByRole('main').boundingBox())?.y;
+  const first = async () => (await page.getByText('Balance', { exact: true }).first().boundingBox())?.y;
+  const gap = [await top(), await first()];
+  recommendations.length = 0;
+  await page.reload();
+  await expect.poll(async () => [await top(), await first()]).toEqual(gap);
+  recommendations.push(nudge('one'), nudge('two'));
 
   await page.clock.setFixedTime(new Date('2027-01-20T12:00:00'));
   await page.reload();
@@ -159,7 +216,7 @@ test('seasonal tips can be switched only when the server knows them', async ({ p
   const profile = { user: { name: 'sam', username: 'sam' }, account: {}, identity: {}, preferences: { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 0 } };
   const sent = await serve(page, { '/profile': profile });
   await page.goto('/profile');
-  await expect(page.getByLabel('Timezone for emails')).toBeVisible();
+  await expect(page.getByLabel('Timezone for emails and connected apps')).toBeVisible();
   await expect(page.getByText('Seasonal spending tips')).toHaveCount(0);
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect.poll(() => sent.at(-1)).not.toHaveProperty('seasonalTips');
