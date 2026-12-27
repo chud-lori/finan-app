@@ -3,10 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/SectionCard';
 import LoadFailed from '@/components/LoadFailed';
+import { useToast } from '@/components/ToastContext';
 import { getAiStatus, updatePreferences } from '@/lib/api';
 
 /** The switch for AI features. Renders nothing on a server without them. */
 export default function AiSettings() {
+  const toast = useToast();
   const [status, setStatus] = useState(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -23,9 +25,12 @@ export default function AiSettings() {
   useEffect(() => { load(); }, [load]);
 
   const toggle = async () => {
+    const enabled = !status.enabled;
     setSaving(true); setError('');
     try {
-      await updatePreferences({ aiEnabled: !status.enabled });
+      await updatePreferences({ aiEnabled: enabled });
+      if (enabled) toast('AI is on. Try it in Insights.');
+      else toast('AI is off. Saved groups are removed.', 'info');
       await load();
     } catch (e) {
       setError(e.message || 'Could not save this setting');
@@ -38,7 +43,7 @@ export default function AiSettings() {
   if (!status?.available) return null;
 
   return (
-    <Card title="AI features" subtitle="Off unless you turn it on">
+    <Card title="AI features" subtitle={status.enabled ? 'On' : 'Off unless you turn it on'}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p id="ai-switch-label" className="text-sm font-medium text-gray-800">See what is inside a category</p>
@@ -52,6 +57,11 @@ export default function AiSettings() {
           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${status.enabled ? 'translate-x-5' : ''}`} />
         </button>
       </div>
+      {status.enabled && (
+        <p className="text-xs text-gray-700 mt-3 leading-relaxed">
+          In <Link href="/insights" className="text-teal-600 font-medium hover:underline">Insights</Link>, find Where It&apos;s Going and press See inside on a category.
+        </p>
+      )}
       <p className="text-xs text-gray-500 mt-3 leading-relaxed">
         When you use it, the category name, the descriptions in it and your group names go to Cloudflare. Amounts, dates, your name and your email do not.
         Numbers and email addresses inside a description are hidden first, but a person&apos;s name is sent.
