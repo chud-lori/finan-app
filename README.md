@@ -110,7 +110,7 @@ Built-in financial planning tools, no external apps needed:
 - **Input sanitization** — HTML tags and null bytes stripped from all transaction fields
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy
 - **PII-scrubbed error reporting** — Sentry events are filtered through a `beforeSend` hook that drops passwords, email addresses, identifiers, and auth headers before any payload leaves the process
-- **No PII in login logs** — the user-supplied email/username is never written to log files on failure; only the resolved user id is logged on success
+- **No PII in login logs** — the user-supplied email/username is never logged on failure; only the resolved user id is logged on success
 - **Ownership enforced** — every data query is scoped to the authenticated user; no cross-user data access possible
 - **Authenticated database** — MongoDB runs with access control on plus a replica-set keyfile, so reaching the port is not the same as reading the data. The root credential is an environment reference, never a literal in the repository
 

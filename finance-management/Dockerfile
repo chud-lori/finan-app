@@ -17,9 +17,8 @@ RUN bun install --frozen-lockfile --production
 COPY . .
 
 # Non-root user — the base image's default `bun` user has UID 1000; we use a named
-# system user to match the previous Node image's posture and own the logs dir.
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
-    && mkdir -p logs && chown -R appuser:appgroup logs
+# system user to match the previous Node image's posture.
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 USER appuser
 

@@ -65,12 +65,10 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
 
 const express = require('express');
 const morgan = require('morgan');
-require('winston-daily-rotate-file');
 const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const connectDB = require("./config/db");
-const logMiddleware = require('./middleware/log');
 const csrfGuard = require('./middleware/csrfGuard');
 const { handleRequestError } = require('./helpers/requestErrors');
 const {PORT: port, HOST: host, FE_URL} = require("./config/keys");
@@ -129,7 +127,6 @@ if (process.env.NODE_ENV !== 'production') {
     const swaggerSpec = require('./config/swagger');
     app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 }
-app.use(logMiddleware);
 const authRoutes = require('./routers/auth');
 const transactionRoutes = require('./routers/transaction');
 const goalRoutes = require('./routers/goal');

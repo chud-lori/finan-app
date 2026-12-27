@@ -41,7 +41,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Error monitoring | Sentry (`@sentry/node` + `@sentry/nextjs`) |
 | File upload | Multer (`upload.array` for multi-file CSV) |
 | Rate limiting | Custom in-process sliding-window (no Redis dependency) |
-| Logging | Winston + Morgan (JSON access log + daily-rotate file) |
+| Logging | Winston + Morgan, one line per request, console only. Docker keeps and rotates the output |
 | Testing | Mocha + Chai + mongodb-memory-server |
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
@@ -101,8 +101,7 @@ finan-app/                          ← monorepo root
 │   │   └── emailVerification.model.js
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
-│   │   ├── rateLimit.js            ← sliding-window limiter (byIp / byUser)
-│   │   └── log.js                  ← Morgan request logger
+│   │   └── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   ├── dtos/
 │   │   ├── base.dto.js
 │   │   ├── transaction.dto.js      ← request validation + sanitizeText()
@@ -327,7 +326,7 @@ req.cookies.token
 
 A database leak therefore cannot be replayed against the auth endpoints — every consumer-side handler SHA-256s the user-supplied token before `findOne`. The schema migration helper at `helpers/migrateTokenIndexes.js` drops the legacy `token_1` unique index on first startup after this change is deployed.
 
-The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by both request loggers and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in `middleware/log.js`, in the Morgan stream in `app.js`, and to `event.request.url` in Sentry's `beforeSend`. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
+The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by the request log and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in the Morgan stream in `app.js` and to `event.request.url` in Sentry's `beforeSend`. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
 
 ---
 
