@@ -65,10 +65,14 @@ test('AI is off at first, says what it sends, and turns on in Settings', async (
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByText(/the descriptions in it and your group names go to Cloudflare/)).toBeVisible();
   await toggle.click();
+  await expect(page.getByText('AI is on. Try it in Insights.')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  expect(saved).toEqual([{ aiEnabled: true }]);
-  await toggle.scrollIntoViewIfNeeded();
+  await expect(page.getByText(/press See inside on a category/).getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights');
   await page.screenshot({ path: info.outputPath('settings.png') });
+  await toggle.click();
+  await expect(page.getByText('AI is off. Saved groups are removed.')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  expect(saved).toEqual([{ aiEnabled: true }, { aiEnabled: false }]);
 });
 
 test('nothing about AI shows on a server without it', async ({ page }) => {
