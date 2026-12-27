@@ -65,7 +65,8 @@ function memberSince(date) {
 }
 
 function styleColor(label = '') {
-  if (label.includes('Dependent'))  return 'bg-rose-100 text-rose-700';
+  // One label: the server is moving from "Rent Dependent" to "Mostly rent".
+  if (label.startsWith('Mostly ') || label.includes('Dependent')) return 'bg-gray-100 text-gray-700';
   if (label.includes('Frequent'))   return 'bg-amber-100 text-amber-700';
   if (label.includes('Minimalist')) return 'bg-emerald-100 text-emerald-700';
   if (label.includes('New Saver'))  return 'bg-sky-100 text-sky-700';

@@ -199,7 +199,8 @@ export default function CashFlowCard({ runway: data, loading, empty, budget, for
     );
   }
 
-  if (empty) {
+  // The server sends a null status when there are no entries to judge.
+  if (empty || data?.status === null) {
     return (
       <div id="runway" className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm p-5 mb-6">
         <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">Cash Flow</h2>

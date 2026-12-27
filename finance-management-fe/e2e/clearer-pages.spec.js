@@ -148,6 +148,21 @@ test('cash flow gives one daily figure, and none to a new user', async ({ page }
   await expect(page.getByText('On track')).toHaveCount(0);
 });
 
+test('a cash flow without a status asks for entries, even when the entry count failed to load', async ({ page }) => {
+  await serve(page, { '/transaction': null, '/transaction/runway': { ...RUNWAY, status: null, safeToSpend: 0 } });
+  await page.goto('/insights');
+  await expect(page.getByText(/add a few entries to see this/)).toBeVisible();
+  await expect(page.getByText('On track')).toHaveCount(0);
+});
+
+for (const style of ['Rent Dependent', 'Mostly rent']) {
+  test(`the spending style "${style}" is shown in a neutral colour`, async ({ page }) => {
+    await serve(page, { '/profile': { user: { name: 'sam', username: 'sam' }, account: {}, identity: { spendingStyle: style }, preferences: { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 0 } } });
+    await page.goto('/profile');
+    await expect(page.getByText(style)).toHaveClass(/bg-gray-100/);
+  });
+}
+
 test('a dismissed nudge stays away for the month', async ({ page }) => {
   const nudge = (/** @type {string} */ id) => ({ id, type: 'info', icon: '📊', title: `Nudge ${id}`, body: 'Body' });
   await page.clock.setFixedTime(new Date('2026-12-27T12:00:00'));
