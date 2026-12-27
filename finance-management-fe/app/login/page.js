@@ -15,7 +15,7 @@ function ThemeToggle() {
     <button
       onClick={toggleTheme}
       aria-label="Toggle dark mode"
-      className={`p-2 rounded-lg transition-colors ${dark ? 'text-yellow-400 hover:bg-slate-700' : 'text-gray-500 hover:bg-gray-100'}`}
+      className={`p-3 rounded-lg transition-colors ${dark ? 'text-yellow-400 hover:bg-slate-700' : 'text-gray-500 hover:bg-gray-100'}`}
     >
       {dark ? (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -183,7 +183,7 @@ function LoginForm() {
                   required
                   value={form.identifier}
                   onChange={(e) => setForm({ ...form, identifier: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                   placeholder="your_username or email@example.com"
                   autoFocus
                 />
@@ -198,7 +198,7 @@ function LoginForm() {
                     required
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    className="w-full px-3.5 py-2.5 pr-11 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                    className="w-full px-3.5 py-2.5 pr-11 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                     placeholder="••••••••"
                   />
                   <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'}
@@ -218,7 +218,7 @@ function LoginForm() {
               </div>
 
               <div className="flex justify-end -mt-1">
-                <Link href="/forgot-password" className="text-xs text-teal-600 hover:underline">
+                <Link href="/forgot-password" className="relative inline-block py-3 -my-3 text-xs text-teal-600 hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -240,7 +240,7 @@ function LoginForm() {
 
           <p className="text-center text-sm text-gray-500 mt-6">
             Don&apos;t have an account?{' '}
-            <Link href="/register" className="text-teal-600 font-medium hover:underline">
+            <Link href="/register" className="relative inline-block py-3 -my-3 text-teal-600 font-medium hover:underline">
               Register
             </Link>
           </p>

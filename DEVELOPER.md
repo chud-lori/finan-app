@@ -2226,6 +2226,8 @@ MongoDB connection pool is capped at `maxPoolSize: 10`, `minPoolSize: 2`. The de
 
 Theme preference is stored in `localStorage`. The root layout injects a blocking inline script before first paint to apply `.dark` (prevents flash). Dark mode is implemented via CSS class overrides in `globals.css` (`.dark .bg-white { ... }`) — not Tailwind's `dark:` variant — because Tailwind v4 without explicit config uses the OS media query strategy, which would bypass the app's own toggle.
 
+Text and button colours are set apart from the rest of the palette. In `globals.css`, `--text-color-*` changes only `text-*` classes and `--background-color-*` changes only `bg-*` classes and gradient stops, so `text-teal-600` and `bg-teal-600` both render teal 700 while borders keep teal 600. The values are chosen so normal text reaches 4.5:1 on white, the page background and grey chips. `e2e/contrast-and-touch.spec.js` measures this on five pages in both themes, on plain backgrounds only. White text on a gradient has to be checked by hand.
+
 ### Tooltip (fixed mode)
 
 `Tooltip.js` supports a `fixed` prop that renders the bubble via `createPortal` at `position: fixed`, escaping any `overflow: hidden` / `overflow: auto` container. Always use `<Tooltip text="..." fixed />` in dashboards and tight layouts to prevent viewport clipping on mobile.

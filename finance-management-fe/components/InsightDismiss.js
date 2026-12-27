@@ -15,7 +15,7 @@ export function InsightDismissButton({ open, onToggle }) {
         className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
           open
             ? 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-300'
-            : 'text-gray-300 group-hover:text-gray-500 group-hover:bg-gray-100 dark:text-slate-600 dark:group-hover:text-slate-300 dark:group-hover:bg-slate-800'
+            : 'text-gray-400 group-hover:text-gray-600 group-hover:bg-gray-100 dark:text-slate-400 dark:group-hover:text-slate-300 dark:group-hover:bg-slate-800'
         }`}
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

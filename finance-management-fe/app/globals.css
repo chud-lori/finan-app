@@ -5,6 +5,36 @@
    system dark mode override our explicit toggle. */
 @variant dark (&:where(.dark, .dark *));
 
+/* Text and button fills that miss 4.5:1 at their Tailwind value use a darker one.
+   Bars, borders and icons with their own colour keep the original palette. */
+@theme {
+  --text-color-gray-400: #667080;
+  --text-color-gray-500: #626c7c;
+  --text-color-teal-500: var(--color-teal-700);
+  --text-color-teal-600: var(--color-teal-700);
+  --text-color-emerald-500: var(--color-emerald-700);
+  --text-color-emerald-600: var(--color-emerald-700);
+  --text-color-amber-500: var(--color-amber-600);
+  --text-color-amber-600: var(--color-amber-700);
+  --text-color-rose-500: var(--color-rose-700);
+  --text-color-rose-600: var(--color-rose-700);
+  --text-color-red-500: var(--color-red-700);
+  --text-color-red-600: var(--color-red-700);
+  --text-color-slate-500: var(--color-slate-400);
+  --background-color-teal-600: var(--color-teal-700);
+  --background-color-teal-700: var(--color-teal-800);
+  --background-color-emerald-600: var(--color-emerald-700);
+  --background-color-emerald-700: var(--color-emerald-800);
+  --background-color-red-500: var(--color-red-600);
+}
+
+/* The landing footer is dark in both themes. */
+.bg-teal-950 { --text-color-gray-400: #99a1af; }
+
+@layer base {
+  ::placeholder { color: #667080; }
+}
+
 :root {
   --background: #f9fafb;
   --foreground: #111827;
@@ -29,7 +59,9 @@ body {
 .dark .bg-gray-50          { background-color: #0f172a; }
 .dark .bg-gray-100         { background-color: #334155; }
 .dark .bg-gray-200         { background-color: #475569; }
-.dark .min-h-screen        { background-color: #0f172a; }
+.dark .min-h-screen        { background-color: #0f172a; background-image: none; }
+
+@media (width < 40rem) { .dark .bg-gray-50\/60:not([class*="dark:bg-"]) { background-color: rgba(15, 23, 42, 0.6); } }
 
 /* Hover backgrounds — slightly lighter than the bg-white (#1e293b) container so the effect is visible */
 .dark .hover\:bg-gray-50:hover   { background-color: #253348; }
@@ -41,7 +73,10 @@ body {
 .dark .text-gray-700  { color: #cbd5e1; }
 .dark .text-gray-600  { color: #94a3b8; }
 .dark .text-gray-500  { color: #94a3b8; }   /* lifted — was #64748b (too dark on slate bg) */
-.dark .text-gray-400  { color: #64748b; }   /* muted/hint text */
+.dark .text-gray-400  { color: #94a3b8; }
+/* The same grey is too dark on a tab track or chip. */
+.dark .bg-gray-100:is(.text-gray-500, .text-gray-600),
+.dark .bg-gray-100 :is(.text-gray-400, .text-gray-500, .text-gray-600) { color: #cbd5e1; }
 
 /* Borders */
 .dark .border-gray-100  { border-color: #334155; }
@@ -66,6 +101,7 @@ body {
 .dark .text-red-700              { color: #fca5a5; }
 .dark .text-red-600              { color: #f87171; }
 .dark .hover\:bg-red-50:hover    { background-color: rgba(127, 29, 29, 0.35); }
+.dark .text-red-500              { color: #f87171; }
 .dark .hover\:text-red-500:hover { color: #f87171; }
 
 /* Emerald */
@@ -79,7 +115,7 @@ body {
 .dark .bg-rose-50      { background-color: rgba(136, 19, 55, 0.35); }
 .dark .text-rose-700   { color: #fda4af; }
 .dark .text-rose-600   { color: #fb7185; }
-.dark .text-rose-500   { color: #f43f5e; }
+.dark .text-rose-500   { color: #fb7185; }
 .dark .border-rose-200 { border-color: rgba(244, 63, 94, 0.3); }
 .dark .border-rose-300 { border-color: rgba(244, 63, 94, 0.5); }
 
@@ -126,7 +162,7 @@ body {
   color: #f1f5f9 !important;
 }
 .dark input::placeholder,
-.dark textarea::placeholder { color: #64748b; }
+.dark textarea::placeholder { color: #94a3b8; }
 
 /* Select option text (for browsers that respect it) */
 .dark option {
@@ -231,7 +267,7 @@ body {
   100% { background-position: -200% center; }
 }
 .btn-cta {
-  background: linear-gradient(90deg, #0d9488 0%, #0f9a8a 40%, #5eead4 50%, #0f9a8a 60%, #0d9488 100%);
+  background: linear-gradient(90deg, #0f766e 0%, #0f766e 40%, #13807a 50%, #0f766e 60%, #0f766e 100%);
   background-size: 200% auto;
   animation: btn-shimmer 4s linear infinite;
 }

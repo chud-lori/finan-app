@@ -73,7 +73,7 @@ function UserMenu({ username, leaving, onLogout }) {
             : 'hover:bg-gray-100 dark:hover:bg-slate-800'
         }`}
       >
-        <span className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">
+        <span className="w-7 h-7 rounded-full bg-gradient-to-br from-teal-600 to-teal-700 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">
           {initial}
         </span>
         <span className="hidden lg:block text-sm font-medium text-gray-700 dark:text-slate-300 capitalize max-w-[80px] truncate">
@@ -189,7 +189,7 @@ export default function Navbar() {
           {/* Add button — gradient + glow + rotating icon */}
           <Link
             href="/add"
-            className="group flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-400 hover:to-teal-500 active:from-teal-600 active:to-teal-700 text-white text-sm font-semibold transition-all duration-200 shadow-sm hover:shadow-md hover:shadow-teal-300/40 dark:hover:shadow-teal-900/60 hover:scale-[1.04] active:scale-95 ml-1"
+            className="group flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition-all duration-200 shadow-sm hover:shadow-md hover:shadow-teal-300/40 dark:hover:shadow-teal-900/60 hover:scale-[1.04] active:scale-95 ml-1"
           >
             <svg
               className="w-4 h-4 transition-transform duration-300 group-hover:rotate-90"

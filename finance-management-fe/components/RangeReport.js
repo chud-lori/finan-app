@@ -214,7 +214,7 @@ export default function RangeReport() {
                           </div>
                           <button onClick={() => handleDelete(tid)} disabled={deleting === tid}
                             aria-label={`Delete ${t.description}`}
-                            className="p-2 shrink-0 rounded-lg text-gray-300 hover:text-red-500 active:text-red-600 transition-colors disabled:opacity-40">
+                            className="p-3.5 -my-2 -mr-3.5 shrink-0 rounded-lg text-gray-400 hover:text-red-500 active:text-red-600 transition-colors disabled:opacity-40">
                             {deleting === tid
                               ? <span className="w-4 h-4 bg-gray-200 rounded animate-pulse inline-block" />
                               : (

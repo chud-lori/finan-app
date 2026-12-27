@@ -22,7 +22,7 @@ const LEVEL_BG = [null,
   'rgba(244, 63, 94, 0.18)',
   'rgba(244, 63, 94, 0.38)',
   'rgba(244, 63, 94, 0.62)',
-  'rgba(244, 63, 94, 0.88)'];
+  '#be123c'];
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -134,7 +134,7 @@ export default function SpendingCalendar({ year, month, onDayClick }) {
               ? 'bg-gray-50 border border-gray-100 text-gray-400'
               : level === 4
                 ? 'text-white font-semibold'
-                : 'text-gray-700 font-medium';
+                : 'text-gray-900 font-medium';
             const ring = cell.key === todayKey ? ' ring-1 ring-teal-500' : '';
 
             return (
