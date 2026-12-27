@@ -177,6 +177,8 @@ finan-app/                          ← monorepo root
     │   └── ...
     ├── lib/
     │   ├── api.js                  ← typed fetch wrappers for all backend endpoints
+    │   ├── publicPaths.js          ← pages that open without a session
+    │   ├── rangePresets.js         ← Range tab presets, as local calendar days
     │   ├── analyticsFilters.js     ← pure filter predicate, URL encode/decode, client-side chart re-aggregation
     │   ├── spendingCalendar.js     ← pure day bucketing / grid / intensity math for SpendingCalendar
     │   ├── moneyFlow.js            ← pure money-flow aggregation + SVG geometry for MoneyFlow
@@ -188,6 +190,8 @@ finan-app/                          ← monorepo root
     │   └── format.js               ← formatCurrency(), date helpers
     └── e2e/
         ├── public-pages.spec.js
+        ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
+        ├── back-button.spec.js     ← Back outside and inside the installed Android app
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         └── auth-flow.spec.js
@@ -2170,6 +2174,8 @@ An empty list means the user has no entries at all. Only then does the form show
 ### A failed session check is not a logout
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
+
+Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden. Add a new public page to that list.
 
 ### Currency
 

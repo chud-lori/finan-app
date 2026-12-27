@@ -105,6 +105,18 @@ test.describe('Auth guard', () => {
     json: { message: 'Unauthorized' },
   })));
 
+  for (const path of ['/unsubscribe?token=abc.def', '/privacy', '/terms']) {
+    test(`${path} stays open when an old session has expired`, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('username', 'sam'));
+      const refused = page.waitForResponse((res) => res.url().includes('/api/profile') && res.status() === 401);
+      await page.goto(path);
+      await refused;
+      // The redirect is a full page load, so give it time to happen before checking.
+      await page.waitForTimeout(500);
+      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
+    });
+  }
+
   test('dashboard redirects unauthenticated users to login', async ({ page }) => {
     await page.goto('/dashboard');
     await expect(page).toHaveURL(/\/login/);
