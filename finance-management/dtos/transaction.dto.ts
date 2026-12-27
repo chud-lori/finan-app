@@ -181,6 +181,8 @@ export class RecommendationResponseDTO {
     declare canAfford: any;
     declare verdict: any;
     declare cashOnHand: any;
+    declare cashSource: { from: 'networth' | 'balance', amount: number, savedAt: Date | null };
+    declare liveBalance: number;
     declare investments: any;
     declare emergencyFund: any;
     declare knowsBalances: any;
@@ -201,6 +203,8 @@ export class RecommendationResponseDTO {
         this.canAfford = data.canAfford;
         this.verdict = data.verdict;
         this.cashOnHand = data.cashOnHand;
+        this.cashSource = data.cashSource;
+        this.liveBalance = data.liveBalance;
         this.investments = data.investments;
         this.emergencyFund = data.emergencyFund;
         this.knowsBalances = data.knowsBalances;

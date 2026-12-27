@@ -4,6 +4,7 @@ import Transaction from '../models/transaction.model';
 import Snapshot from '../models/snapshot.model';
 import logger from './logger';
 import cache from './cache';
+import { toCents } from './toCents';
 
 export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth: string, tz = 'UTC') {
     try {
@@ -31,12 +32,12 @@ export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth
         });
 
         const byCategory = Object.entries(catMap)
-            .map(([category, v]) => ({ category, total: Math.round(v.total), count: v.count }))
+            .map(([category, v]) => ({ category, total: toCents(v.total), count: v.count }))
             .sort((a, b) => b.total - a.total);
 
         await Snapshot.findOneAndUpdate(
             { user: userId, yearMonth },
-            { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
+            { $set: { income: toCents(income), expense: toCents(expense), txCount: txns.length, byCategory } },
             { upsert: true, returnDocument: 'after' }
         );
         // Anything read since the ledger write was cached from the old snapshot.
@@ -57,33 +58,27 @@ interface SnapshotDelta {
 // Additions only (countDelta >= 1); deletes and bulk ops must use refreshSnapshot.
 export async function applySnapshotDelta(userId: string | Types.ObjectId, yearMonth: string, { incomeDelta = 0, expenseDelta = 0, category = null, tz = 'UTC' }: SnapshotDelta) {
     try {
-        await Snapshot.findOneAndUpdate(
-            { user: userId, yearMonth },
-            { $inc: { income: incomeDelta, expense: expenseDelta, txCount: 1 } },
-            { upsert: true }
-        );
+        // Repeated $inc drifts below the cent, so each step rounds inside the one atomic update.
+        const plus = (value: unknown, delta: number) => ({ $round: [{ $add: [{ $ifNull: [value, 0] }, delta] }, 2] });
+        const rows = { $ifNull: ['$byCategory', []] };
+        // $literal, because a category name can start with a dollar sign.
+        const name = { $literal: category };
+        const grown = { $map: { input: rows, as: 'row', in: { $cond: [
+            { $eq: ['$$row.category', name] },
+            { $mergeObjects: ['$$row', { total: plus('$$row.total', expenseDelta), count: { $add: [{ $ifNull: ['$$row.count', 0] }, 1] } }] },
+            '$$row',
+        ] } } };
+        const added = { $concatArrays: [rows, [{ category: name, total: expenseDelta, count: 1 }]] };
 
-        // Decide presence from the filter + `matchedCount`: `timestamps: true` makes `modifiedCount` always 1.
-        if (category && expenseDelta > 0) {
-            const catResult = await Snapshot.updateOne(
-                { user: userId, yearMonth, 'byCategory.category': category },
-                { $inc: { 'byCategory.$.total': expenseDelta, 'byCategory.$.count': 1 } }
-            );
-            // `$ne` guard keeps the push idempotent against a concurrent add of the same category.
-            if (catResult.matchedCount === 0) {
-                const pushResult = await Snapshot.updateOne(
-                    { user: userId, yearMonth, 'byCategory.category': { $ne: category } },
-                    { $push: { byCategory: { category, total: expenseDelta, count: 1 } } }
-                );
-                // Guard rejected the push — apply this delta on top of the winner's.
-                if (pushResult.matchedCount === 0) {
-                    await Snapshot.updateOne(
-                        { user: userId, yearMonth, 'byCategory.category': category },
-                        { $inc: { 'byCategory.$.total': expenseDelta, 'byCategory.$.count': 1 } }
-                    );
-                }
-            }
-        }
+        await Snapshot.updateOne({ user: userId, yearMonth }, [{ $set: {
+            income: plus('$income', incomeDelta),
+            expense: plus('$expense', expenseDelta),
+            txCount: { $add: [{ $ifNull: ['$txCount', 0] }, 1] },
+            byCategory: category && expenseDelta > 0
+                ? { $cond: [{ $in: [name, { $map: { input: rows, in: '$$this.category' } }] }, grown, added] }
+                : rows,
+            createdAt: { $ifNull: ['$createdAt', '$$NOW'] },
+        } }], { upsert: true, updatePipeline: true });
         cache.invalidateUser(userId);
     } catch (err: any) {
         logger.error(`Snapshot delta failed user=${userId} month=${yearMonth}: ${err.message}`);

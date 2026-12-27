@@ -3,6 +3,7 @@
 // which the frontend formats.
 
 import { materialityFloor, isMaterial } from '../../helpers/materiality';
+import { toCents } from '../../helpers/toCents';
 import { pctChange, topMover } from './recap';
 import { buildYearStory, type CategoryTotal, type MonthSnap, type StoryExtras } from './yearStory';
 
@@ -94,10 +95,10 @@ export const buildYearRecap = (input: YearRecapInput) => {
     };
   }
 
-  const income = round(sum(months, 'income'));
-  const expense = round(sum(months, 'expense'));
+  const income = toCents(sum(months, 'income'));
+  const expense = toCents(sum(months, 'expense'));
   const txCount = sum(months, 'txCount');
-  const net = income - expense;
+  const net = toCents(income - expense);
   const savingsRate = income > 0 ? round((net / income) * 100) : null;
 
   // Compared over the SAME months, and only when the prior year has every one of them,
@@ -105,7 +106,7 @@ export const buildYearRecap = (input: YearRecapInput) => {
   const covered = new Set(months.map((m) => m.yearMonth.slice(5, 7)));
   const priorComparable = priorMonths.filter((m) => covered.has(m.yearMonth.slice(5, 7)));
   const comparable = priorComparable.length === months.length;
-  const priorExpense = comparable ? round(sum(priorComparable, 'expense')) : null;
+  const priorExpense = comparable ? toCents(sum(priorComparable, 'expense')) : null;
 
   const floor = materialityFloor(expense, priorExpense || 0);
   const yoyChange = priorExpense == null ? null : expense - priorExpense;
@@ -199,16 +200,16 @@ export const buildYearRecap = (input: YearRecapInput) => {
     tiles.push({ key: 'topCategory', label: 'Top category', text: cap(top.category), value: topPct, format: 'percent', tone: 'neutral' });
   }
   if (busiest) {
-    tiles.push({ key: 'busiestMonth', label: 'Heaviest month', text: monthLabel(busiest.yearMonth), value: round(busiest.expense || 0), format: 'currency', tone: 'neutral' });
+    tiles.push({ key: 'busiestMonth', label: 'Heaviest month', text: monthLabel(busiest.yearMonth), value: toCents(busiest.expense || 0), format: 'currency', tone: 'neutral' });
   }
   if (mover) {
     tiles.push({ key: 'topMover', label: 'Biggest climb', text: cap(mover.category), value: mover.to, baseline: mover.from, count: mover.count, format: 'currency', tone: 'negative' });
   }
   if (netWorth.end != null) {
-    const start = netWorth.start == null ? null : round(netWorth.start);
-    const change = start == null ? null : round(netWorth.end) - start;
+    const start = netWorth.start == null ? null : toCents(netWorth.start);
+    const change = start == null ? null : netWorth.end - start;
     tiles.push({
-      key: 'netWorth', label: 'Net worth', value: round(netWorth.end), format: 'currency',
+      key: 'netWorth', label: 'Net worth', value: toCents(netWorth.end), format: 'currency',
       baseline: start,
       floor: materialityFloor(netWorth.end, netWorth.start),
       tone: change == null ? 'neutral' : change >= 0 ? 'positive' : 'negative',
@@ -216,7 +217,7 @@ export const buildYearRecap = (input: YearRecapInput) => {
   }
   const topCategories = categories.slice(0, 5).map((c) => ({
     category: c.category,
-    total: round(c.total),
+    total: toCents(c.total),
     count: c.count || 0,
     share: expense > 0 ? round((c.total / expense) * 100) : null,
   }));
@@ -229,15 +230,15 @@ export const buildYearRecap = (input: YearRecapInput) => {
     monthsCovered: months.length,
     inProgress,
     coverage: months.map((m) => m.yearMonth),
-    materialityFloor: round(floor),
+    materialityFloor: toCents(floor),
     narrative,
     tiles,
     // The per-month series powers the chart slide; the frontend formats the amounts.
     months: months.map((m) => ({
       yearMonth: m.yearMonth,
       label: monthLabel(m.yearMonth),
-      income: round(m.income || 0),
-      expense: round(m.expense || 0),
+      income: toCents(m.income || 0),
+      expense: toCents(m.expense || 0),
     })),
     topCategories,
     story: buildYearStory({

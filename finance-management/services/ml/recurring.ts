@@ -25,9 +25,7 @@
 
 import type { MlTransaction, RecurringEntry } from './types';
 import { merchantKey } from '../../helpers/merchantKey';
-
-// A bill's usual amount prefills the Add form, so 15.99 must not become 16.
-const toCents = (n: number) => Math.round(n * 100) / 100;
+import { toCents } from '../../helpers/toCents';
 
 const MIN_OCCURRENCES = 3;      // fewer than 3 dated charges can't establish a rhythm
 const MIN_SUB_WEEKLY_OCCURRENCES = 5; // a few charges in one week isn't a habit yet
@@ -148,7 +146,7 @@ const priceLevels = (sorted: MlTransaction[]): Array<Record<string, any>> => {
       open.until = tx.date;
       continue;
     }
-    levels.push({ amount: Math.round(amount), since: tx.date, until: tx.date, count: 1 });
+    levels.push({ amount: toCents(amount), since: tx.date, until: tx.date, count: 1 });
   }
   // One level means the price never moved, and a flat list is not history.
   return levels.length > 1 ? levels.slice(-PRICE_HISTORY_MAX_LEVELS) : [];
@@ -265,7 +263,7 @@ const detectRecurring = (
           cadence: label,
           // The measured gap, so the UI can state it instead of a bucket name.
           intervalDays: Math.round(medGap),
-          typicalAmount: Math.round(typical),
+          typicalAmount: toCents(typical),
           monthlyEquivalent: Math.round(typical * (DAYS_PER_MONTH / canonicalDays)),
           lastDate: last.date,
           occurrences: sorted.length,
@@ -275,8 +273,13 @@ const detectRecurring = (
       continue;
     }
 
+    const priceHistory = priceLevels(sorted);
+    const newest = priceHistory[priceHistory.length - 1];
+    // One charge at a new price can be a one-off; usage bills rarely repeat an amount, so they stay on the median.
+    const usual = newest && newest.count >= 2 ? newest.amount : typical;
+
     const nextDue = addDays(last.date, Math.round(medGap));
-    const monthlyEquivalent = typical * (DAYS_PER_MONTH / canonicalDays);
+    const monthlyEquivalent = usual * (DAYS_PER_MONTH / canonicalDays);
 
     // Confidence: more history + tighter schedule + steadier amount = higher.
     const occScore = Math.min(sorted.length / 6, 1);
@@ -288,14 +291,14 @@ const detectRecurring = (
       merchant: key,
       category,
       cadence: label,
-      typicalAmount: toCents(typical),
+      typicalAmount: toCents(usual),
       monthlyEquivalent: Math.round(monthlyEquivalent),
       lastDate: last.date,
       nextDue,
       intervalDays: Math.round(medGap),
       occurrences: sorted.length,
       amountStable: amountCv <= AMOUNT_STABLE_CV,
-      priceHistory: priceLevels(sorted),
+      priceHistory,
       confidence,
     });
 
@@ -305,7 +308,7 @@ const detectRecurring = (
     if (daysBetween(nextDue, asOf) > grace) {
       alerts.push({
         type: 'missing', merchant: key, category,
-        expected: toCents(typical), dueDate: nextDue, cadence: label,
+        expected: toCents(usual), dueDate: nextDue, cadence: label,
       });
     }
 
@@ -316,7 +319,7 @@ const detectRecurring = (
       if (priorTypical > 0 && latest / priorTypical - 1 > PRICE_JUMP) {
         alerts.push({
           type: 'price_up', merchant: key, category,
-          from: Math.round(priorTypical), to: Math.round(latest),
+          from: toCents(priorTypical), to: toCents(latest),
           pct: Math.round((latest / priorTypical - 1) * 100),
         });
       }

@@ -133,6 +133,32 @@ describe('services/ml/recurring — detectRecurring', () => {
         });
     });
 
+    describe('usual amount after a price change', () => {
+        const billOf = (amounts, category = 'entertainment', opts = {}) =>
+            detectRecurring(series('Film streaming', category, amounts.length, 30, '2026-08-01', amounts), { asOf: '2026-08-02', ...opts });
+
+        it('follows the new price once it was charged twice', () => {
+            const { recurring, monthlyTotal } = billOf([11.99, 11.99, 11.99, 11.99, 11.99, 14.99, 14.99]);
+            expect(recurring[0].typicalAmount).to.equal(14.99);
+            expect(recurring[0].monthlyEquivalent).to.equal(15);
+            expect(monthlyTotal).to.equal(15);
+        });
+
+        it('keeps the old price after a single new charge', () => {
+            expect(billOf([11.99, 11.99, 11.99, 11.99, 11.99, 14.99]).recurring[0].typicalAmount).to.equal(11.99);
+        });
+
+        it('expects the new price for a bill that is late', () => {
+            const { alerts } = billOf([20, 20, 20, 20, 20, 24, 24], 'entertainment', { asOf: '2026-09-20' });
+            expect(alerts.find(a => a.type === 'missing').expected).to.equal(24);
+        });
+
+        it('keeps the median for a bill that follows usage', () => {
+            const { recurring } = billOf([40, 52, 45, 60, 48, 55], 'electricity', { utilityCategories: ['electricity'] });
+            expect(recurring[0].typicalAmount).to.equal(50);
+        });
+    });
+
     describe('subscription gate', () => {
         it('excludes variable-amount food even on a monthly rhythm', () => {
             // Same warung, every 30 days, but the bill is a different meal each time.

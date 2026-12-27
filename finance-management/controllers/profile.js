@@ -7,6 +7,7 @@ const Snapshot   = require('../models/snapshot.model');
 const Preference = require('../models/preference.model');
 const Transaction = require('../models/transaction.model');
 const Balance    = require('../models/balance.model');
+const MLInsight  = require('../models/mlinsight.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
 const { fail } = require('../helpers/requestErrors');
@@ -50,7 +51,7 @@ function deriveSpendingStyle(snapshots, savingsNames) {
     const topFreq = top ? top[1].count / snapshots.length : 0; // avg tx/month in top cat
 
     if (avgMonthly === 0)   return 'New Saver';
-    if (topPct >= 45)       return `${topName} Dependent`;
+    if (topPct >= 45)       return `Mostly ${top[0].toLowerCase()}`;
     if (topFreq >= 20)      return `Frequent ${topName} Buyer`;
     if (topPct >= 30)       return `${topName} Enthusiast`;
     if (avgMonthly < 500000) return 'Minimalist Spender';
@@ -76,8 +77,8 @@ const getProfile = async (req, res) => {
         const incomeMonths  = snapshots.filter(sn => sn.income > 0).length || 1;
         // Average over months with real spending, so a savings-only month doesn't dilute it.
         const expenseMonths = snapshots.filter(sn => spendOf(sn, savingsNames) > 0).length || 1;
-        const avgMonthlyExpense = Math.round(totalExpense / expenseMonths);
-        const avgMonthlyIncome  = Math.round(totalIncome  / incomeMonths);
+        const avgMonthlyExpense = toCents(totalExpense / expenseMonths);
+        const avgMonthlyIncome  = toCents(totalIncome  / incomeMonths);
         const avgSavingsRate    = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
 
         const catMap = {};
@@ -111,8 +112,9 @@ const getProfile = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         } : {
-            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true,
+            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true, seasonalTips: false,
         };
 
         res.status(200).json(BaseResponseDTO.success('Profile retrieved', {
@@ -177,7 +179,7 @@ const updateIdentity = async (req, res) => {
 const updatePreferences = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails } = req.body;
+        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips } = req.body;
 
         const allowed = {};
         if (currency && typeof currency === 'string') {
@@ -190,12 +192,17 @@ const updatePreferences = async (req, res) => {
         if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
+        if (typeof seasonalTips === 'boolean') allowed.seasonalTips = seasonalTips;
 
         const prefs = await Preference.findOneAndUpdate(
             { user: userId },
             { $set: allowed },
             { upsert: true, returnDocument: 'after' }
         );
+
+        // The default budget and the timezone are both part of the cached forecast.
+        await MLInsight.deleteMany({ user: userId });
+        cache.invalidateUser(userId);
 
         res.status(200).json(BaseResponseDTO.success('Preferences updated', {
             currency:      prefs.currency,
@@ -205,6 +212,7 @@ const updatePreferences = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         }));
     } catch (e) {
         return fail(res, e, 'Failed to update preferences');

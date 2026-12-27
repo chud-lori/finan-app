@@ -417,7 +417,7 @@ spend_m          = max(0, snapshot.expense − savingsOutflow_m)
 avgMonthlyExpense = Σ spend_m / (# months with spend_m > 0)
 avgSavingsRate    = (Σ income − Σ spend_m) / Σ income
 topCategory       = argmax over byCategory totals, savings categories excluded
-spendingStyle     = derived from the same savings-excluded totals
+spendingStyle     = derived from the same savings-excluded totals ("Mostly rent" from 45% in one category)
 ```
 
 Two decisions worth keeping:
@@ -458,7 +458,7 @@ POST /api/transaction/ml-insights/refresh
         Same flow, but always reruns the analyzer: no txCountSnapshot check
 ```
 
-The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_budget`), but the freshness check above keys only on `txCountSnapshot`. `setBudget` therefore deletes the `MLInsight` doc for that month and calls `cache.invalidateUser`; without it a budget change was invisible until the transaction count moved or the 24h TTL lapsed. Covered by `test/budgetCacheInvalidation.integration.test.js`.
+The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_budget`), but the freshness check above keys only on `txCountSnapshot`. `setBudget` therefore deletes the `MLInsight` doc for that month and calls `cache.invalidateUser`; without it a budget change was invisible until the transaction count moved or the 24h TTL lapsed. Covered by `test/budgetCacheInvalidation.integration.test.js`. A category group, `classify-all` and a preferences change (default budget, timezone) feed the same payload, so `setCategoryGroup`, `classifyAll` and `updatePreferences` delete all of the user's rows.
 
 **Graceful degradation:** Native ML is synchronous and never throws on well-formed input — the empty-payload paths return `{ anomalies: [], forecast: { available: false, reason: ... } }` directly.
 
@@ -470,13 +470,13 @@ The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_bu
 
 | Operation | Method | Notes |
 |-----------|--------|-------|
-| Single transaction add | `applySnapshotDelta()` | Atomic positional `$inc` (+ guarded `$push` for a new category) — O(1) |
+| Single transaction add | `applySnapshotDelta()` | One atomic pipeline update, rounded to two decimals; no ledger read |
 | Transaction delete | `refreshSnapshot()` | Full recompute from ledger — always correct |
 | CSV import | `refreshSnapshot()` | Full recompute after all rows inserted |
 
 `refreshSnapshot()` never throws to the caller. If it fails, it logs and swallows the error — snapshots are advisory, not canonical. The `POST /api/profile/reconcile-balance` endpoint recomputes the balance from the raw transaction ledger if snapshots drift.
 
-**`byCategory` upsert — never branch on `modifiedCount`.** The schema declares `timestamps: true`, so Mongoose appends `$set: { updatedAt }` to every update; the document therefore always reports `modifiedCount: 1`, even when an `arrayFilters` identifier matched no array element. `applySnapshotDelta()` decides whether the category already exists from the **query filter plus `matchedCount`** (`{ …, 'byCategory.category': category }` with the positional `$` operator), falling back to a `$ne`-guarded `$push`. An earlier `modifiedCount === 0` check meant the push never fired, so any snapshot built purely from single adds carried an empty `byCategory` and the profile's top-category / spending-style maths silently read as "no categories". Months written before the fix stay empty until a `refreshSnapshot()` (delete, edit, or import) rebuilds them.
+**One update per addition.** `applySnapshotDelta()` sends a single pipeline update that adds to `income`, `expense`, `txCount` and the category row, and rounds each total to two decimals inside the update, so additions sent together all count and the totals never drift below a cent. A new category is added in the same update. Months whose `byCategory` is empty stay so until a `refreshSnapshot()` (delete, edit, or import) rebuilds them.
 
 `byCategory` is an exact decomposition of `expense` — it is populated from expense transactions only, so the per-category totals sum to the month's `expense`. Consumers rely on that to subtract a subset (e.g. savings-group outflow) without re-reading the ledger.
 
@@ -559,6 +559,17 @@ Collection: transactions
 
 The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
 
+These six are in the same position, each covered by a longer or unique index on the same fields (`test/indexes.test.js` keeps the schemas free of them):
+
+```js
+db.snapshots.dropIndex('user_1_yearMonth_-1')
+db.networthsnapshots.dropIndex('user_1_yearMonth_-1')
+db.allocations.dropIndex('user_1')
+db.emailreports.dropIndex('user_1')
+db.projects.dropIndex('user_1')
+db.oauthtokens.dropIndex('user_1')
+```
+
 ---
 
 ### Balance
@@ -617,7 +628,7 @@ Collection: snapshots
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
 
-**Indexes:** `{ user: 1, yearMonth: 1 }` unique, `{ user: 1, yearMonth: -1 }`
+**Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
 ---
 
@@ -656,7 +667,7 @@ an `Allocation` is "handled" and no longer nudged.
 
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
-| `user` | ObjectId | ref: User, required, indexed | |
+| `user` | ObjectId | ref: User, required | |
 | `source` | String | enum: `surplus \| windfall`, required | what prompted the allocation |
 | `sourceKey` | String | required, ≤64 chars | `surplus` → `'YYYY-MM'` of the surplus month; `windfall` → the income transaction id |
 | `goal` | ObjectId | ref: Goal, required | the funded goal |
@@ -735,7 +746,7 @@ when every insight is hidden, so a dismissal can never become invisible.
 **Deliberately not dismissible.** Global insights (runway, forecast, missing bill)
 describe a transient condition that resolves itself, and silencing "balance runs out in
 3 days" for months would be a safety hole. Anomaly-driven surfaces (Spending Alerts, the
-`ml_anomaly` dashboard nudge, the recap's "we flagged N unusual purchases") are a
+`ml_anomaly` dashboard nudge) are a
 separate signal with its own 24h `MLInsight` document keyed on `txCountSnapshot`; a
 dismissal does not change the transaction count, so that document would keep serving.
 Making anomalies dismissible therefore requires filtering the cached document at read
@@ -842,7 +853,7 @@ One reading per user per calendar month — the trend history. `assets` / `liabi
 | `netWorth` | Number | default 0 | `assets − liabilities` |
 | `createdAt` / `updatedAt` | Date | auto | |
 
-**Indexes:** `{ user: 1, yearMonth: 1 }` unique, `{ user: 1, yearMonth: -1 }`
+**Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
 **Endpoints** (all `authenticateJWT` + per-user rate limits):
 
@@ -871,6 +882,7 @@ Collection: preferences
 | `numberFormat` | String | enum: `dot \| comma` | `dot` = 5.000.000; `comma` = 5,000,000 |
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
+| `seasonalTips` | Boolean | default `false` | opt-in for the Ramadan and Lebaran set-aside tip without a rise in the user's own past figures |
 
 ---
 
@@ -1083,7 +1095,7 @@ The category rule is a **blocklist, not an allowlist** — a bill the user filed
 
 Stable sub-monthly repeats (a weekly gym pass, a near-daily coffee) are surfaced separately in `frequent[]` — informational only: no `nextDue`, no alerts, a looser CV ceiling (`0.20`), and, below weekly cadence, a minimum of 5 occurrences before a handful of charges counts as a habit. Blocklisted categories are welcome here; a daily coffee is exactly what the list is for.
 
-`recurring[]` rows also carry `priceHistory[]`: consecutive charges within 2% collapse into one level, so a steady bill yields nothing and only a real step produces `[{ amount, since, until, count }, …]` (most recent 4 levels). It is empty for a bill whose price never moved, because a one-element list is not history. This is what the `price_up` alert cannot say — that alert compares latest against typical and forgets, while the levels are what decide a cancellation.
+`recurring[]` rows also carry `priceHistory[]`: consecutive charges within 2% collapse into one level, so a steady bill yields nothing and only a real step produces `[{ amount, since, until, count }, …]` (most recent 4 levels). It is empty for a bill whose price never moved, because a one-element list is not history. This is what the `price_up` alert cannot say, that alert compares latest against typical and forgets, while the levels are what decide a cancellation. The newest level also sets `typicalAmount` once it holds two charges, so a bill that went up is listed, projected and logged at its new price. One charge at a new price is not enough, and a usage bill rarely repeats an amount within 2%, so both stay on the median.
 
 **`cadence` is a bucket name, not a schedule — never render it raw.** The label comes from the *median* gap, so "biweekly" means the typical gap was 12–16 days, not that the charge lands every two weeks; half the gaps can sit well outside the bucket. The word is also ambiguous: in English "biweekly" reads as both *every two weeks* and *twice a week*, and "bimonthly" the same. `frequent[]` rows therefore carry `intervalDays` (the rounded median gap, as `recurring[]` already did), and the UI renders it through `lib/format.js#cadenceLabel`, which prints the measured gap (`every ~16 days`) when `intervalDays` is present and otherwise spells out the two ambiguous buckets. Keep `cadence` itself unchanged as the machine-readable value — `app/insights/page.js` branches on `cadence !== 'monthly'` and the detector tests assert the exact strings. `services/ml/runway.ts` has its own `cadenceLabel(gap)` with equivalent ranges; it does **not** import `CADENCES`, so the two drift independently.
 
@@ -1114,7 +1126,7 @@ Answers "how much at this particular place", using the merchant dimension recurr
 
 ### Money Recap (`services/ml/recap.ts`)
 
-A rule-based, fully in-process monthly "wrapped" — no LLM, nothing leaves the box. `buildRecap(input)` is a pure function that stitches a plain-language `narrative[]` and a set of stat `tiles[]` out of signals the app already computes: the monthly `Snapshot` (this month vs the one before), the Financial Health score (`computeHealth`, reused from `controllers/gamification.js`), the logging streak, the net-worth reading (`NetWorthSnapshot`), the ML anomaly count (`MLInsight`) and the per-category top mover.
+A rule-based, fully in-process monthly "wrapped", no LLM, nothing leaves the box. `buildRecap(input)` is a pure function that stitches a plain-language `narrative[]` and a set of stat `tiles[]` out of signals the app already computes: the monthly `Snapshot` (this month vs the one before), the Financial Health score (`computeHealth`, reused from `controllers/gamification.js`), the logging streak, the net-worth reading (`NetWorthSnapshot`) and the per-category top mover. It says nothing about unusual purchases, because `MLInsight` is built for the running month only, so a finished month has a count that is missing or stopped early.
 
 Narrative discipline: lines never bake in a formatted amount — they speak in percentages, counts, category names and month labels so they read correctly in any currency. Raw amounts ride only on `tiles`, which the frontend formats via `useFormatAmount()`. Each tile carries `{ key, label, value, format: 'currency'|'percent'|'number', tone, baseline?, count? }`.
 
@@ -1153,15 +1165,15 @@ Graceful degradation: when income cadence can't be read (variable / gig income �
 
 `projectBalance({ asOf, balance, dailyPace, bills, income, horizonDays })` walks the balance forward one day at a time: the everyday pace comes off every day, each recurring bill comes off on its due date and repeats on its own interval (`intervalDays` from `detectRecurring`), and income is added on its cadence dates. Day 0 is the current balance; anything due today lands in the first step. It returns one point per day, checkpoints at 30/60/90 days, the bill and income events it used, the lowest point and the first day below zero.
 
-`computeRunway` runs this walk for both the runway (120 days) and the `projection` it returns (90 days), so the card's "Balance runs out" and the curve can never disagree. Honesty rules: a bill whose due date passed without a charge is reported in `projection.overdueBills` and that instance is not projected (its later cycles are); a bill more than one full cycle late is treated as ended; when income cadence is irregular no income is assumed at all (`incomeAssumed: false`), so the line is the balance if nothing comes in. The card lists every assumption: the pace, the income and dates, and each bill with its dates. Covered by `test/ml.projection.test.js`.
+`computeRunway` runs this walk for both the runway (120 days) and the `projection` it returns (90 days), so the card's "Balance runs out" and the curve can never disagree. `getRunway` sends `status: null` until the user has an entry: a new account has a zero balance too, and that is not running out of money. Honesty rules: a bill whose due date passed without a charge is reported in `projection.overdueBills` and that instance is not projected (its later cycles are); a bill more than one full cycle late is treated as ended; when income cadence is irregular no income is assumed at all (`incomeAssumed: false`), so the line is the balance if nothing comes in. The card lists every assumption: the pace, the income and dates, and each bill with its dates. Covered by `test/ml.projection.test.js`.
 
 ### Seasonal Radar (`helpers/seasonalRadar.ts`)
 
 Learns a user's recurring seasonal spending spikes from their **own monthly `Snapshot` history**, with an in-process Hijri/Ramadan calendar as a cold-start prior for the Ramadan / Lebaran / THR season (the biggest recurring spike for Indonesian users). **No external API and no network** — Hijri dates are a bundled static table (`RAMADAN_SEASON`, the Gregorian month(s) each year's fasting-and-Lebaran spend lands in) and the personal signal is learned entirely from which calendar months the user historically overspends.
 
-- `monthlyProfile(snapshots, excludeYm)` buckets months by calendar month (1–12), takes each month's average expense, and divides by the user's overall monthly average. A month at ≥ `SEASONAL_RATIO` (1.25×) the baseline is a personal spike. The in-progress month is excluded so the spike being judged can't move its own baseline.
+- `monthlyProfile(snapshots, excludeYm)` buckets months by calendar month (1–12), takes each month's average expense, and divides by the user's overall monthly average. A month at ≥ `SEASONAL_RATIO` (1.25×) the baseline is a personal spike. The in-progress month is excluded so the spike being judged can't move its own baseline. The tip on the dashboard is given each month's expense without savings categories.
 - `seasonalContext(snapshots, year, monthNum, excludeYm)` → `{ isSeasonal, ratio, multiplier, source, label }`. Learned spikes win (`source: 'history'`, or `'both'` when the month is also on the Hijri calendar) with the gate multiplier = the observed ratio clamped to `[1.25, 2.0]`; a Hijri-only month (`source: 'hijri'`) gets a modest fixed 1.4× prior. Consumed by both anomaly detectors for the suppression above.
-- `lookAhead(snapshots, { year, month }, horizon = 2)` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. Powers the recommendation nudge below.
+- `lookAhead(snapshots, { year, month }, horizon = 2, { calendar = true })` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. `ownRise` says whether the user spent at least 1.25× their average in that calendar month, or in the past Ramadan and Lebaran months, which move every year. With `calendar: false` a season without that rise is skipped. Powers the recommendation nudge below.
 
 Two consumers: **anomaly suppression** (`getAnomalies` + `services/ml/anomaly.ts`) and the **look-ahead set-aside nudge** in `controllers/recommendation.js`. Covered by `test/seasonalRadar.test.js` and the seasonal cases in `test/ml.anomaly.test.js`.
 
@@ -1572,6 +1584,10 @@ bun run test:file test/auth.integration.test.js   # one file
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
+| `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
+| `yearlyTotals.integration.test.js` | Yearly totals on each entry's own clock, suggestions from the last 180 days |
+| `indexes.test.js` | No schema declares an index that another one already covers |
+| `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
 | `errorReporting.integration.test.js` | A failed request is logged, reported once and answered with a generic 500; unreadable values get a 400; reports are flushed on shutdown |
@@ -1833,7 +1849,7 @@ An hourly sweeper (`services/monthlyReport.js`, started in `app.js`) asks whethe
 
 Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (falling back to `FROM_EMAIL`) so that a spam complaint cannot degrade password-reset deliverability. Spend excludes savings-group outflow via `getSavingsCategoryNames`, so the emailed figure cannot disagree with the app.
 
-**What the report contains.** The email is assembled entirely from documents already on disk — no ledger scan, so the per-user cost stays flat as history grows. `buildReportPayload` reads the target `Snapshot`, the prior month's `Snapshot`, both `NetWorthSnapshot` readings, `User.streakDays`/`longestStreak` and `MLInsight.anomalyCount`, then composes five blocks:
+**What the report contains.** The email is assembled entirely from documents already on disk, no ledger scan, so the per-user cost stays flat as history grows. `buildReportPayload` reads the target `Snapshot`, the prior month's `Snapshot`, both `NetWorthSnapshot` readings and `User.streakDays`/`longestStreak`, then composes five blocks:
 
 | Block | Built by | Source |
 |---|---|---|
@@ -1841,7 +1857,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 | Money in / money out cards, savings rate | `buildMoneyCards`, `buildSummaryLines` | `Snapshot` + `getSavingsCategoryNames` |
 | Where it went (top 5 + rolled-up tail, bars) | `buildCategories` | `Snapshot.byCategory` |
 | Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.js#topMover` |
-| The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak, `MLInsight` |
+| The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak |
 
 `buildComparison` and `buildBadge` reuse `helpers/materiality.ts` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
 
@@ -1885,27 +1901,27 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
 | PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction, measured from the values the update itself replaced, so overlapping edits stay correct; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
 | DELETE | `/api/transaction/:id` | — | ✓ | Delete transaction; balance updated atomically |
-| GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group` |
+| GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group`. `yearly[]` is summed in the database, each entry in the year of its own timezone |
 | GET | `/api/transaction/merchants` | 60/min | ✓ | Top merchants for a period; query: `?year=YYYY&month=M&limit=N&tz=` (`month` omitted = whole year, `limit` defaults to 12 and is clamped to 50). Returns `{ merchants[], oneOff, total, merchantCount, year, month, limit }`. Merchants are grouped on read by the shared `merchantKey()`, savings-group outflow is excluded, and single-transaction merchants are collapsed into `oneOff` — see Merchant analytics |
 | GET | `/api/transaction/anomalies` | 60/min | ✓ | Rule-based anomaly detection (z-score on rolling average) |
 | GET | `/api/transaction/explain` | 60/min | ✓ | Top-5 category breakdown with `pct`, `delta` over two complete windows + its `windowKind`/`windowTotal`/`baseline`/`baselineMonths`, `lumpy`, and `volatility`/`cv` (fixed/semi/flexible/unknown) per category, plus `volatilityBreakdown.categories` (names per class) and `rolling` window totals — see Category volatility section |
 | GET | `/api/transaction/recurring` | 60/min | ✓ | Detected subscriptions/bills: `recurring[]` (merchant, cadence, typicalAmount, monthlyEquivalent, nextDue, confidence), `monthlyTotal`, `count`, and `alerts[]` (missing bill / price jump). Only groups clearing the category-blocklist + amount-stability (CV ≤ 0.12, or ≤ 0.35 for flagged utility categories) + monthly-or-longer-precise-cadence gate appear here or raise alerts. Stable sub-monthly repeats come back separately in `frequent[]` / `frequentMonthlyTotal` (merchant, cadence, `intervalDays`, typicalAmount, monthlyEquivalent, occurrences) — no due dates, never alerted. 13-month window; yearly cadences not detected |
-| GET | `/api/transaction/recap` | 30/min | ✓ | Money Recap, shown in the dashboard's month-turn slot (first 7 days of a month) — rule-based, fully in-process monthly "wrapped". Query: `?month=YYYY-MM` (defaults to the most recent complete month). Returns `{ available, month, monthLabel, materialityFloor, narrative[], tiles[] }` stitched from the monthly Snapshot (this month vs prior), Financial Health score, streak, net-worth delta, ML anomaly count and top category mover. `available:false` with a `reason` until there is ≥1 full prior month. Narrative lines are currency-free; raw amounts ride only on `tiles` for the FE to format |
+| GET | `/api/transaction/recap` | 30/min | ✓ | Money Recap, shown in the dashboard's month-turn slot (first 7 days of a month), rule-based, fully in-process monthly "wrapped". Query: `?month=YYYY-MM` (defaults to the most recent complete month). Returns `{ available, month, monthLabel, materialityFloor, narrative[], tiles[] }` stitched from the monthly Snapshot (this month vs prior), Financial Health score, streak, net-worth delta and top category mover. `available:false` with a `reason` until there is ≥1 full prior month. Narrative lines are currency-free; raw amounts ride only on `tiles` for the FE to format |
 | GET | `/api/transaction/recap/year` | 30/min | ✓ | Year in review. Query: `?year=YYYY&tz=`; the default is the year of the last complete month, or the year before it until the new year has 3 complete months. Returns `{ available, year, inProgress, monthsCovered, coverage[], materialityFloor, narrative[], tiles[], months[], topCategories[], story, fingerprint }`. `story` (from `services/ml/yearStory.ts`) holds the figures the full-screen story tells: totals, longest run of days with an entry, the month that stood out and its cause, savings outflow as `invested`, net worth at each end, up to 3 projects and goals, the same months a year earlier, and a label with the months behind it; anything never recorded is `null` or empty. A project's cost leaves out savings outflow, and its budget is `null` when some of its cost is savings or falls outside the covered months. Goals come only with the default year, and a reached one only when it was also created that year, because a goal keeps no completion date. Reads Snapshots, net-worth readings, projects, goals and the days that have an entry; an old month whose category rows are missing is rebuilt from the ledger first. The running month and months with no transactions are left out, and savings-group outflow is not spending. `fingerprint` hashes the whole payload, so a client holding a rendered copy can tell when it is out of date; display currency is not in the payload, so the client adds that to its own key. `available:false` with a `reason` below 3 complete months |
 | GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, projection, status, note }`, where `projection` is the 90-day balance walk (`points[]`, `checkpoints[]` at 30/60/90, `bills[]`, `income[]`, `overdueBills[]`, `incomeAssumed`, `dailyPace`). Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
 | GET | `/api/transaction/year-over-year` | 30/min | ✓ | A complete month against the same calendar month a year earlier — the only baseline that holds still while a habit moves with the season. Query: `?month=YYYY-MM` (defaults to the most recent complete month). Reads two Snapshots and nothing else. Returns `{ available, yearMonth, baselineYearMonth, monthLabel, baselineLabel, spend, baselineSpend, spendDelta, income, baselineIncome, incomeDelta, materialityFloor, movers[] }`, where `movers[]` is up to 5 categories by absolute delta, each `{ category, total, baselineTotal, delta }`. Spending excludes `group='savings'` categories, subtracted from `byCategory` rather than re-read from the ledger. `available:false` when either month has no Snapshot — never a 100% fall against a zero. Both windows are whole months; a partial current month would read as a collapse in spending |
 | GET | `/api/transaction/active-months` | 60/min | ✓ | List of months with at least one transaction (reads from Snapshots) |
-| PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }` |
+| PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }`. Clears the cached forecast of that month, or of every month with `updateDefault` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
 | POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each; MulterErrors return 400. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
 | GET | `/api/transaction/category` | — | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
-| GET | `/api/transaction/category/suggestions` | — | ✓ | Smart category suggestions based on time of day and past habits |
+| GET | `/api/transaction/category/suggestions` |, | ✓ | Smart category suggestions based on time of day and the last 180 days |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
 | POST | `/api/transaction/category` | — | ✓ | Seed default categories (idempotent) |
 | GET | `/api/transaction/date/:date` | — | ✓ | Transactions on a specific date; `YYYY-MM-DD` |
 | GET | `/api/transaction/range/:start/:end` | 60/min | ✓ | Transactions in date range (`YYYY-MM-DD`) with income/expense summary. Unpaginated — the whole range comes back, which is what the spending calendar needs. Query: `?tz=IANA` bounds the range in the user's zone (defaults to UTC) |
-| POST | `/api/transaction/recommendation` | 30/min per user | ✓ | Affordability verdict; body: `{ monthly, spend }`, query: `?tz=IANA`. Saves nothing: it is a POST so the amounts stay out of server logs and browser history. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashOnHand`, `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
+| POST | `/api/transaction/recommendation` | 30/min per user | ✓ | Affordability verdict; body: `{ monthly, spend }`, query: `?tz=IANA`. Saves nothing: it is a POST so the amounts stay out of server logs and browser history. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashSource: { from: 'networth' \| 'balance', amount, savedAt }` (`savedAt` is when the net worth was last saved, null for the balance) and `liveBalance`, two readings of the same money that are never added together, plus `cashOnHand` (the amount in `cashSource`), `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
 
 **CSV import column mapping (case-insensitive):**
 
@@ -1938,6 +1954,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price }` |
 | GET | `/api/goal/goals` | 60/min | ✓ | List all goals with progress percentage |
 | GET | `/api/goal/goal/:id` | 60/min | ✓ | Goal detail with savings projection |
+| PATCH | `/api/goal/:id` | 30/min | ✓ | Update `description`, `price`, `savedAmount` or `achieve`. `addSavings` adds to the saved amount instead of replacing it, may be negative, and never takes it below 0; sent together with `savedAmount` it is a 400. An amount that is not finite or is above `MAX_AMOUNT`, or a sum above it, is a 400. A goal is achieved when the saved amount covers the price, and stops being achieved when the saved amount drops or the price rises past it |
+| DELETE | `/api/goal/:id` | 20/min | ✓ | Delete a goal |
 
 ### Profile
 
@@ -1945,7 +1963,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 |--------|------|-----------|------|-------------|
 | GET | `/api/profile` | 60/min | ✓ | Profile, preferences, and snapshot summary |
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
-| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails |
+| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips |
 | POST | `/api/email/unsubscribe?token=` | 20/min per IP | — | Turns off `Preference.announcementEmails` for the user the signed token names. No login, because mail apps call it for the one-press unsubscribe button (RFC 8058). POST only: mail scanners open links |
 | GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
 | POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
@@ -1974,6 +1992,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/projects` | 60/min | ✓ | All projects with `spend`, `savingsOutflow`, `txCount`, `remaining`, `byCategory[]`, computed in one aggregate. Returns `data.projects` |
+| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`. 404 for a project of another user |
 | POST | `/api/projects` | 30/min | ✓ | Create; body `{ name, budget, startDate, endDate }`. 201 on success, 409 on a duplicate name for that user |
 | PATCH | `/api/projects/:id` | 30/min | ✓ | Patch `name`, `budget`, `endDate` or `closed`. `startDate` is deliberately immutable: moving it would change what a past date-range tag meant |
 | DELETE | `/api/projects/:id` | 30/min | ✓ | Clears the tag off every tagged transaction, then deletes the project. Never deletes a transaction |
@@ -2002,7 +2021,7 @@ nothing is indistinguishable from a broken feature. See the
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
-| GET | `/api/gamification/summary` | 30/min | ✓ | Streak count, budget win, goal ring progress, and `health` — the Financial Health Score (0–100 + band + per-pillar breakdown) |
+| GET | `/api/gamification/summary` | 30/min | ✓ | Streak count, budget win, goal ring progress, and `health`, the Financial Health Score (0–100 + band + per-pillar breakdown). Its emergency part uses the net worth `emergency_fund` rows when there are any, as the planner does, and the balance otherwise |
 
 ### Recommendations (smart nudges)
 
@@ -2089,9 +2108,10 @@ any user hide the tool. The zakatable-asset and deductible-liability type lists 
 in `helpers/zakat.ts` and are keyed to the `NetWorth` holding `type` enum.
 
 The **Seasonal Radar look-ahead** nudge follows the same suppression contract:
-Seasonal Radar's `lookAhead()` pre-warns before a personal seasonal spike
-(Ramadan/Lebaran/holidays, learned from snapshot history) with a suggested
-set-aside; it is suppressed once the user has a `Goal` reading as a seasonal fund
+Seasonal Radar's `lookAhead()` pre-warns before a season in which the user's own past
+figures rose, or before Ramadan and Lebaran when `Preference.seasonalTips` is on. A
+user with neither never gets it, and the text says the month may cost more, not that
+it will. It is suppressed once the user has a `Goal` reading as a seasonal fund
 (`/ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i`), and its CTA opens the
 goal planner prefilled with that description + target so the suppressing state is one
 click away.
@@ -2214,7 +2234,7 @@ Cents show only when an amount has some, and never for IDR or a currency without
 
 Typed text is read in the field's own format. In a currency without cents, typed cents stay on screen until the field loses focus and are never part of the value. Text that fills the whole field at once (a paste, a keyboard's clipboard, autofill) goes through `parsePastedAmount()`, which reads the text by itself: a last separator with one or two digits after it marks cents, and `1.500` or `1,500` is always 1500. A paste into the middle of an amount is treated as typing.
 
-The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Project totals, windfalls and the surplus nudge keep cents too. The `spent` and `remaining` figures of a group budget are still whole numbers.
+The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Every figure read back from the ledger keeps them too: snapshots, analytics, group budgets, project totals, both recaps and the assistant tools. Percentages stay whole, and so do estimates: the forecast (the affordability check compares in cents), the runway and its projection, bill costs per month, zakat and suggested amounts. An average of whole amounts can carry decimals in the response, which the browser drops for a currency without cents. The monthly email rounds for display.
 
 ### Page weight
 
