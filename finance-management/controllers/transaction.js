@@ -32,6 +32,7 @@ const {
     MAX_DESCRIPTION_LENGTH,
     MAX_CATEGORY_LENGTH,
     MAX_AMOUNT,
+    sanitizeText,
     AddTransactionRequestDTO,
     AddTransactionResponseDTO,
     GetTransactionsResponseDTO,
@@ -433,7 +434,7 @@ const patchTransaction = async (req, res) => {
             update.description = description.trim();
         }
         if (category !== undefined) {
-            if (typeof category !== 'string' || !category.trim()) {
+            if (typeof category !== 'string' || !sanitizeText(category)) {
                 return res.status(400).json(BaseResponseDTO.error('category must be a non-empty string'));
             }
             if (category.trim().length > MAX_CATEGORY_LENGTH) {
@@ -1159,8 +1160,7 @@ const importCsv = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('CSV import completed', { files: fileResults, ...totals }));
 
     } catch (error) {
-        logger.error(`Import CSV error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        fail(res, error);
     } finally {
         importsRunning.delete(user.id);
     }

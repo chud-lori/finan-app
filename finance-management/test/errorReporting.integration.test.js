@@ -6,10 +6,12 @@ const http = require('http');
 const path = require('path');
 const mongoose = require('mongoose');
 const Sentry = require('@sentry/node');
+const { OAuth2Client } = require('google-auth-library');
 const server = require('./server');
 
 const logger = require('../helpers/logger');
 const OAuthToken = require('../models/oauthToken.model');
+const Category = require('../models/category.model');
 const Session = require('../models/session.model');
 const Transaction = require('../models/transaction.model');
 const User = require('../models/user.model');
@@ -37,7 +39,7 @@ const withDatabaseDown = async (run) => {
     const refuse = () => Promise.reject(new Error('private detail'));
     const patches = [
         [mongoose.Query.prototype, 'exec', (original) => function exec(...args) {
-            return this.model === Session ? original.apply(this, args) : refuse();
+            return this.model === Session && this.op === 'findOne' ? original.apply(this, args) : refuse();
         }],
         [mongoose.Aggregate.prototype, 'exec', () => refuse],
         [mongoose.mongo.Collection.prototype, 'insertOne', () => refuse],
@@ -132,6 +134,29 @@ describe('Reporting a failed request', () => {
         ['put', '/api/transaction/budget/2026-01', { amount: 5 }],
         ['get', '/api/transaction/ml-insights'],
         ['post', '/api/transaction/ml-insights/refresh'],
+        ['patch', '/api/auth/password', { currentPassword: 'password123', newPassword: 'password456' }],
+        ['post', '/api/auth/logout'],
+        ['post', '/api/auth/logout-all'],
+        ['get', '/api/auth/sessions'],
+        ['delete', `/api/auth/sessions/${ID}`],
+        ['get', '/api/auth/connectors'],
+        ['delete', `/api/auth/connectors/${ID}`],
+        ['delete', '/api/auth/account'],
+    ];
+
+    // Reached without a session, so the report names no user. The last value is the reply they already gave.
+    const SIGNED_OUT_REQUESTS = [
+        ['post', '/api/auth/register', { name: 'New', username: 'newuser', email: 'new@example.com', password: 'password123' }, 500],
+        ['post', '/api/auth/login', { identifier: 'new@example.com', password: 'password123' }, 500],
+        ['post', '/api/auth/forgot-password', { email: 'new@example.com' }, 200],
+        ['post', '/api/auth/resend-verification', { email: 'new@example.com' }, 200],
+        ['post', '/api/auth/reset-password', { token: 'abc', newPassword: 'password456' }, 500],
+        ['get', '/api/auth/verify-email/abc', undefined, 500],
+        ['get', '/oauth/authorize?client_id=abc', undefined, 500],
+        ['post', '/oauth/authorize', { client_id: 'abc' }, 500],
+        ['post', '/oauth/token', { client_id: 'abc' }, 500],
+        ['post', '/oauth/register', { redirect_uris: ['https://client.example/cb'] }, 500],
+        ['post', '/oauth/revoke', { token: 'abc' }, 200],
     ];
 
     it('logs it, reports it once and answers without internal text', async () => {
@@ -150,6 +175,53 @@ describe('Reporting a failed request', () => {
             expect(reported[0].user, name).to.deep.equal({ id: String(_id) });
             expect(logged.some((line) => line.includes('private detail')), name).to.equal(true);
         }
+    });
+
+    it('reports the sign-in and connector routes once, with the reply they already gave', async () => {
+        for (const [method, url, body, status] of SIGNED_OUT_REQUESTS) {
+            const name = `${method} ${url}`;
+            reported.length = 0;
+            logged.length = 0;
+            const res = await withDatabaseDown(() => call('', [method, url, body]));
+
+            expect(res, name).to.have.status(status);
+            expect(res.text, name).to.not.include('private detail');
+            expect(reported.map((e) => e.exception.values[0].value), name).to.deep.equal(['private detail']);
+            expect(logged.some((line) => line.includes('private detail')), name).to.equal(true);
+        }
+    });
+
+    it('reports a failed CSV import once', async () => {
+        const cookie = await signIn();
+        const res = await withDatabaseDown(() => chai.request(server).post('/api/transaction/import/csv').set('Cookie', cookie)
+            .attach('files', Buffer.from('Date,Description,Category,Type,Amount\n2026-01-05,Lunch,food,expense,5\n'), 'a.csv'));
+        expect(res).to.have.status(500);
+        expect(reported.map((e) => e.exception.values[0].value)).to.deep.equal(['private detail']);
+    });
+
+    it('reports a failed Google sign-in, but not a refused credential', async () => {
+        const { verifyIdToken } = OAuth2Client.prototype;
+        const send = () => call('', ['post', '/api/auth/google/verify', { credential: 'abc' }]);
+        try {
+            OAuth2Client.prototype.verifyIdToken = () => Promise.reject(new Error('Wrong number of segments in token'));
+            expect(await send()).to.have.status(401);
+            expect(reported).to.have.length(0);
+
+            OAuth2Client.prototype.verifyIdToken = () => Promise.reject(new mongoose.Error('private detail'));
+            expect(await send()).to.have.status(500);
+            expect(reported).to.have.length(1);
+        } finally { OAuth2Client.prototype.verifyIdToken = verifyIdToken; }
+    });
+
+    it('answers 409 when an account is taken between the check and the save', async () => {
+        const { save } = User.prototype;
+        User.prototype.save = () => Promise.reject(Object.assign(new Error('duplicate key'), { code: 11000 }));
+        let res;
+        try {
+            res = await call('', ['post', '/api/auth/register', { name: 'New', username: 'newuser', email: 'new@example.com', password: 'password123' }]);
+        } finally { User.prototype.save = save; }
+        expect(res).to.have.status(409);
+        expect(reported).to.have.length(0);
     });
 
     it('names the route in the report, not the address that was asked for', async () => {
@@ -194,6 +266,7 @@ describe('Reporting a failed request', () => {
         const cookie = await signIn();
         await call(cookie, ['post', '/api/transaction', ENTRY]);
         const entryId = (await Transaction.findOne().lean())._id;
+        const categoryId = (await Category.findOne().lean())._id;
         for (const request of [
             ['get', '/api/goal/goal/abc'],
             ['patch', '/api/goal/abc', { savedAmount: 5 }],
@@ -214,6 +287,11 @@ describe('Reporting a failed request', () => {
             ]),
             ...[{ amount: { toString: 1 } }, { amount: true }, { time: { toString: 1 } }, { time: ENTRY.time, transaction_timezone: { a: 1 } }]
                 .map((patch) => ['patch', `/api/transaction/${entryId}`, patch]),
+            ['patch', `/api/transaction/${entryId}`, { category: '<b></b>' }],
+            ['patch', `/api/category/${categoryId}/rename`, { name: '<b></b>' }],
+            ...[undefined, 5, { a: 1 }, ''].map((currentPassword) => ['patch', '/api/auth/password', { currentPassword, newPassword: 'password456' }]),
+            ['patch', '/api/auth/password', { currentPassword: 'password123', newPassword: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }],
+            ...[{ a: 1 }, 5, ['abc']].map((token) => ['post', '/api/auth/reset-password', { token, newPassword: 'password456' }]),
         ]) {
             const res = await call(cookie, request);
             expect(res, `${request[1]} ${JSON.stringify(request[2])}`).to.have.status(400);
