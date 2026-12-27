@@ -3,7 +3,7 @@ const winston = require('winston');
 const { Writable } = require('stream');
 const logger = require('../helpers/logger');
 
-describe('helpers/logger — output', () => {
+describe('helpers/logger, output', () => {
     it('writes to the console only', () => {
         expect(logger.transports.map(t => t.constructor.name)).to.deep.equal(['Console']);
     });
