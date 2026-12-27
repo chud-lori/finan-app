@@ -10,7 +10,7 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         'token', 'tokenhash', 'secret',
         'email', 'identifier',
         'access_token', 'refresh_token', 'client_secret',
-        'code', 'code_verifier', 'consent_token',
+        'code', 'code_verifier', 'consent_token', 'credential',
     ]);
     const scrub = (obj) => {
         if (!obj || typeof obj !== 'object') return obj;
