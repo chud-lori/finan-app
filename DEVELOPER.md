@@ -1501,6 +1501,9 @@ Run this on the computer that has the private key, in `bash`. The key and the de
 F=finan-YYYYMMDD-HHMMSSZ.archive.gz.age
 ssh ubuntu@your-vps "sudo cat /var/backups/finan/$F" > "$F"     # or download it from the bucket
 
+# Go on only when this prints "file ok". The next command lists every collection even for a damaged file:
+age -d -i finan-backup-key.txt "$F" | gzip -t && echo "file ok"
+
 # Check only, writes nothing:
 age -d -i finan-backup-key.txt "$F" | ssh ubuntu@your-vps "$(declare -f finan_restore); finan_restore --dryRun --verbose" 2>&1 | grep 'found collection'
 
