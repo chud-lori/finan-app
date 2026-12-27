@@ -10,8 +10,11 @@ chai.use(chaiHttp);
 
 describe('Budget change invalidates the cached ML forecast', () => {
     let authCookie;
+    const realNow = moment.now;
 
     beforeEach(async () => {
+        // No forecast exists on days 1 to 3, so the month is read from a fixed mid-month date.
+        moment.now = () => Date.UTC(2026, 2, 15, 12);
         const creds = {
             name: 'Budget Cache', username: 'budgetcache',
             email: 'budgetcache@example.com', password: 'password123',
@@ -20,6 +23,10 @@ describe('Budget change invalidates the cached ML forecast', () => {
         const login = await chai.request(server).post('/api/auth/login')
             .send({ username: creds.username, password: creds.password });
         authCookie = login.headers['set-cookie'];
+    });
+
+    afterEach(() => {
+        moment.now = realNow;
     });
 
     // The forecast needs at least four distinct days of spend to produce a pace.
