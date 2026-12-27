@@ -6,7 +6,7 @@ export const metadata = {
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+    <div data-no-app-nav className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
       <div className="text-center max-w-sm">
         <div className="text-8xl font-black text-teal-600 mb-4 tracking-tight">404</div>
         <h1 className="text-2xl font-bold text-gray-900 mb-2">Page not found</h1>

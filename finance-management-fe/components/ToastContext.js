@@ -66,9 +66,10 @@ const ICONS = {
 };
 
 function ToastContainer({ toasts, onDismiss }) {
-  if (toasts.length === 0) return null;
+  // Always mounted: a screen reader only announces changes inside a live region it already knows.
   return (
-    <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none">
+    <div role="status" aria-atomic="false" data-toasts
+      className="fixed inset-x-4 sm:left-auto sm:w-full sm:max-w-sm bottom-[calc(6rem+env(safe-area-inset-bottom))] md:bottom-4 z-[9999] flex flex-col gap-2 pointer-events-none">
       {toasts.map(t => (
         <div
           key={t.id}
