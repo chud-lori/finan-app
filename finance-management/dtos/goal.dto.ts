@@ -1,4 +1,8 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
+import { MAX_AMOUNT } from './transaction.dto';
+
+const isAmount = (value: unknown, min: number): boolean =>
+    typeof value === 'number' && value >= min && value <= MAX_AMOUNT;
 
 const GOAL_KINDS = ['general', 'emergency'];
 
@@ -22,11 +26,11 @@ export class AddGoalRequestDTO extends BaseRequestDTO {
         if (!this.description || typeof this.description !== 'string' || !this.description.trim()) {
             errors.push('Description is required and must be a non-empty string');
         }
-        if (this.price === undefined || typeof this.price !== 'number' || this.price <= 0) {
-            errors.push('Price is required and must be a positive number');
+        if (!isAmount(this.price, 0) || this.price === 0) {
+            errors.push(`Price is required and must be a positive number up to ${MAX_AMOUNT}`);
         }
-        if (this.savedAmount !== undefined && (typeof this.savedAmount !== 'number' || this.savedAmount < 0)) {
-            errors.push('savedAmount must be a non-negative number');
+        if (this.savedAmount !== undefined && !isAmount(this.savedAmount, 0)) {
+            errors.push(`savedAmount must be a number between 0 and ${MAX_AMOUNT}`);
         }
         return errors;
     }
@@ -50,14 +54,12 @@ export class UpdateGoalRequestDTO extends BaseRequestDTO {
 
     validate(): string[] {
         const errors: string[] = [];
-        if (this.savedAmount !== undefined) {
-            if (typeof this.savedAmount !== 'number' || this.savedAmount < 0) {
-                errors.push('savedAmount must be a non-negative number');
-            }
+        if (this.savedAmount !== undefined && !isAmount(this.savedAmount, 0)) {
+            errors.push(`savedAmount must be a number between 0 and ${MAX_AMOUNT}`);
         }
         if (this.addSavings !== undefined) {
-            if (!Number.isFinite(this.addSavings)) {
-                errors.push('addSavings must be a number');
+            if (!isAmount(this.addSavings, -MAX_AMOUNT)) {
+                errors.push(`addSavings must be a number between -${MAX_AMOUNT} and ${MAX_AMOUNT}`);
             } else if (this.savedAmount !== undefined) {
                 errors.push('Send savedAmount or addSavings, not both');
             }
@@ -68,8 +70,8 @@ export class UpdateGoalRequestDTO extends BaseRequestDTO {
         if (this.description !== undefined && (typeof this.description !== 'string' || !this.description.trim())) {
             errors.push('description must be a non-empty string');
         }
-        if (this.price !== undefined && (typeof this.price !== 'number' || this.price <= 0)) {
-            errors.push('price must be a positive number');
+        if (this.price !== undefined && (!isAmount(this.price, 0) || this.price === 0)) {
+            errors.push(`price must be a positive number up to ${MAX_AMOUNT}`);
         }
         return errors;
     }

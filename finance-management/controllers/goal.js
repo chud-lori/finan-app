@@ -1,6 +1,7 @@
 const Goal = require('../models/goal.model');
 const cache = require('../helpers/cache');
 const { toCents } = require('../helpers/toCents');
+const { MAX_AMOUNT } = require('../dtos/transaction.dto');
 const {
     AddGoalRequestDTO,
     UpdateGoalRequestDTO,
@@ -86,11 +87,15 @@ const updateGoal = async (req, res) => {
         if (dto.achieve !== undefined) set.achieve = dto.achieve;
 
         // One update from the stored amounts, so additions sent together all count.
+        const own = { _id: req.params.id, user: req.user.id };
         const goal = await Goal.findOneAndUpdate(
-            { _id: req.params.id, user: req.user.id },
+            dto.addSavings > 0 ? { ...own, $expr: { $lte: [nextSaved, MAX_AMOUNT] } } : own,
             [{ $set: set }],
             { returnDocument: 'after', updatePipeline: true }
         );
+        if (!goal && dto.addSavings > 0 && await Goal.exists(own)) {
+            return res.status(400).json(BaseResponseDTO.error(`The saved amount must stay at ${MAX_AMOUNT} or less`));
+        }
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
 
         cache.invalidateUser(req.user.id);
