@@ -127,7 +127,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
-│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
+│   │   ├── requestErrors.js        ← rejected handlers, fail() for caught errors, reportAndExit() for a crash
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -1574,6 +1574,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `errorReporting.integration.test.js` | A failed request is logged, reported once and answered with a generic 500; unreadable values get a 400; reports are flushed on shutdown |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
@@ -2363,7 +2364,7 @@ Two separate Sentry projects:
 | Backend (Express) | `@sentry/node` | `SENTRY_DSN` | Runtime — add to `.env`, recreate container |
 | Frontend (Next.js) | `@sentry/nextjs` | `NEXT_PUBLIC_SENTRY_DSN` | **Build-time** — set as GitHub Actions variable, triggers on next image build |
 
-**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` also calls `Sentry.captureException()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
+**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` and `unhandledRejection` report through `helpers/requestErrors.js#reportAndExit`, which waits up to 2 seconds for the report to leave before it exits. A controller that catches an error answers with `fail(res, error, message)` from the same file: the reason goes to the log and Sentry with the route pattern and the user id, the client gets only `message`, and a value Mongoose cannot read as an id, date or number is answered with a 400 instead. Code that shapes its own reply, such as the MCP controller, calls `reportError()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
 
 **Frontend:** `sentry.client.config.js` initialises Session Replay (5% of sessions, 100% on error). `instrumentation.js` initialises the server SDK via the Next.js instrumentation hook.
 

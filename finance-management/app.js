@@ -70,7 +70,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const connectDB = require("./config/db");
 const csrfGuard = require('./middleware/csrfGuard');
-const { handleRequestError } = require('./helpers/requestErrors');
+const { handleRequestError, reportAndExit } = require('./helpers/requestErrors');
 const {PORT: port, HOST: host, FE_URL} = require("./config/keys");
 const logger = require("./helpers/logger");
 const { verifyMailer } = require('./helpers/mailer');
@@ -81,6 +81,8 @@ const app = express();
 
 // Without this req.ip is nginx's address and the per-IP rate limiter buckets everyone under one key.
 app.set('trust proxy', 1);
+// Every query value is then a string or a list of strings, never an object.
+app.set('query parser', 'simple');
 
 logger.stream = {
     write: function(message, encoding){
@@ -185,19 +187,11 @@ app.use('/mcp', mcpRoutes);
 Sentry.setupExpressErrorHandler(app);
 app.use(handleRequestError);
 
-process.on('uncaughtException', (e) => {
-    Sentry.captureException(e);
-    console.error(e);
-    process.exit(10);
-});
+process.on('uncaughtException', (error) => reportAndExit(error, 10));
 
 // Bun exits on an unhandled rejection without running the uncaughtException handler,
 // so without this the container restarts and Sentry never sees why.
-process.on('unhandledRejection', (reason) => {
-    Sentry.captureException(reason);
-    console.error(reason);
-    process.exit(11);
-});
+process.on('unhandledRejection', (reason) => reportAndExit(reason, 11));
 
 const start = async () => {
     if (process.env.NODE_ENV !== 'test') {

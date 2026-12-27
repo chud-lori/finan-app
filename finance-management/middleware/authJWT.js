@@ -2,6 +2,7 @@ const crypto  = require('crypto');
 const jwt     = require('jsonwebtoken');
 const { SECRET_TOKEN } = require('../config/keys');
 const Session = require('../models/session.model');
+const { fail } = require('../helpers/requestErrors');
 
 const authenticateJWT = async (req, res, next) => {
     const token = req.cookies?.token;
@@ -19,8 +20,8 @@ const authenticateJWT = async (req, res, next) => {
     let session;
     try {
         session = await Session.findOne({ tokenHash }).lean();
-    } catch {
-        return res.status(500).json({ message: 'Auth check failed' });
+    } catch (error) {
+        return fail(res, error, 'Auth check failed');
     }
 
     if (!session) {

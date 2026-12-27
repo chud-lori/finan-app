@@ -2,7 +2,7 @@ const moment = require('moment-timezone');
 const NetWorth = require('../models/netWorth.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const Balance = require('../models/balance.model');
-const logger = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const cache = require('../helpers/cache');
 const {
     UpdateNetWorthRequestDTO,
@@ -38,8 +38,7 @@ const getNetWorth = async (req, res) => {
 
         return res.json(BaseResponseDTO.success('Net worth retrieved', payload));
     } catch (err) {
-        logger.error(`Get net worth error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to get net worth'));
+        return fail(res, err, 'Failed to get net worth');
     }
 };
 
@@ -80,8 +79,7 @@ const updateNetWorth = async (req, res) => {
 
         return res.json(BaseResponseDTO.success('Net worth updated', payload));
     } catch (err) {
-        logger.error(`Update net worth error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to update net worth'));
+        return fail(res, err, 'Failed to update net worth');
     }
 };
 
@@ -105,8 +103,7 @@ const getNetWorthHistory = async (req, res) => {
             new NetWorthHistoryResponseDTO(snapshots.reverse())
         ));
     } catch (err) {
-        logger.error(`Get net worth history error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to get net worth history'));
+        return fail(res, err, 'Failed to get net worth history');
     }
 };
 
