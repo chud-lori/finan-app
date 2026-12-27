@@ -6,7 +6,8 @@ import AuthGuard from '@/components/AuthGuard';
 import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getTransactions, updatePreferences } from '@/lib/api';
-import { CURRENCIES, amountInputMode, amountToInput, currencySymbol, formatAmountInput, parseAmountInput, toTitleCase } from '@/lib/format';
+import MoneyInput from '@/components/MoneyInput';
+import { CURRENCIES, currencySymbol, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
@@ -396,7 +397,7 @@ export default function AddPage() {
   const router = useRouter();
   const toast = useToast();
   const amountRef = useRef(null);
-  const { currency, numberFormat, applyPreferences } = useCurrency();
+  const { currency, applyPreferences } = useCurrency();
   const [categories, setCategories]   = useState([]);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -407,7 +408,7 @@ export default function AddPage() {
     const prefill = takeAddPrefill();
     return {
       description: prefill?.description ?? '',
-      amount: prefill ? amountToInput(prefill.amount, currency, numberFormat) : '',
+      amount: prefill?.amount ?? 0,
       type: prefill?.type ?? 'expense',
       category: prefill?.category?.toLowerCase() ?? '',
       categoryFilled: false, // true when a past entry chose it, so the next one may replace it
@@ -454,7 +455,7 @@ export default function AddPage() {
       const res = await updatePreferences({ currency: code });
       applyPreferences(res.data);
       // Cleared, not converted: "1.500" is a different number in another currency.
-      setForm(f => ({ ...f, amount: '' }));
+      setForm(f => ({ ...f, amount: 0 }));
     } catch (err) {
       setError(err.message || 'Failed to save the currency');
     } finally {
@@ -474,7 +475,7 @@ export default function AddPage() {
       const payload = {
         description: form.description,
         category:    form.category.trim().toLowerCase(),
-        amount:      parseAmountInput(form.amount, currency, numberFormat),
+        amount:      form.amount,
         type:        form.type,
         time:        timeValue,
         transaction_timezone: tz,
@@ -482,7 +483,7 @@ export default function AddPage() {
       };
       await addTransaction(payload);
       if (addAnother) {
-        setForm(f => ({ ...f, amount: '', description: '', category: '' }));
+        setForm(f => ({ ...f, amount: 0, description: '', category: '' }));
         setSavedCount(n => n + 1);
         toast('Transaction added');
         amountRef.current?.focus();
@@ -549,14 +550,12 @@ export default function AddPage() {
                   <Field label={`Amount (${currency})`}>
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">{currencySymbol(currency)}</span>
-                      <input
+                      <MoneyInput
                         ref={amountRef}
-                        type="text"
-                        inputMode={amountInputMode(currency)}
                         aria-label="Amount"
                         required
                         value={form.amount}
-                        onChange={(e) => setForm({ ...form, amount: formatAmountInput(e.target.value, currency, numberFormat) })}
+                        onChange={(amount) => setForm(f => ({ ...f, amount }))}
                         placeholder="0"
                         className="w-full pl-12 pr-4 py-4 rounded-xl border border-gray-300 text-2xl font-bold text-gray-900 placeholder:text-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white"
                       />

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import LoadFailed from '@/components/LoadFailed';
+import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import DateTimePicker from '@/components/DateTimePicker';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
@@ -32,7 +33,7 @@ function ErrorNote({ children }) {
 
 function NewProjectCard({ onCreated }) {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', budget: '', startDate: '', endDate: '' });
+  const [form, setForm] = useState({ name: '', budget: 0, startDate: '', endDate: '' });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const set = (key) => (e) => setForm(f => ({ ...f, [key]: e.target.value }));
@@ -45,7 +46,7 @@ function NewProjectCard({ onCreated }) {
     setError(null);
     try {
       await createProject(body);
-      setForm({ name: '', budget: '', startDate: '', endDate: '' });
+      setForm({ name: '', budget: 0, startDate: '', endDate: '' });
       setOpen(false);
       await onCreated();
     } catch (err) {
@@ -91,7 +92,7 @@ function NewProjectCard({ onCreated }) {
           </div>
           <div>
             <label htmlFor="project-budget" className={LABEL}>Budget (optional)</label>
-            <input id="project-budget" type="number" min="0" inputMode="numeric" value={form.budget} onChange={set('budget')} placeholder="Leave blank for no budget" className={`${INPUT} tabular-nums`} />
+            <MoneyInput id="project-budget" value={form.budget} onChange={budget => setForm(f => ({ ...f, budget }))} placeholder="Leave blank for no budget" className={`${INPUT} tabular-nums`} />
             <p className="mt-1.5 text-xs text-gray-400 dark:text-slate-500">
               Without a budget the project still totals your spending. It just will not judge it.
             </p>

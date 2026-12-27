@@ -1,22 +1,22 @@
 'use client';
 import { useState } from 'react';
+import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import { useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { setBalance } from '@/lib/api';
-import { amountInputMode, formatAmountInput, parseAmountInput } from '@/lib/format';
+import { toCents } from '@/lib/format';
 
 export default function BalanceCard({ balance, checking, onCheck, onSaved }) {
-  const { currency, numberFormat, formatAmount } = useCurrency();
+  const { formatAmount } = useCurrency();
   const toast = useToast();
-  const [input, setInput] = useState('');
+  const [actual, setActual] = useState(null); // null while the field is empty
   const [saving, setSaving] = useState(false);
 
-  const actual = input ? parseAmountInput(input, currency, numberFormat) : null;
-  const difference = actual === null ? 0 : Math.round((actual - balance) * 100) / 100;
+  const difference = actual === null ? 0 : toCents(actual - balance);
 
   const close = () => {
-    setInput('');
+    setActual(null);
     onCheck(false);
   };
 
@@ -55,14 +55,11 @@ export default function BalanceCard({ balance, checking, onCheck, onSaved }) {
       {checking && (
         <form onSubmit={save} onKeyDown={e => { if (e.key === 'Escape') close(); }} className="mt-3 space-y-2">
           <label htmlFor="actual-balance" className="block text-xs text-gray-500">How much do you have right now?</label>
-          <input
+          <MoneyInput
             id="actual-balance"
             autoFocus
-            type="text"
-            inputMode={amountInputMode(currency)}
-            autoComplete="off"
-            value={input}
-            onChange={e => setInput(formatAmountInput(e.target.value, currency, numberFormat))}
+            value={actual}
+            onChange={(amount, text) => setActual(text ? amount : null)}
             placeholder="0"
             className="w-full text-base sm:text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500"
           />

@@ -7,11 +7,12 @@ import AuthGuard from '@/components/AuthGuard';
 import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { dailyAllowance } from '@/lib/dailyAllowance';
-import { formatDate, hasCents, toTitleCase } from '@/lib/format';
+import { amountToInput, formatDate, hasCents, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
 import BalanceCard from '@/components/BalanceCard';
+import MoneyInput from '@/components/MoneyInput';
 import { useToast } from '@/components/ToastContext';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import BannerSlot from '@/components/BannerSlot';
@@ -231,7 +232,7 @@ export default function DashboardPage() {
   const [monthsFailed, setMonthsFailed] = useState(false);
   const [categories,   setCategories]   = useState([]);
   const [editingId,    setEditingId]     = useState(null);
-  const [editValues,   setEditValues]    = useState({ description: '', category: '', amount: '' });
+  const [editValues,   setEditValues]    = useState({ description: '', category: '', amount: 0 });
   const [editSaving,   setEditSaving]    = useState(false);
 
   useEffect(() => {
@@ -279,7 +280,7 @@ export default function DashboardPage() {
     setEditValues({
       description: t.description,
       category:    t.category,
-      amount:      String(t.amount ?? ''),
+      amount:      t.amount,
       time:        toLocalInput(t.time, t.transaction_timezone),
     });
   };
@@ -288,8 +289,8 @@ export default function DashboardPage() {
 
   const saveEdit = async (id) => {
     const original = data?.transactions?.find(t => (t.id || t._id) === id);
-    const amount   = Number(editValues.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const amount   = editValues.amount;
+    if (!amount) {
       toast('Enter a valid amount', 'error');
       return;
     }
@@ -630,11 +631,10 @@ export default function DashboardPage() {
                           className="w-full text-base border border-teal-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
                         />
                         <div className="flex gap-2">
-                          <input
-                            type="number"
-                            inputMode="decimal"
+                          <MoneyInput
                             value={editValues.amount}
-                            onChange={e => setEditValues(v => ({ ...v, amount: e.target.value }))}
+                            onChange={amount => setEditValues(v => ({ ...v, amount }))}
+                            aria-label="Amount"
                             placeholder="Amount"
                             className="flex-1 min-w-0 text-base border border-teal-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
@@ -687,7 +687,7 @@ export default function DashboardPage() {
                           </svg>
                         </button>
                         {/* Edit */}
-                        <button onClick={() => startEdit(t)}
+                        <button onClick={() => startEdit(t)} aria-label={`Edit ${t.description}`}
                           className="p-2 shrink-0 text-gray-300 hover:text-teal-500 active:text-teal-600 transition-colors">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -771,11 +771,10 @@ export default function DashboardPage() {
                             isEditing ? 'text-gray-800' : t.type === 'income' ? 'text-emerald-600' : 'text-rose-600'
                           }`}>
                             {isEditing ? (
-                              <input
-                                type="number"
-                                inputMode="decimal"
+                              <MoneyInput
                                 value={editValues.amount}
-                                onChange={e => setEditValues(v => ({ ...v, amount: e.target.value }))}
+                                onChange={amount => setEditValues(v => ({ ...v, amount }))}
+                                aria-label="Amount"
                                 onKeyDown={e => { if (e.key === 'Enter') saveEdit(tid); if (e.key === 'Escape') cancelEdit(); }}
                                 className="w-24 text-right text-sm border border-teal-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500"
                               />
@@ -817,7 +816,7 @@ export default function DashboardPage() {
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                                   </svg>
                                 </button>
-                                <button onClick={() => startEdit(t)}
+                                <button onClick={() => startEdit(t)} aria-label={`Edit ${t.description}`}
                                   className="p-1.5 rounded-lg text-gray-400 hover:text-teal-600 hover:bg-teal-50 transition-colors"
                                   title="Edit">
                                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -880,9 +879,9 @@ function StatCard({ label, value, icon, tip }) {
 
 function BudgetCard({ expense, budget, perDay, month, onSaved }) {
   const formatAmount = useFormatAmount();
-  const { numberFormat } = useCurrency();
+  const { currency, numberFormat } = useCurrency();
   const [editing, setEditing]         = useState(false);
-  const [input, setInput]             = useState('');
+  const [input, setInput]             = useState(0);
   const [updateDefault, setUpdateDefault] = useState(true);
   const [saved, setSaved]             = useState(false);
   const [saving, setSaving]           = useState(false);
@@ -893,25 +892,20 @@ function BudgetCard({ expense, budget, perDay, month, onSaved }) {
   const barColor = pct === null ? 'bg-gray-200' : over ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-400' : 'bg-emerald-500';
   const pctColor = pct === null ? '' : over ? 'text-rose-600' : pct >= 80 ? 'text-amber-600' : 'text-emerald-600';
 
-  const fmtInput  = (n) => new Intl.NumberFormat(numberFormat === 'comma' ? 'en-US' : 'id-ID', { style: 'decimal' }).format(Number(n));
-  const parseInput = (s) => Number(String(s).replace(/[^0-9]/g, ''));
-
   const startEdit = () => {
-    setInput(budget > 0 ? fmtInput(budget) : '');
+    setInput(budget);
     setUpdateDefault(true);
     setSaved(false);
     setEditing(true);
   };
 
   const handleSave = async () => {
-    const val = parseInput(input);
-    if (isNaN(val) || val < 0) return;
     setSaving(true);
     try {
-      await setBudget(month, Math.round(val), updateDefault);
+      await setBudget(month, input, updateDefault);
       await onSaved();
       setEditing(false);
-      setSaved({ amount: Math.round(val), wasDefault: updateDefault });
+      setSaved({ amount: input, wasDefault: updateDefault });
       setTimeout(() => setSaved(false), 4000);
     } catch (e) {
       alert(e.message);
@@ -939,18 +933,14 @@ function BudgetCard({ expense, budget, perDay, month, onSaved }) {
       {editing ? (
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <input
+            <MoneyInput
               autoFocus
-              type="text"
-              inputMode="numeric"
+              aria-label="Budget for this month"
               value={input}
-              onChange={e => {
-                const digits = e.target.value.replace(/[^0-9]/g, '');
-                setInput(digits ? fmtInput(digits) : '');
-              }}
+              onChange={setInput}
               onKeyDown={e => { if (e.key === 'Enter') handleSave(); if (e.key === 'Escape') setEditing(false); }}
               className="flex-1 min-w-0 text-base sm:text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500"
-              placeholder={fmtInput(5000000)}
+              placeholder={amountToInput(5000000, currency, numberFormat)}
             />
             <button onClick={handleSave} disabled={saving} className="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700 disabled:opacity-50 shrink-0">
               {saving ? '…' : 'Save'}

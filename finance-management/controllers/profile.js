@@ -1,5 +1,6 @@
 const moment     = require('moment-timezone');
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 const mongoose   = require('mongoose');
 const User       = require('../models/user.model');
 const Snapshot   = require('../models/snapshot.model');
@@ -186,7 +187,7 @@ const updatePreferences = async (req, res) => {
         if (timezone && moment.tz.zone(timezone)) allowed.timezone = timezone;
         if (['monday', 'sunday'].includes(weekStartsOn))   allowed.weekStartsOn = weekStartsOn;
         if (['dot', 'comma'].includes(numberFormat))        allowed.numberFormat = numberFormat;
-        if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = Math.round(monthlyBudget);
+        if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
 
@@ -268,7 +269,9 @@ const exportTransactions = async (req, res) => {
         const rows = txns.map(t => {
             const txTz  = t.transaction_timezone || 'UTC';
             const stamp = moment(t.time).tz(txTz).format('M/D/YYYY H:mm:ss');
-            return [csvCell(t.description), t.amount, t.type, csvCell(t.category), stamp, csvCell(txTz), (t.currency || 'IDR').toUpperCase()].join(',');
+            // The import reads one separator before exactly three digits as thousands, so 1.234 is written as 1.2340.
+            const amount = String(t.amount).replace(/\.\d{3}$/, '$&0');
+            return [csvCell(t.description), amount, t.type, csvCell(t.category), stamp, csvCell(txTz), (t.currency || 'IDR').toUpperCase()].join(',');
         });
 
         const csv = [...titleBlock, header.join(','), ...rows].join('\n');

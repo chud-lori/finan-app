@@ -15,6 +15,7 @@ const {
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 
 // One aggregate for every project the user owns, grouped per project + category.
 const aggregateByProject = (userId, projectIds) => Transaction.aggregate([
@@ -39,7 +40,7 @@ const foldTotals = (rows, savingsNames) => {
         // Deliberately includes savings-group categories: a project total is what the thing cost, not a spending rate.
         t.spend += row.total;
         if (savingsNames.has((row._id.category || '').toLowerCase())) t.savingsOutflow += row.total;
-        t.byCategory.push({ category: row._id.category, total: Math.round(row.total), count: row.count });
+        t.byCategory.push({ category: row._id.category, total: toCents(row.total), count: row.count });
     }
 
     for (const t of Object.values(totals)) {
@@ -95,7 +96,7 @@ const createProject = async (req, res) => {
         const project = await Project.create({
             user:      userId,
             name:      dto.name,
-            budget:    Math.round(dto.budget),
+            budget:    toCents(dto.budget),
             startDate: dto.startDate,
             endDate:   dto.endDate,
         });
@@ -127,7 +128,7 @@ const updateProject = async (req, res) => {
 
     const patch = {};
     if (dto.name    !== undefined) patch.name    = dto.name;
-    if (dto.budget  !== undefined) patch.budget  = Math.round(dto.budget);
+    if (dto.budget  !== undefined) patch.budget  = toCents(dto.budget);
     if (dto.endDate !== undefined) patch.endDate = dto.endDate;
     if (dto.closed  !== undefined) patch.closed  = dto.closed;
 

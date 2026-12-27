@@ -78,7 +78,7 @@ describe('Data integrity regressions', () => {
 
             expect(res).to.have.status(200);
             expect(res.body.data.files[0].errors).to.have.length(1);
-            expect(res.body.data.files[0].errors[0]).to.match(/^Row 3: E11000 duplicate key error/);
+            expect(res.body.data.files[0].errors[0]).to.equal('Row 3: this row could not be saved, try importing the file again');
 
             const { userId, amount } = await balanceOf(creds.email);
             const saved  = await Transaction.find({ user: userId }).lean();

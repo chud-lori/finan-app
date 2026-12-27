@@ -3,6 +3,7 @@ import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 // Mirrors the schema caps on Transaction.description and Category.name.
 export const MAX_DESCRIPTION_LENGTH = 500;
 export const MAX_CATEGORY_LENGTH = 100;
+export const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // Must stay above every field cap: longer text comes back uncleaned, and the caller's own length check rejects it.
 export const MAX_RAW_TEXT_LENGTH = 10_000;
@@ -46,6 +47,8 @@ export class AddTransactionRequestDTO extends BaseRequestDTO {
         }
         if (!this.amount || typeof this.amount !== 'number' || this.amount <= 0) {
             errors.push('Amount is required and must be a positive number');
+        } else if (this.amount > MAX_AMOUNT) {
+            errors.push(`Amount must be ${MAX_AMOUNT} or less`);
         }
         if (!this.category || typeof this.category !== 'string') {
             errors.push('Category is required and must be a string');

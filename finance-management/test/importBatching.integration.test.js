@@ -114,9 +114,9 @@ describe('CSV import batched writes', () => {
             expect(file.errors).to.have.length(6);
             expect(file.errors[0]).to.equal('Row 12: description is empty');
             expect(file.errors[1]).to.match(/^Row 42: Transaction validation failed: description: /);
-            expect(file.errors[2]).to.match(/^Row 43: E11000 duplicate key error/);
+            expect(file.errors[2]).to.equal('Row 43: this row could not be saved, try importing the file again');
             expect(file.errors[3]).to.equal('Row 152: invalid amount "abc"');
-            expect(file.errors[4]).to.match(/^Row 162: E11000 duplicate key error/);
+            expect(file.errors[4]).to.equal('Row 162: this row could not be saved, try importing the file again');
             expect(file.errors[5]).to.equal('Row 232: invalid time "not a date"');
 
             expect(await Transaction.countDocuments({ user: userId })).to.equal(244);

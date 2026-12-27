@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useId, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
@@ -10,9 +10,11 @@ import {
   allocateToGoal, getWindfall, getZakat,
 } from '@/lib/api';
 import { takePlannerPrefill } from '@/lib/plannerPrefill';
+import MoneyInput from '@/components/MoneyInput';
 import { useCurrency } from '@/components/CurrencyContext';
 import { buildRuleSplit } from '@/lib/ruleSplit';
 import { suggestSplit } from '@/lib/windfallSplit';
+import { toCents } from '@/lib/format';
 
 const currentYearMonth = () => {
   const d = new Date();
@@ -25,11 +27,6 @@ const monthLabel = (ym) => {
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
 };
 
-const parseNum = (v) => Number(String(v).replace(/[^0-9]/g, ''));
-const fmtInput = (v) => {
-  const d = String(v).replace(/[^0-9]/g, '');
-  return d ? Number(d).toLocaleString('id-ID') : '';
-};
 const monthsFromNow = (months) => {
   const d = new Date();
   d.setMonth(d.getMonth() + Math.ceil(months));
@@ -60,15 +57,15 @@ function StatRow({ label, value, sub, valueClass = 'text-gray-900' }) {
 
 function AmountInput({ label, value, onChange, placeholder = '0', hint }) {
   const { currency } = useCurrency();
+  const id = useId();
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
+      {label && <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>}
       <div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-medium pointer-events-none">{currency}</span>
         {/* text-base on mobile: anything under 16px makes iOS zoom the viewport
             on focus, and an installed PWA never zooms back out. */}
-        <input type="text" inputMode="numeric" value={value} onChange={(e) => onChange(fmtInput(e.target.value))}
-          placeholder={placeholder}
+        <MoneyInput id={id} value={value} onChange={onChange} placeholder={placeholder} aria-label={label ? undefined : placeholder}
           className="w-full pl-12 pr-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
       </div>
       {hint && <p className="text-xs text-gray-400 mt-1">{hint}</p>}
@@ -109,8 +106,8 @@ const VELOCITY_CONFIG = {
 
 function AffordTool({ savedBudget }) {
   const { formatAmount, currency } = useCurrency();
-  const [monthly, setMonthly] = useState('');
-  const [spend,   setSpend]   = useState('');
+  const [monthly, setMonthly] = useState(0);
+  const [spend,   setSpend]   = useState(0);
   const [result,  setResult]  = useState(null);
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState('');
@@ -118,13 +115,13 @@ function AffordTool({ savedBudget }) {
   const handleSubmit = async (e) => {
     e.preventDefault(); setError(''); setLoading(true);
     try {
-      const res = await getRecommendation(parseNum(monthly), parseNum(spend));
+      const res = await getRecommendation(monthly, spend);
       setResult(res.data);
     } catch (err) { setError(err.message); }
     finally { setLoading(false); }
   };
 
-  const budget      = parseNum(monthly);
+  const budget      = monthly;
   const canAfford   = result?.canAfford === 1;
   const velocity    = result ? (VELOCITY_CONFIG[result.velocityStatus] ?? VELOCITY_CONFIG.on_track) : null;
 
@@ -174,7 +171,7 @@ function AffordTool({ savedBudget }) {
         {error && <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <UseSavedBudgetBtn savedBudget={savedBudget} onUse={() => setMonthly(fmtInput(String(savedBudget)))} />
+            <UseSavedBudgetBtn savedBudget={savedBudget} onUse={() => setMonthly(savedBudget)} />
             <AmountInput label={`Monthly budget (${currency})`} value={monthly} onChange={setMonthly} placeholder="5,000,000" />
           </div>
           <AmountInput label={`Amount you want to spend (${currency})`} value={spend} onChange={setSpend} placeholder="500,000" />
@@ -280,7 +277,7 @@ function BudgetRuleTool({ identity, profileFailed, loadProfile }) {
   const [failed,  setFailed]  = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [showWhatIf, setShowWhatIf] = useState(false);
-  const [income,  setIncome]  = useState('');
+  const [income,  setIncome]  = useState(0);
   const [manual,  setManual]  = useState(null);
 
   useEffect(() => {
@@ -313,9 +310,8 @@ function BudgetRuleTool({ identity, profileFailed, loadProfile }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const amt = parseNum(income);
-    if (!amt) return;
-    setManual({ needs: Math.round(amt * 0.5), wants: Math.round(amt * 0.3), savings: Math.round(amt * 0.2), income: amt });
+    if (!income) return;
+    setManual({ needs: Math.round(income * 0.5), wants: Math.round(income * 0.3), savings: Math.round(income * 0.2), income });
   };
 
   const hasReal = Boolean(real && real.incomeBasis > 0);
@@ -509,7 +505,7 @@ function GoalRingSmall({ pct }) {
 
 function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
   const { formatAmount, currency } = useCurrency();
-  const [addAmt,   setAddAmt]   = useState('');
+  const [addAmt,   setAddAmt]   = useState(0);
   const [saving,   setSaving]   = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -524,13 +520,12 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
 
   const handleAddSavings = async (e) => {
     e.preventDefault();
-    const add = parseNum(addAmt);
-    if (!add) return;
+    if (!addAmt) return;
     setSaving(true);
     try {
-      const newSaved = (goal.savedAmount ?? 0) + add;
+      const newSaved = toCents((goal.savedAmount ?? 0) + addAmt);
       await updateGoal(goal.id, { savedAmount: newSaved });
-      setAddAmt('');
+      setAddAmt(0);
       setOpen(false);
       onSaved();
     } catch { /* silent */ }
@@ -598,9 +593,9 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
         <form onSubmit={handleAddSavings} className="flex gap-2 mt-1">
           <div className="relative flex-1">
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">{currency}</span>
-            <input type="text" value={addAmt} onChange={e => setAddAmt(fmtInput(e.target.value))}
-              placeholder="Amount to add"
-              className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
+            <MoneyInput value={addAmt} onChange={setAddAmt}
+              placeholder="Amount to add" aria-label={`Amount to add to ${goal.description}`}
+              className="w-full pl-10 pr-2 py-1.5 rounded-lg border border-gray-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
           <button type="submit" disabled={saving}
             className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition-colors disabled:opacity-50">
@@ -676,17 +671,17 @@ function SavingsGoalTool({ prefill }) {
   const [goalsFailed, setGoalsFailed] = useState(false);
 
   const [newName,   setNewName]   = useState(prefill?.name ?? '');
-  const [newAmount, setNewAmount] = useState(prefill?.target ? fmtInput(String(prefill.target)) : '');
+  const [newAmount, setNewAmount] = useState(prefill?.target ?? 0);
   const [adding,    setAdding]    = useState(false);
   const [addError,  setAddError]  = useState('');
 
   const [calcName,    setCalcName]    = useState('');
-  const [goal,        setGoal]        = useState('');
-  const [saved,       setSaved]       = useState('');
-  const [monthly,     setMonthly]     = useState('');
+  const [goal,        setGoal]        = useState(0);
+  const [saved,       setSaved]       = useState(0);
+  const [monthly,     setMonthly]     = useState(0);
   const [result,      setResult]      = useState(null);
 
-  const [newSaved, setNewSaved] = useState('');
+  const [newSaved, setNewSaved] = useState(0);
   const [prefillBanner, setPrefillBanner] = useState(null);
 
   const reloadGoals = useCallback(() =>
@@ -699,12 +694,11 @@ function SavingsGoalTool({ prefill }) {
 
   const handleAddGoal = async (e) => {
     e.preventDefault();
-    const price = parseNum(newAmount);
-    if (!newName.trim() || !price) { setAddError('Name and amount are required'); return; }
+    if (!newName.trim() || !newAmount) { setAddError('Name and amount are required'); return; }
     setAdding(true); setAddError('');
     try {
-      await addGoal(newName.trim(), price, 'general', parseNum(newSaved));
-      setNewName(''); setNewAmount(''); setNewSaved(''); setPrefillBanner(null);
+      await addGoal(newName.trim(), newAmount, 'general', newSaved);
+      setNewName(''); setNewAmount(0); setNewSaved(0); setPrefillBanner(null);
       reloadGoals();
     } catch (err) {
       setAddError(err.message || 'Failed to save goal');
@@ -715,9 +709,9 @@ function SavingsGoalTool({ prefill }) {
 
   const handleCalc = (e) => {
     e.preventDefault();
-    const target   = parseNum(goal);
-    const current  = parseNum(saved);
-    const perMonth = parseNum(monthly);
+    const target   = goal;
+    const current  = saved;
+    const perMonth = monthly;
     if (!target || !perMonth) return;
     const remaining = Math.max(target - current, 0);
     const months    = remaining / perMonth;
@@ -728,8 +722,8 @@ function SavingsGoalTool({ prefill }) {
   const handleSaveAsGoal = () => {
     if (!result) return;
     setNewName(result.name !== 'My Goal' ? result.name : '');
-    setNewAmount(fmtInput(String(result.target)));
-    setNewSaved(result.current ? fmtInput(String(result.current)) : '');
+    setNewAmount(result.target);
+    setNewSaved(result.current);
     setPrefillBanner(result.name);
     document.getElementById('my-goals-card')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -790,7 +784,7 @@ function SavingsGoalTool({ prefill }) {
             Add a goal
             {prefillBanner && <span className="ml-1 text-teal-600">(pre-filled from calculator)</span>}
           </p>
-          <input type="text" value={newName} onChange={e => setNewName(e.target.value)}
+          <input type="text" value={newName} onChange={e => setNewName(e.target.value)} aria-label="Goal name"
             placeholder="e.g. New laptop, Holiday, Emergency fund"
             className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           <AmountInput label="" value={newAmount} onChange={setNewAmount} placeholder="Target amount" />
@@ -810,8 +804,8 @@ function SavingsGoalTool({ prefill }) {
         </p>
         <form onSubmit={handleCalc} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">Goal name (optional)</label>
-            <input type="text" value={calcName} onChange={e => setCalcName(e.target.value)}
+            <label htmlFor="calc-goal-name" className="block text-sm font-medium text-gray-700 mb-1.5">Goal name (optional)</label>
+            <input id="calc-goal-name" type="text" value={calcName} onChange={e => setCalcName(e.target.value)}
               placeholder="e.g. New laptop, Holiday, Emergency fund"
               className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
@@ -867,9 +861,9 @@ function SavingsGoalTool({ prefill }) {
 
 function EmergencyFundTool({ prefill }) {
   const { formatAmount, currency } = useCurrency();
-  const [expenses, setExpenses] = useState(prefill?.monthly ? fmtInput(String(prefill.monthly)) : '');
-  const [current,  setCurrent]  = useState(prefill?.saved ? fmtInput(String(prefill.saved)) : '');
-  const [saving,   setSaving]   = useState('');
+  const [expenses, setExpenses] = useState(prefill?.monthly ?? 0);
+  const [current,  setCurrent]  = useState(prefill?.saved ?? 0);
+  const [saving,   setSaving]   = useState(0);
   const [result,   setResult]   = useState(null);
 
   // Saving must write a real Goal, or the dashboard nudge never clears.
@@ -908,10 +902,10 @@ function EmergencyFundTool({ prefill }) {
 
         // Never overwrite the user's typing or the nudge's figures: both beat a generic prefill.
         if (emergencyHoldings > 0) {
-          setCurrent(c => c || fmtInput(String(emergencyHoldings)));
+          setCurrent(c => c || emergencyHoldings);
         }
         if (avgExpense > 0) {
-          setExpenses(e => e || fmtInput(String(avgExpense)));
+          setExpenses(e => e || avgExpense);
         }
       });
     return () => { cancelled = true; };
@@ -920,7 +914,7 @@ function EmergencyFundTool({ prefill }) {
   const handleSaveGoal = async (months, target) => {
     setSavingGoal(months); setGoalError('');
     try {
-      await addGoal(`Emergency fund (${months} months)`, Math.round(target), 'emergency');
+      await addGoal(`Emergency fund (${months} months)`, toCents(target), 'emergency');
       await loadGoal();
       // The save buttons disappear once a goal exists, so scroll the confirmation into view.
       document.getElementById('emergency-goal-banner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -933,9 +927,9 @@ function EmergencyFundTool({ prefill }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const monthlyExp    = parseNum(expenses);
-    const currentSaved  = parseNum(current);
-    const monthlySaving = parseNum(saving);
+    const monthlyExp    = expenses;
+    const currentSaved  = current;
+    const monthlySaving = saving;
     if (!monthlyExp) return;
 
     const target3 = monthlyExp * 3;
@@ -1058,25 +1052,25 @@ function EmergencyFundTool({ prefill }) {
 function DebtTool() {
   const { formatAmount, currency } = useCurrency();
   const [method, setMethod] = useState('avalanche'); // 'snowball' | 'avalanche'
-  const [extra,  setExtra]  = useState('');
+  const [extra,  setExtra]  = useState(0);
   const [debts,  setDebts]  = useState([
-    { id: 1, name: '', balance: '', rate: '', minPay: '' },
-    { id: 2, name: '', balance: '', rate: '', minPay: '' },
+    { id: 1, name: '', balance: 0, rate: '', minPay: 0 },
+    { id: 2, name: '', balance: 0, rate: '', minPay: 0 },
   ]);
   const [result, setResult] = useState(null);
 
-  const addDebt = () => setDebts(d => [...d, { id: Date.now(), name: '', balance: '', rate: '', minPay: '' }]);
+  const addDebt = () => setDebts(d => [...d, { id: Date.now(), name: '', balance: 0, rate: '', minPay: 0 }]);
   const removeDebt = (id) => setDebts(d => d.filter(x => x.id !== id));
   const updateDebt = (id, field, val) => setDebts(d => d.map(x => x.id === id ? { ...x, [field]: val } : x));
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const parsed = debts
-      .map(d => ({ name: d.name || 'Debt', balance: parseNum(d.balance), rate: parseFloat(d.rate) || 0, minPay: parseNum(d.minPay) }))
+      .map(d => ({ name: d.name || 'Debt', balance: d.balance, rate: parseFloat(d.rate) || 0, minPay: d.minPay }))
       .filter(d => d.balance > 0 && d.minPay > 0);
     if (!parsed.length) return;
 
-    const extraAmt = parseNum(extra);
+    const extraAmt = extra;
     const totalMin = parsed.reduce((s, d) => s + d.minPay, 0);
 
     const sorted = [...parsed].sort((a, b) =>
@@ -1144,26 +1138,26 @@ function DebtTool() {
                       className="text-xs text-gray-400 hover:text-red-500 transition-colors">Remove</button>
                   )}
                 </div>
-                <input type="text" placeholder="Name (e.g. Credit card)" value={d.name}
+                <input type="text" aria-label={`Debt ${i + 1} name`} placeholder="Name (e.g. Credit card)" value={d.name}
                   onChange={e => updateDebt(d.id, 'name', e.target.value)}
                   className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-xs text-gray-500 mb-1">Balance</label>
-                    <input type="text" placeholder="10,000,000" value={d.balance}
-                      onChange={e => updateDebt(d.id, 'balance', fmtInput(e.target.value))}
+                    <label htmlFor={`debt-balance-${d.id}`} className="block text-xs text-gray-500 mb-1">Balance</label>
+                    <MoneyInput id={`debt-balance-${d.id}`} placeholder="10,000,000" value={d.balance}
+                      onChange={v => updateDebt(d.id, 'balance', v)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                   </div>
                   <div>
-                    <label className="block text-xs text-gray-500 mb-1">Rate (%/yr)</label>
-                    <input type="number" placeholder="18" step="0.1" min="0" max="100" value={d.rate}
+                    <label htmlFor={`debt-rate-${d.id}`} className="block text-xs text-gray-500 mb-1">Rate (%/yr)</label>
+                    <input id={`debt-rate-${d.id}`} type="number" placeholder="18" step="0.1" min="0" max="100" value={d.rate}
                       onChange={e => updateDebt(d.id, 'rate', e.target.value)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                   </div>
                   <div>
-                    <label className="block text-xs text-gray-500 mb-1">Min pay</label>
-                    <input type="text" placeholder="300,000" value={d.minPay}
-                      onChange={e => updateDebt(d.id, 'minPay', fmtInput(e.target.value))}
+                    <label htmlFor={`debt-min-${d.id}`} className="block text-xs text-gray-500 mb-1">Min pay</label>
+                    <MoneyInput id={`debt-min-${d.id}`} placeholder="300,000" value={d.minPay}
+                      onChange={v => updateDebt(d.id, 'minPay', v)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                   </div>
                 </div>
@@ -1178,8 +1172,8 @@ function DebtTool() {
 
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{currency}</span>
-            <input type="text" placeholder="Extra monthly payment (optional)" value={extra}
-              onChange={e => setExtra(fmtInput(e.target.value))}
+            <MoneyInput placeholder="Extra monthly payment (optional)" aria-label="Extra monthly payment (optional)" value={extra}
+              onChange={setExtra}
               className="w-full pl-12 pr-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
 
@@ -1228,18 +1222,18 @@ function DebtTool() {
 
 function FireTool() {
   const { formatAmount, currency } = useCurrency();
-  const [annualExpense, setAnnualExpense] = useState('');
-  const [currentSaved,  setCurrentSaved]  = useState('');
-  const [annualSaving,  setAnnualSaving]  = useState('');
+  const [annualExpense, setAnnualExpense] = useState(0);
+  const [currentSaved,  setCurrentSaved]  = useState(0);
+  const [annualSaving,  setAnnualSaving]  = useState(0);
   const [returnRate,    setReturnRate]    = useState('7');
   const [withdrawRate,  setWithdrawRate]  = useState('4');
   const [result,        setResult]        = useState(null);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const expense  = parseNum(annualExpense);
-    const saved    = parseNum(currentSaved);
-    const saving   = parseNum(annualSaving);
+    const expense  = annualExpense;
+    const saved    = currentSaved;
+    const saving   = annualSaving;
     const r        = parseFloat(returnRate) / 100 || 0.07;
     const wr       = parseFloat(withdrawRate) / 100 || 0.04;
     if (!expense) return;
@@ -1268,14 +1262,14 @@ function FireTool() {
           <AmountInput label={`Annual savings / investments (${currency})`} value={annualSaving} onChange={setAnnualSaving} placeholder="60,000,000" />
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Expected return (%/yr)</label>
-              <input type="number" value={returnRate} onChange={e => setReturnRate(e.target.value)}
+              <label htmlFor="fire-return" className="block text-sm font-medium text-gray-700 mb-1.5">Expected return (%/yr)</label>
+              <input id="fire-return" type="number" value={returnRate} onChange={e => setReturnRate(e.target.value)}
                 step="0.5" min="1" max="20" placeholder="7"
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Withdrawal rate (%)</label>
-              <input type="number" value={withdrawRate} onChange={e => setWithdrawRate(e.target.value)}
+              <label htmlFor="fire-withdrawal" className="block text-sm font-medium text-gray-700 mb-1.5">Withdrawal rate (%)</label>
+              <input id="fire-withdrawal" type="number" value={withdrawRate} onChange={e => setWithdrawRate(e.target.value)}
                 step="0.1" min="1" max="10" placeholder="4"
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
             </div>
@@ -1332,7 +1326,7 @@ const TER_CATEGORY = { tk: 'A', k0: 'A', k1: 'B', k2: 'B', k3: 'C' };
 
 function TaxTool({ identity }) {
   const { formatAmount, currency } = useCurrency();
-  const [gross,    setGross]    = useState('');
+  const [gross,    setGross]    = useState(0);
   const [status,   setStatus]   = useState('tk');
   const [result,   setResult]   = useState(null);
 
@@ -1340,7 +1334,7 @@ function TaxTool({ identity }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const annualGross = parseNum(gross) * 12;
+    const annualGross = gross * 12;
     const ptkp = PTKP[status];
     const jobCost = Math.min(annualGross * 0.05, 6_000_000);
     const pkp = Math.max(annualGross - ptkp - jobCost, 0);
@@ -1384,7 +1378,7 @@ function TaxTool({ identity }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             {avgIncome > 0 && (
-              <button type="button" onClick={() => setGross(fmtInput(String(avgIncome)))}
+              <button type="button" onClick={() => setGross(avgIncome)}
                 className="text-xs text-teal-600 hover:text-teal-700 font-medium underline underline-offset-2 mb-2 block">
                 Use my average monthly income ({formatAmount(avgIncome)})
               </button>
@@ -1392,8 +1386,8 @@ function TaxTool({ identity }) {
             <AmountInput label="Monthly gross salary (IDR)" value={gross} onChange={setGross} placeholder="10,000,000" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">PTKP status</label>
-            <select value={status} onChange={e => setStatus(e.target.value)}
+            <label htmlFor="tax-status" className="block text-sm font-medium text-gray-700 mb-1.5">PTKP status</label>
+            <select id="tax-status" value={status} onChange={e => setStatus(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
               {STATUS_OPTIONS.map(o => <option key={o.val} value={o.val}>{o.label}</option>)}
             </select>
@@ -1482,7 +1476,7 @@ function TaxTool({ identity }) {
 function WindfallTool() {
   const { formatAmount, currency } = useCurrency();
   const [data,    setData]    = useState(null);
-  const [amounts, setAmounts] = useState({}); // goalId → formatted input string
+  const [amounts, setAmounts] = useState({}); // goalId → amount
   const [loading, setLoading] = useState(true);
   const [failed,  setFailed]  = useState(false);
   const [busy,    setBusy]    = useState(null); // goalId currently allocating
@@ -1495,8 +1489,7 @@ function WindfallTool() {
         setData(d);
         setFailed(false);
         if (prefill && d?.windfall && d.goals?.length) {
-          const { split } = suggestSplit(d.windfall.remaining, d.goals);
-          setAmounts(Object.fromEntries(Object.entries(split).map(([id, v]) => [id, fmtInput(String(v))])));
+          setAmounts(suggestSplit(d.windfall.remaining, d.goals).split);
         }
       })
       .catch(() => setFailed(true))
@@ -1506,12 +1499,12 @@ function WindfallTool() {
   useEffect(() => { load(true); }, [load]);
 
   const allocate = async (goalId) => {
-    const amount = parseNum(amounts[goalId] || '');
+    const amount = amounts[goalId];
     if (!amount || !data?.windfall) return;
     setBusy(goalId); setError('');
     try {
       await allocateToGoal({ source: 'windfall', sourceKey: data.windfall.transactionId, goalId, amount });
-      setAmounts(a => ({ ...a, [goalId]: '' }));
+      setAmounts(a => ({ ...a, [goalId]: 0 }));
       await load(false);
     } catch (err) {
       setError(err.message || 'Could not allocate');
@@ -1604,13 +1597,13 @@ function WindfallTool() {
                     <div className="flex gap-2">
                       <div className="relative flex-1">
                         <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">{currency}</span>
-                        <input type="text" inputMode="numeric" value={amounts[g.id] || ''}
-                          onChange={e => setAmounts(a => ({ ...a, [g.id]: fmtInput(e.target.value) }))}
+                        <MoneyInput aria-label={`Amount for ${g.description}`} value={amounts[g.id] || 0}
+                          onChange={v => setAmounts(a => ({ ...a, [g.id]: v }))}
                           placeholder={`Up to ${need ? formatAmount(need) : '—'}`}
-                          className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-gray-300 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
+                          className="w-full pl-10 pr-2 py-1.5 rounded-lg border border-gray-300 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
                       </div>
                       <button type="button" onClick={() => allocate(g.id)}
-                        disabled={busy !== null || !parseNum(amounts[g.id] || '')}
+                        disabled={busy !== null || !amounts[g.id]}
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:opacity-50">
                         {busy === g.id ? '…' : 'Allocate'}
                       </button>
@@ -1640,7 +1633,7 @@ function ZakatTool() {
   const [data,    setData]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [failed,  setFailed]  = useState(null); // the request that failed, so Retry repeats it
-  const [nisab,   setNisab]   = useState('');
+  const [nisab,   setNisab]   = useState(0);
   const [hidden,  setHidden]  = useState(false);
 
   const load = useCallback((nisabVal = null) => {
@@ -1762,12 +1755,12 @@ function ZakatTool() {
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{currency}</span>
-                <input type="text" inputMode="numeric" value={nisab}
-                  onChange={e => setNisab(fmtInput(e.target.value))}
+                <MoneyInput aria-label="Nisab today" value={nisab}
+                  onChange={setNisab}
                   placeholder="e.g. 85,000,000"
                   className="w-full pl-12 pr-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white" />
               </div>
-              <button type="button" onClick={() => load(parseNum(nisab) || null)}
+              <button type="button" onClick={() => load(nisab || null)}
                 className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
                 Apply
               </button>

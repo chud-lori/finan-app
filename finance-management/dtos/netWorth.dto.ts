@@ -1,10 +1,10 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
-import { sanitizeText, MAX_RAW_TEXT_LENGTH } from './transaction.dto';
+import { MAX_AMOUNT, MAX_RAW_TEXT_LENGTH, sanitizeText } from './transaction.dto';
 import { ASSET_TYPES, LIABILITY_TYPES } from '../models/netWorth.model';
+import { toCents } from '../helpers/toCents';
 
 const MAX_ROWS   = 50;
 const MAX_LABEL  = 60;
-const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 // A long label is shortened, not rejected, so it is cut to what sanitizeText cleans: a label must never round-trip as markup.
 const sanitizeLabel = (value: string) =>
@@ -39,7 +39,7 @@ const parseHoldings = (input: any, field: string, allowedTypes: string[]) => {
             return;
         }
         const type = typeof row.type === 'string' && allowedTypes.includes(row.type) ? row.type : 'other';
-        rows.push({ label, amount: Math.round(row.amount), type });
+        rows.push({ label, amount: toCents(row.amount), type });
     });
 
     return { rows, errors };
@@ -67,7 +67,7 @@ export class UpdateNetWorthRequestDTO extends BaseRequestDTO {
     }
 }
 
-const sum = (rows: Array<Record<string, any>>) => Math.round((rows || []).reduce((s, r) => s + (r.amount || 0), 0));
+const sum = (rows: Array<Record<string, any>>) => toCents((rows || []).reduce((s, r) => s + (r.amount || 0), 0));
 
 export class NetWorthResponseDTO {
     declare assets: Array<Record<string, any>>;
@@ -84,7 +84,7 @@ export class NetWorthResponseDTO {
         this.liabilities      = liabilities;
         this.totalAssets      = sum(assets);
         this.totalLiabilities = sum(liabilities);
-        this.netWorth         = this.totalAssets - this.totalLiabilities;
+        this.netWorth         = toCents(this.totalAssets - this.totalLiabilities);
         this.updatedAt        = doc?.updatedAt ?? null;
     }
 }

@@ -20,11 +20,12 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { CURRENCIES, toTitleCase, timeAgo } from '@/lib/format';
+import { CURRENCIES, amountToInput, toCents, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
 import LoadFailed from '@/components/LoadFailed';
+import MoneyInput from '@/components/MoneyInput';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
 import { chartFailed } from '@/components/charts/chartFailed';
@@ -48,7 +49,7 @@ const TIMEZONES = [
 const CSV_COLUMNS = [
   { col: 'Title / Description', required: true,  note: 'Transaction description' },
   { col: 'Amount',              required: true,  note: 'Number or "Rp1,000,000" format' },
-  { col: 'Type',                required: true,  note: '"income" or "expense"' },
+  { col: 'Type',                required: true,  note: 'income or expense. Credit and debit also work.' },
   { col: 'Category',            required: true,  note: 'Auto-created if not found' },
   { col: 'Timestamp',           required: true,  note: 'M/D/YYYY H:mm:ss or YYYY-MM-DD or ISO 8601' },
   { col: 'Timezone',            required: false, note: 'IANA zone e.g. Asia/Tokyo. Defaults to browser.' },
@@ -119,8 +120,10 @@ function ImportSuccessModal({ result, onClose }) {
   const isMulti  = Array.isArray(result.files);
   const totalSuccess = isMulti ? result.totalSuccess : result.success;
   const totalFailed  = isMulti ? result.totalFailed  : result.failed;
+  const totalSkipped = (isMulti ? result.totalSkipped : result.skipped) || 0;
   const totalRows    = isMulti ? result.files.reduce((s, f) => s + f.total, 0) : result.total;
   const allOk        = totalFailed === 0;
+  const nothingNew   = allOk && totalSuccess === 0 && totalSkipped > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
@@ -128,14 +131,20 @@ function ImportSuccessModal({ result, onClose }) {
         <div className={`px-5 py-4 ${allOk ? 'bg-emerald-50' : 'bg-amber-50'}`}>
           <div className="text-2xl mb-1">{allOk ? '✅' : '⚠️'}</div>
           <h2 className="text-base font-bold text-gray-900">
-            {allOk ? 'Import complete!' : 'Finished with some errors'}
+            {nothingNew ? 'Nothing new to import' : allOk ? 'Import complete!' : 'Finished with some errors'}
           </h2>
           <p className="text-xs text-gray-500 mt-0.5">{totalSuccess} of {totalRows} rows imported</p>
+          {totalSkipped > 0 && (
+            <p className="text-xs text-gray-500 mt-0.5">
+              {totalSkipped === 1 ? '1 row was' : `${totalSkipped} rows were`} already in your transactions, so nothing was added twice.
+            </p>
+          )}
         </div>
-        <div className="px-5 py-3 grid grid-cols-3 gap-2">
+        <div className={`px-5 py-3 grid gap-2 ${totalSkipped > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
           {[
             { label: 'Total',    val: totalRows,    cls: 'bg-gray-50 border-gray-200 text-gray-900' },
             { label: 'Imported', val: totalSuccess, cls: 'bg-emerald-50 border-emerald-200 text-emerald-700' },
+            ...(totalSkipped > 0 ? [{ label: 'Skipped', val: totalSkipped, cls: 'bg-gray-50 border-gray-200 text-gray-600' }] : []),
             { label: 'Failed',   val: totalFailed,  cls: totalFailed > 0 ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-gray-50 border-gray-200 text-gray-400' },
           ].map(({ label, val, cls }) => (
             <div key={label} className={`rounded-xl border p-2.5 text-center ${cls}`}>
@@ -151,7 +160,7 @@ function ImportSuccessModal({ result, onClose }) {
               <div key={i} className="flex items-center justify-between text-xs rounded-lg bg-gray-50 px-3 py-1.5">
                 <span className="text-gray-600 truncate max-w-[160px]">{f.filename}</span>
                 <span className={f.failed > 0 ? 'text-amber-600 font-semibold' : 'text-emerald-600 font-semibold'}>
-                  {f.success}/{f.total}
+                  {f.success}/{f.total}{f.skipped > 0 && `, ${f.skipped} skipped`}
                 </span>
               </div>
             ))}
@@ -161,7 +170,7 @@ function ImportSuccessModal({ result, onClose }) {
         {(isMulti ? result.files.flatMap(f => f.errors) : result.errors)?.length > 0 && (
           <div className="px-5 pb-3">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 max-h-28 overflow-y-auto">
-              <p className="text-xs font-semibold text-amber-800 mb-1">Skipped rows</p>
+              <p className="text-xs font-semibold text-amber-800 mb-1">Rows with errors</p>
               <ul className="space-y-0.5">
                 {(isMulti ? result.files.flatMap(f => f.errors) : result.errors).map((e, i) => (
                   <li key={i} className="text-xs text-amber-700 flex gap-1.5">
@@ -507,19 +516,14 @@ const monthLabel = (ym) => {
   if (!y || !m) return ym;
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
 };
-const parseNum = (v) => Number(String(v).replace(/[^0-9]/g, ''));
-const fmtInput = (v) => {
-  const d = String(v).replace(/[^0-9]/g, '');
-  return d ? Number(d).toLocaleString('id-ID') : '';
-};
 
 let nwRowSeq = 0;
 const nwKey = () => `nw${++nwRowSeq}`;
-const toEditorRow = (r) => ({ key: nwKey(), label: r.label ?? '', amount: r.amount ? fmtInput(String(r.amount)) : '', type: r.type ?? 'other' });
-const blankRow = (type) => ({ key: nwKey(), label: '', amount: '', type });
-const rowsTotal = (rows) => rows.reduce((s, r) => s + parseNum(r.amount), 0);
+const toEditorRow = (r) => ({ key: nwKey(), label: r.label ?? '', amount: r.amount ?? 0, type: r.type ?? 'other' });
+const blankRow = (type) => ({ key: nwKey(), label: '', amount: 0, type });
+const rowsTotal = (rows) => toCents(rows.reduce((s, r) => s + r.amount, 0));
 // Only fully-blank rows are dropped silently; a half-filled row is a validation error.
-const isBlankRow = (r) => !r.label.trim() && !parseNum(r.amount);
+const isBlankRow = (r) => !r.label.trim() && !r.amount;
 
 // Module-level on purpose: a nested component definition remounts every keystroke and drops focus.
 function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, onAdd }) {
@@ -532,7 +536,7 @@ function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, o
         <div key={r.key} className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-2.5 sm:flex sm:flex-nowrap sm:items-center sm:gap-2 sm:space-y-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
           {/* `sm:contents` drops this wrapper on desktop so the row stays one flex line */}
           <div className="flex items-center gap-2 sm:contents">
-            <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} value={r.label}
+            <input type="text" placeholder={`${namePlaceholder} ${i + 1}`} aria-label={`${namePlaceholder} ${i + 1} name`} value={r.label}
               onChange={e => onEdit(r.key, 'label', e.target.value)}
               maxLength={60}
               className="flex-1 sm:w-auto min-w-0 px-3 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
@@ -540,14 +544,14 @@ function HoldingRows({ rows, types, accent, namePlaceholder, onEdit, onRemove, o
               className="shrink-0 h-9 w-9 flex items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 text-lg leading-none transition-colors hover:text-red-500 hover:border-red-200 focus:outline-none focus:ring-2 focus:ring-teal-500 sm:order-last sm:h-auto sm:w-auto sm:border-0 sm:bg-transparent sm:text-gray-400">×</button>
           </div>
           {/* pr-7 keeps the option text clear of the native dropdown chevron */}
-          <select value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
+          <select aria-label={`${namePlaceholder} ${i + 1} type`} value={r.type} onChange={e => onEdit(r.key, 'type', e.target.value)}
             className="w-full sm:w-32 sm:flex-none min-w-0 pl-2 pr-7 py-1.5 rounded-lg border border-gray-200 text-base sm:text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
             {types.map(t => <option key={t.val} value={t.val}>{t.label}</option>)}
           </select>
           <div className="relative w-full sm:w-36 sm:flex-none min-w-0">
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none max-w-[2.5rem] truncate">{currency}</span>
-            <input type="text" inputMode="numeric" placeholder="0" value={r.amount}
-              onChange={e => onEdit(r.key, 'amount', fmtInput(e.target.value))}
+            <MoneyInput aria-label={`${namePlaceholder} ${i + 1} amount`} placeholder="0" value={r.amount}
+              onChange={v => onEdit(r.key, 'amount', v)}
               className="w-full pl-11 pr-2 py-1.5 rounded-lg border border-gray-200 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
         </div>
@@ -605,7 +609,7 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
     if (half) { setError('Every row needs a name before it can be saved.'); return; }
 
     const pack = (rows) => rows.filter(r => !isBlankRow(r))
-      .map(r => ({ label: r.label.trim(), amount: parseNum(r.amount), type: r.type }));
+      .map(r => ({ label: r.label.trim(), amount: r.amount, type: r.type }));
 
     setSaving(true);
     try {
@@ -1166,15 +1170,15 @@ export default function ProfilePage() {
                   : <LoadFailed what="your preferences" onRetry={loadProfile} />
                 ) : <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Currency</label>
-                    <select value={prefs.currency} onChange={e => setPrefs(p => ({ ...p, currency: e.target.value }))}
+                    <label htmlFor="pref-currency" className="block text-xs font-medium text-gray-600 mb-1">Currency</label>
+                    <select id="pref-currency" value={prefs.currency} onChange={e => setPrefs(p => ({ ...p, currency: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
                       {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
-                    <select value={prefs.timezone} onChange={e => setPrefs(p => ({ ...p, timezone: e.target.value }))}
+                    <label htmlFor="pref-timezone" className="block text-xs font-medium text-gray-600 mb-1">Timezone</label>
+                    <select id="pref-timezone" value={prefs.timezone} onChange={e => setPrefs(p => ({ ...p, timezone: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
                       {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
                     </select>
@@ -1220,23 +1224,19 @@ export default function ProfilePage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                    <label htmlFor="pref-budget" className="block text-xs font-medium text-gray-600 mb-1">
                       Monthly budget ({prefs.currency})
                       <span className="ml-1 text-gray-400 font-normal">— auto-fills Planner tools</span>
                     </label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{prefs.currency}</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={prefs.monthlyBudget > 0
-                          ? new Intl.NumberFormat(prefs.numberFormat === 'comma' ? 'en-US' : 'id-ID', { style: 'decimal' }).format(prefs.monthlyBudget)
-                          : ''}
-                        onChange={e => {
-                          const raw = Number(String(e.target.value).replace(/[^0-9]/g, ''));
-                          setPrefs(p => ({ ...p, monthlyBudget: raw || 0 }));
-                        }}
-                        placeholder={new Intl.NumberFormat(prefs.numberFormat === 'comma' ? 'en-US' : 'id-ID', { style: 'decimal' }).format(5000000)}
+                      <MoneyInput
+                        id="pref-budget"
+                        currency={prefs.currency}
+                        numberFormat={prefs.numberFormat}
+                        value={prefs.monthlyBudget}
+                        onChange={v => setPrefs(p => ({ ...p, monthlyBudget: v }))}
+                        placeholder={amountToInput(5000000, prefs.currency, prefs.numberFormat)}
                         className="w-full pl-12 pr-3 py-2 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
                       />
                     </div>

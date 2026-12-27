@@ -30,6 +30,7 @@ const validTz = require('../helpers/validTz');
 const {
     MAX_DESCRIPTION_LENGTH,
     MAX_CATEGORY_LENGTH,
+    MAX_AMOUNT,
     AddTransactionRequestDTO,
     AddTransactionResponseDTO,
     GetTransactionsResponseDTO,
@@ -453,6 +454,9 @@ const patchTransaction = async (req, res) => {
             const nextAmount = Number(amount);
             if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
                 return res.status(400).json(BaseResponseDTO.error('amount must be a positive number'));
+            }
+            if (nextAmount > MAX_AMOUNT) {
+                return res.status(400).json(BaseResponseDTO.error(`amount must be ${MAX_AMOUNT} or less`));
             }
             update.amount = nextAmount;
         }
@@ -881,26 +885,157 @@ const parseAmount = (str) => {
 // Larger chunks were barely faster and held enough documents at once to raise peak memory.
 const IMPORT_CHUNK_SIZE = 100;
 
-// Resolves to one entry per doc: the doc itself when it saved, otherwise the error that stopped it.
-const insertChunk = async (docs) => {
-    try {
-        const res = await Transaction.insertMany(docs, { ordered: false, rawResult: true });
-        return res.mongoose.results;
-    } catch (err) {
-        // Without writeErrors nothing says which docs landed, so none of them count.
-        return err.writeErrors ? err.results : docs.map(() => err);
-    }
+// Bank words read from the account holder's side: credit is money in, debit is money out.
+const INCOME_WORDS = new Set(['income', 'credit', 'cr', 'in', 'deposit', 'pemasukan', 'pendapatan', 'kredit', 'masuk', 'uang masuk', 'dana masuk']);
+const EXPENSE_WORDS = new Set(['', 'expense', 'expenses', 'debit', 'dr', 'db', 'out', 'withdraw', 'withdrawal', 'purchase', 'spending', 'pengeluaran', 'debet', 'keluar', 'uang keluar', 'dana keluar']);
+
+const importedType = (raw) => {
+    const word = raw.toLowerCase();
+    if (INCOME_WORDS.has(word)) return 'income';
+    return EXPENSE_WORDS.has(word) ? 'expense' : null;
 };
 
+// A cell can be megabytes long, so an error repeats only its start.
+const shortCell = (text) => text.slice(0, 40);
+
+// Returns the fields to save, or { rowNum, error } for a row that cannot be used.
+const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
+    const description = (row['Title'] || row['Description'] || row['title'] || row['description'] || '').trim();
+    const category = (row['Category'] || row['category'] || '').trim().toLowerCase();
+    const amountRaw = row['Amount'] || row['amount'] || '0';
+    const typeRaw = (row['Type'] || row['type'] || '').trim();
+    const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
+    const rowTzRaw = (row['Timezone'] || row['timezone'] || '').trim();
+    const rowCurrencyRaw = (row['Currency'] || row['currency'] || '').trim().toLowerCase();
+    // Checked against moment.tz.zone directly: validTz returns 'UTC' for a bad zone, never a falsy value.
+    const timezone = (rowTzRaw && moment.tz.zone(rowTzRaw)) ? rowTzRaw : fallbackTz;
+
+    if (!description) return { rowNum, error: 'description is empty' };
+
+    const amount = parseAmount(amountRaw);
+    if (isNaN(amount) || amount <= 0 || amount > MAX_AMOUNT) return { rowNum, error: `invalid amount "${shortCell(amountRaw)}"` };
+
+    const type = importedType(typeRaw);
+    if (!type) return { rowNum, error: `unknown type "${shortCell(typeRaw)}", use income or expense` };
+
+    if (!category) return { rowNum, error: 'category is empty' };
+    if (category.length > MAX_CATEGORY_LENGTH) return { rowNum, error: `category must be ${MAX_CATEGORY_LENGTH} characters or fewer` };
+
+    let time = null;
+    for (const fmt of TIME_FORMATS_IMPORT) {
+        const t = moment.tz(timeRaw, fmt, true, timezone);
+        if (t.isValid()) { time = t; break; }
+    }
+    // fallback: lenient parse
+    if (!time) {
+        const t = moment.tz(timeRaw, timezone);
+        if (t.isValid()) time = t;
+    }
+    if (!time) return { rowNum, error: `invalid time "${shortCell(timeRaw)}"` };
+
+    return {
+        rowNum,
+        description,
+        amount,
+        category,
+        type,
+        currency: /^[a-z]{3}$/.test(rowCurrencyRaw) ? rowCurrencyRaw : fallbackCurrency,
+        time: time.toDate(),
+        timezone,
+        ym: time.format('YYYY-MM'),
+    };
+};
+
+// The export writes whole seconds and quotes a leading = + - or @, and the import joins lines with \n, so none of these count.
+const wholeSecond = (time) => Math.floor(time.getTime() / 1000);
+const entryKey = ({ time, amount, currency, type, description }) => {
+    const text = description.trim().replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
+    return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
+};
+
+// How many times each entry is already in the ledger, over the dates the rows cover.
+const countLedgerEntries = async (userId, rows) => {
+    const counts = new Map();
+    let first = Infinity;
+    let last = -Infinity;
+    for (const { time } of rows) {
+        if (!time) continue;
+        first = Math.min(first, wholeSecond(time));
+        last = Math.max(last, wholeSecond(time));
+    }
+    if (first > last) return counts;
+
+    const range = { $gte: new Date(first * 1000), $lt: new Date((last + 1) * 1000) };
+    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description -_id').lean()
+        // The default batch of 1000 raised peak memory by about 200 MB on a large ledger.
+        .cursor({ batchSize: 100 });
+    for await (const entry of saved) {
+        const key = entryKey(entry);
+        counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+};
+
+const SAVE_FAILED = 'this row could not be saved, try importing the file again';
+
+const signedAmount = ({ type, amount }) => (type === 'income' ? amount : -amount);
+
+// Saves the docs and moves the balance by what was saved, together. Resolves to the Set of docs that were refused.
+const saveBatch = async (userId, docs) => {
+    const refused = new Set();
+    // No writeErrors means nothing says which rows landed, so none of them count.
+    const refuse = (tried, err) => {
+        logger.error(`Import CSV: user ${userId}, batch refused: ${err.message}`);
+        if (err.writeErrors?.length) err.writeErrors.forEach(e => refused.add(tried[e.index]));
+        else tried.forEach(doc => refused.add(doc));
+    };
+    const addToBalance = async (rows, sign, session) => {
+        const change = sign * rows.reduce((sum, doc) => sum + signedAmount(doc), 0);
+        const updated = await Balance.findOneAndUpdate({ user: userId }, { $inc: { amount: change } }, session ? { session } : {});
+        if (!updated) throw new Error('User balance not found');
+    };
+
+    let left = docs;
+    while (left.length > 0) {
+        try {
+            await withOptionalTransaction(async (session) => {
+                await addToBalance(left, 1, session);
+                try {
+                    await Transaction.insertMany(left, { ordered: false, ...(session ? { session } : {}) });
+                } catch (err) {
+                    if (session) throw err;
+                    // Without a transaction the good rows are already in, so only the refused ones come back out.
+                    refuse(left, err);
+                    await addToBalance([...refused], -1, null);
+                }
+            });
+            return refused;
+        } catch (err) {
+            // One refused row undoes the whole batch in a transaction, so the rest is saved again without it.
+            refuse(left, err);
+            left = left.filter(doc => !refused.has(doc));
+        }
+    }
+    return refused;
+};
+
+// shortcut: held in this process, move it to the database if a second backend instance is ever added.
+const importsRunning = new Set();
+
 const importCsv = async (req, res, next) => {
+    const user = req.user;
+    // A retry sent while the first import still runs would not see the rows it has yet to save.
+    if (importsRunning.has(user.id)) {
+        return res.status(409).json(BaseResponseDTO.error('An import is already running. Wait for it to finish, then check your transactions.'));
+    }
+    importsRunning.add(user.id);
+
     try {
         const files = req.files;
         if (!files || files.length === 0) {
             return res.status(400).json(BaseResponseDTO.error('No CSV files uploaded'));
         }
 
-        const user = req.user;
-        // Verify balance exists — guard only, actual update uses $inc below
         const balanceExists = await Balance.exists({ user: user.id });
         if (!balanceExists) {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
@@ -911,173 +1046,133 @@ const importCsv = async (req, res, next) => {
             return res.status(400).json(BaseResponseDTO.error('Invalid userTimezone'));
         }
 
-        // Fallback timezone: user's current browser timezone (sent with the request),
-        // then UTC. Used when a CSV row has no Timezone column.
-        const fallbackTz = validTz(req.body.userTimezone);
-        // A row with no usable Currency inherits the user's preference rather than a fixed code.
+        // A row with no usable Timezone or Currency takes the browser's zone and the user's preferred currency.
         const prefs = await Preference.findOne({ user: user.id }).lean();
-        const fallbackCurrency = (prefs?.currency || 'IDR').toLowerCase();
+        const fallbacks = {
+            fallbackTz: validTz(req.body.userTimezone),
+            fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
+        };
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
 
         const fileResults = [];
-        let totalSuccess = 0;
-        let totalFailed = 0;
-        let balanceDelta = 0; // accumulated delta for a single atomic $inc at the end
-
-        // Real files reuse a handful of category names across thousands of rows, so the per-row
-        // upsert was almost all redundant writes.
+        // Real files reuse a handful of category names across thousands of rows, so each is upserted once.
         const knownCategories = new Set();
 
-        // Walks rows in file order so counts, balance and error order match a row-by-row save.
-        const flushChunk = async (entries, results) => {
-            const docs = entries.filter((e) => e.doc).map((e) => e.doc);
-            const outcomes = docs.length > 0 ? await insertChunk(docs) : [];
-            let next = 0;
-            for (const entry of entries) {
-                const outcome = entry.doc ? outcomes[next++] : null;
-                if (outcome instanceof Transaction) {
-                    // Accumulate only AFTER the row is durably saved, or a failed row leaves the balance drifting.
-                    balanceDelta += entry.delta;
-                    results.success++;
-                    if (!affectedMonths.has(entry.ym)) affectedMonths.set(entry.ym, entry.timezone);
-                } else {
+        const ensureCategory = async ({ category, type }) => {
+            if (knownCategories.has(category)) return;
+            try {
+                await Category.findOneAndUpdate(
+                    { user: user.id, name: category },
+                    { $setOnInsert: { user: user.id, name: category, type } },
+                    { upsert: true }
+                );
+            } catch (e) {
+                // 11000: a parallel request created it first.
+                if (e.code !== 11000) throw e;
+            }
+            knownCategories.add(category);
+        };
+
+        const toDoc = async (row) => {
+            const doc = new Transaction({
+                user: user.id,
+                description: row.description,
+                amount: row.amount,
+                category: row.category,
+                type: row.type,
+                currency: row.currency,
+                time: row.time,
+                transaction_timezone: row.timezone,
+            });
+            await doc.validate();
+            await ensureCategory(row);
+            return doc;
+        };
+
+        // Reports in file order, so counts and errors read as if rows were saved one by one.
+        const importBatch = async (rows, inLedger, results) => {
+            for (const row of rows) {
+                if (row.error) continue;
+                const key = entryKey(row);
+                const held = inLedger.get(key) || 0;
+                if (held > 0) {
+                    inLedger.set(key, held - 1);
+                    row.skipped = true;
+                    continue;
+                }
+                try {
+                    row.doc = await toDoc(row);
+                } catch (rowErr) {
+                    if (rowErr.name === 'ValidationError') {
+                        row.error = rowErr.message;
+                    } else {
+                        logger.error(`Import CSV: user ${user.id}, row ${row.rowNum}: ${rowErr.message}`);
+                        row.error = SAVE_FAILED;
+                    }
+                }
+            }
+
+            const refused = await saveBatch(user.id, rows.filter(row => row.doc).map(row => row.doc));
+            for (const row of rows) {
+                if (row.skipped) {
+                    results.skipped++;
+                } else if (row.error || refused.has(row.doc)) {
                     results.failed++;
-                    pushError(results, `Row ${entry.rowNum}: ${entry.doc ? (outcome.errmsg ?? outcome.message) : entry.error}`);
+                    pushError(results, `Row ${row.rowNum}: ${row.error ?? SAVE_FAILED}`);
+                } else {
+                    results.success++;
+                    if (!affectedMonths.has(row.ym)) affectedMonths.set(row.ym, row.timezone);
                 }
             }
         };
 
-        for (const file of files) {
-            const rows = await parseCsvBuffer(file.buffer);
-            const results = { filename: file.originalname, total: rows.length, success: 0, failed: 0, errors: [], errorsOmitted: 0 };
-            const entries = [];
+        try {
+            for (const file of files) {
+                const rows = await parseCsvBuffer(file.buffer);
+                const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
-            for (let i = 0; i < rows.length; i++) {
-                if (entries.length >= IMPORT_CHUNK_SIZE) await flushChunk(entries.splice(0), results);
-                const row = rows[i];
-                rows[i] = null;
-                const rowNum = i + 2; // 1-indexed + header row
-                try {
-                    // Flexible column name mapping
-                    const description = (row['Title'] || row['Description'] || row['title'] || row['description'] || '').trim();
-                    const categoryRaw = (row['Category'] || row['category'] || '').trim();
-                    const amountRaw = row['Amount'] || row['amount'] || '0';
-                    const typeRaw = (row['Type'] || row['type'] || '').trim().toLowerCase();
-                    const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
-                    const rowTzRaw = (row['Timezone'] || row['timezone'] || '').trim();
-                    const rowCurrencyRaw = (row['Currency'] || row['currency'] || '').trim().toLowerCase();
-                    // Use per-row timezone if valid, otherwise fall back to user's current timezone.
-                    // Checked against moment.tz.zone directly: validTz returns 'UTC' for a bad zone, never a falsy value.
-                    const timezone = (rowTzRaw && moment.tz.zone(rowTzRaw)) ? rowTzRaw : fallbackTz;
-
-                    if (!description) {
-                        entries.push({ rowNum, error: 'description is empty' });
-                        continue;
-                    }
-
-                    const amount = parseAmount(amountRaw);
-                    if (isNaN(amount) || amount <= 0) {
-                        entries.push({ rowNum, error: `invalid amount "${amountRaw}"` });
-                        continue;
-                    }
-
-                    // Treat only 'income' as income; anything else (expense, debit, etc.) → expense
-                    const type = typeRaw === 'income' ? 'income' : 'expense';
-
-                    const categoryLower = categoryRaw.trim().toLowerCase();
-                    if (!categoryLower || categoryLower.length > MAX_CATEGORY_LENGTH) {
-                        entries.push({ rowNum, error: categoryLower ? `category must be ${MAX_CATEGORY_LENGTH} characters or fewer` : 'category is empty' });
-                        continue;
-                    }
-
-                    let transactionTime = null;
-                    for (const fmt of TIME_FORMATS_IMPORT) {
-                        const t = moment.tz(timeRaw, fmt, true, timezone);
-                        if (t.isValid()) { transactionTime = t; break; }
-                    }
-                    // fallback: lenient parse
-                    if (!transactionTime) {
-                        const t = moment.tz(timeRaw, timezone);
-                        if (t.isValid()) transactionTime = t;
-                    }
-                    if (!transactionTime) {
-                        entries.push({ rowNum, error: `invalid time "${timeRaw}"` });
-                        continue;
-                    }
-
-                    const newTransaction = new Transaction({
-                        user: user.id,
-                        description,
-                        amount,
-                        category: categoryLower,
-                        type,
-                        currency: /^[a-z]{3}$/.test(rowCurrencyRaw) ? rowCurrencyRaw : fallbackCurrency,
-                        time: transactionTime.toDate(),
-                        transaction_timezone: timezone,
-                    });
-
-                    await newTransaction.validate();
+                for (let i = 0; i < rows.length; i++) {
+                    // Reading dates is slow, so other requests get a turn between batches.
+                    if (i % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
+                    const rowNum = i + 2; // 1-indexed + header row
                     try {
-                        if (!knownCategories.has(categoryLower)) {
-                            await Category.findOneAndUpdate(
-                                { user: req.user.id, name: categoryLower },
-                                { $setOnInsert: { user: req.user.id, name: categoryLower, type: type === 'income' ? 'income' : 'expense' } },
-                                { upsert: true }
-                            );
-                        }
-                    } catch (e) {
-                        // 11000: a parallel request created it first.
-                        if (e.code !== 11000) throw e;
+                        rows[i] = readImportRow(rows[i], rowNum, fallbacks);
+                    } catch (rowErr) {
+                        rows[i] = { rowNum, error: rowErr.message };
                     }
-                    knownCategories.add(categoryLower);
-
-                    entries.push({
-                        rowNum,
-                        doc: newTransaction,
-                        delta: type === 'income' ? amount : -amount,
-                        ym: moment(transactionTime).tz(timezone).format('YYYY-MM'),
-                        timezone,
-                    });
-                } catch (rowErr) {
-                    entries.push({ rowNum, error: rowErr.message });
                 }
+
+                const inLedger = await countLedgerEntries(user.id, rows);
+                while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, results);
+                fileResults.push(results);
             }
-            await flushChunk(entries, results);
-
-            fileResults.push(results);
-            totalSuccess += results.success;
-            totalFailed += results.failed;
-        }
-
-        // Single atomic $inc replaces the in-memory accumulate + save pattern,
-        // eliminating the race condition where concurrent imports could corrupt the balance.
-        if (totalSuccess > 0) {
-            await Balance.findOneAndUpdate({ user: user.id }, { $inc: { amount: balanceDelta } });
-        }
-        if (totalSuccess > 0) {
-            cache.invalidateUser(user.id);
-            // Refresh snapshots and invalidate ML cache for every affected month (fire-and-forget)
-            // Sequential so only one month of rows is in memory at a time.
-            track((async () => {
-                for (const [ym, tz] of affectedMonths) await refreshSnapshot(user.id, ym, tz);
-            })());
-            for (const [ym, tz] of affectedMonths) {
-                track(invalidateMLInsight(user.id, ym, tz));
+        } finally {
+            // Also after a failure part way: the batches saved before it are in the ledger.
+            if (affectedMonths.size > 0) {
+                cache.invalidateUser(user.id);
+                // Refresh snapshots and invalidate ML cache for every affected month (fire-and-forget)
+                // Sequential so only one month of rows is in memory at a time.
+                track((async () => {
+                    for (const [ym, tz] of affectedMonths) await refreshSnapshot(user.id, ym, tz);
+                })());
+                for (const [ym, tz] of affectedMonths) {
+                    track(invalidateMLInsight(user.id, ym, tz));
+                }
+                track(User.findByIdAndUpdate(user.id, { lastActivityAt: new Date(), lastActivityType: 'Imported CSV' }).catch(() => {}));
             }
-            track(User.findByIdAndUpdate(user.id, { lastActivityAt: new Date(), lastActivityType: 'Imported CSV' }).catch(() => {}));
         }
 
-        logger.info(`Import CSV: user ${user.id} — ${totalSuccess} imported, ${totalFailed} failed across ${files.length} file(s)`);
-        res.status(200).json(BaseResponseDTO.success('CSV import completed', {
-            files: fileResults,
-            totalSuccess,
-            totalFailed,
-        }));
+        const sum = (field) => fileResults.reduce((total, file) => total + file[field], 0);
+        const totals = { totalSuccess: sum('success'), totalSkipped: sum('skipped'), totalFailed: sum('failed') };
+        logger.info(`Import CSV: user ${user.id}, ${totals.totalSuccess} imported, ${totals.totalSkipped} skipped, ${totals.totalFailed} failed across ${files.length} file(s)`);
+        res.status(200).json(BaseResponseDTO.success('CSV import completed', { files: fileResults, ...totals }));
 
     } catch (error) {
         logger.error(`Import CSV error: ${error.message}`);
         res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    } finally {
+        importsRunning.delete(user.id);
     }
 };
 

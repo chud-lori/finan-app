@@ -13,6 +13,7 @@ const {
 } = require('../dtos/netWorth.dto');
 
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 const currentYearMonth = (tz) => moment.tz(tz).format('YYYY-MM');
 
 const MAX_HISTORY = 60; // 5 years of monthly points — plenty for a trend line
@@ -29,7 +30,7 @@ const getNetWorth = async (req, res) => {
 
         const balance = await Balance.findOne({ user: userId }).select('amount').lean();
         const seedAssets = balance && balance.amount > 0
-            ? [{ label: 'Cash balance', amount: Math.round(balance.amount), type: 'cash' }]
+            ? [{ label: 'Cash balance', amount: toCents(balance.amount), type: 'cash' }]
             : [];
 
         const payload = new NetWorthResponseDTO({ assets: seedAssets, liabilities: [] });
@@ -64,7 +65,7 @@ const updateNetWorth = async (req, res) => {
 
         const totalAssets      = sumHoldings(doc.assets);
         const totalLiabilities = sumHoldings(doc.liabilities);
-        const netWorth         = totalAssets - totalLiabilities;
+        const netWorth         = toCents(totalAssets - totalLiabilities);
         const yearMonth        = currentYearMonth(validTz(req.query.tz));
 
         await NetWorthSnapshot.updateOne(

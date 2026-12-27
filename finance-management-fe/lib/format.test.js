@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput } from './format';
+import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput, parsePastedAmount } from './format';
 
 describe('format — cadenceLabel', () => {
   it('states the measured gap when one is known', () => {
@@ -87,6 +87,34 @@ describe('format: amounts with cents', () => {
     expect(amountToInput(1234.5, 'EUR', 'dot')).to.equal('1.234,50');
     expect(amountToInput(12, 'USD', 'dot')).to.equal('12');
     expect(amountToInput(1000.4, 'IDR', 'dot')).to.equal('1.000');
+  });
+
+  it('keeps typed cents on screen but out of the value where the currency has none', () => {
+    for (const [currency, format, grouped] of [['IDR', 'dot', '1.500.000,00'], ['IDR', 'comma', '1,500,000.00'], ['JPY', 'comma', '1,500,000.00']]) {
+      const typed = type(`1500000${grouped.slice(-3)}`, currency, format);
+      expect(typed).to.equal(grouped);
+      expect(parseAmountInput(typed, currency, format)).to.equal(1500000);
+      expect(parseAmountInput(type(grouped, currency, format), currency, format)).to.equal(1500000);
+      expect(type(grouped.slice(0, -3), currency, format)).to.equal(grouped.slice(0, -3));
+    }
+  });
+
+  it('reads a pasted amount the way it was written', () => {
+    for (const [text, amount] of [
+      ['12,50', 12.5], ['999.99', 999.99], ['1,5', 1.5], ['0,05', 0.05], ['.50', 0.5], ['12', 12],
+      ['1,234.56', 1234.56], ['1.234,56', 1234.56], ['1234,56', 1234.56], [' $1,234.56 ', 1234.56], ['Rp. 1.234,56', 1234.56],
+      ['1.234.567', 1234567], ['1,234,567', 1234567], ['1.234.567,8', 1234567.8], ['1\u00a0234,50', 1234.5],
+      ['1.500', 1500], ['1,500', 1500], ['Rp 1.500,-', 1500], ['0.125', 0.13], ['1234.567', 1234.57],
+    ]) expect(parsePastedAmount(text, 'USD'), text).to.equal(amount);
+    expect(parsePastedAmount('n/a', 'USD')).to.equal(null);
+  });
+
+  it('drops pasted cents where the currency has none', () => {
+    for (const currency of ['IDR', 'JPY']) {
+      expect(parsePastedAmount('1.500.000,00', currency)).to.equal(1500000);
+      expect(parsePastedAmount('1,234.56', currency)).to.equal(1234);
+      expect(parsePastedAmount('1,500,000', currency)).to.equal(1500000);
+    }
   });
 
   it('asks for a keypad with a separator only where there are cents', () => {

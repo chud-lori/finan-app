@@ -79,7 +79,7 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *       Upload a CSV file to bulk-import transactions. Expected columns (case-insensitive):
  *       - **Title** or **Description** — transaction description
  *       - **Amount** — numeric or formatted like "Rp1,000,000"
- *       - **Type — "income" or "expense"
+ *       - **Type**: "income" or "expense"; common words such as "credit" and "debit" also work
  *       - **Category** — must match an existing category name
  *       - **Date & Time**, **Timestamp**, **Date**, or **Time** — date/time in common formats (M/D/YYYY H:mm:ss, YYYY-MM-DD HH:mm:ss, ISO 8601, etc.)
  *       - **Timezone** (optional) — IANA timezone identifier, defaults to Asia/Jakarta
@@ -131,6 +131,8 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *                         type: string
  *       400:
  *         description: No file uploaded or empty CSV
+ *       409:
+ *         description: The same user's earlier import is still running
  *       500:
  *         description: Server error
  */

@@ -1,4 +1,6 @@
 // @ts-check
+import { toCents } from './format';
+
 // Fills goals in the order given, capped at what each still needs so nothing is over-funded.
 
 /**
@@ -12,7 +14,7 @@ export const remainingNeed = (goal) =>
 /** @param {number} amount @param {SplitGoal[]|null|undefined} goals
  *  @returns {{ split: Record<string, number>, leftover: number }} */
 export const suggestSplit = (amount, goals) => {
-  let left = Math.max(Math.round(Number(amount)) || 0, 0);
+  let left = Math.max(toCents(Number(amount)) || 0, 0);
   /** @type {Record<string, number>} */
   const split = {};
   for (const g of goals || []) {
@@ -21,7 +23,7 @@ export const suggestSplit = (amount, goals) => {
     if (need <= 0) continue;
     const give = Math.min(need, left);
     split[g.id] = give;
-    left -= give;
+    left = toCents(left - give);
   }
   return { split, leftover: left };
 };

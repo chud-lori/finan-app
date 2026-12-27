@@ -18,6 +18,7 @@ const { seasonalContext } = require('../helpers/seasonalRadar');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { materialityFloor } = require('../helpers/materiality');
+const { toCents } = require('../helpers/toCents');
 const { getDismissedSubjects } = require('../helpers/insightDismissals');
 const { DEFAULT_UTILITY_CATEGORY_NAMES } = require('../helpers/seedDefaultCategories');
 const nativeMl = require('../services/ml');
@@ -556,7 +557,7 @@ const setBudget = async (req, res) => {
         if (isNaN(amount) || amount < 0) {
             return res.status(400).json(BaseResponseDTO.error('Amount must be a non-negative number'));
         }
-        const rounded = Math.round(amount);
+        const rounded = toCents(amount);
 
         // Always upsert the per-month record
         await Budget.findOneAndUpdate(
