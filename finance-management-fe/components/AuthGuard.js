@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { checkAuth } from '@/lib/api';
 import { inTime } from '@/lib/inTime';
@@ -92,16 +92,27 @@ export default function AuthGuard({ children }) {
     return () => window.removeEventListener('online', retry);
   }, [state, retry]);
 
+  // The guard outlives each page, so opening another one has to try a failed check again.
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    if (state === 'unreachable') retry();
+  }, [pathname, state, retry]);
+
   const ready = state === 'ready';
   let body = children;
   if (state === 'checking') body = <PageSkeleton />;
   if (state === 'unreachable') body = <Unreachable onRetry={retry} />;
 
+  // The year recap fills the screen, and a transition would clip it to its own box.
+  const fullScreen = ready && pathname === '/recap';
+
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* The year recap fills the screen. The key makes the bar read the name that the check saved. */}
-      {!(ready && pathname === '/recap') && <Navbar key={String(ready)} />}
-      <PageTransition>{body}</PageTransition>
+      {/* The key makes the bar read the name that the check saved. */}
+      {!fullScreen && <Navbar key={String(ready)} />}
+      {fullScreen ? body : <PageTransition>{body}</PageTransition>}
     </div>
   );
 }

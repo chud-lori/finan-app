@@ -88,6 +88,24 @@ function readMovie(file) {
 }
 
 test.describe('Year in review', () => {
+  test('opens at full height', async ({ page }) => {
+    await mockApi(page, yearRecap());
+    await page.goto('/profile');
+    await page.evaluate(() => {
+      const seen = (window.recapHeights = []);
+      const look = () => {
+        const main = document.querySelector('main.fixed');
+        if (main) seen.push(main.getBoundingClientRect().height);
+        if (seen.length < 5) requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.locator('a[href^="/recap"]:visible').first().click();
+    await expect.poll(() => page.evaluate(() => window.recapHeights.length)).toBe(5);
+    const height = page.viewportSize()?.height;
+    expect(await page.evaluate(() => window.recapHeights)).toEqual(Array(5).fill(height));
+  });
+
   test('plays on its own and answers the keyboard', async ({ page }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

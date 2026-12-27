@@ -58,6 +58,16 @@ test('recovers by itself when the device comes back online', async ({ page }) =>
   await expect(form(page)).toBeVisible();
 });
 
+test('opening another page tries a failed check again', async ({ page }) => {
+  answer = (route) => route.abort();
+  await page.goto('/add');
+  await expect(notice(page)).toBeVisible();
+  answer = json(200);
+  await page.locator('a[href="/analytics"]:visible').first().click();
+  await expect(page).toHaveURL(/\/analytics$/);
+  await expect(page.getByRole('heading', { name: 'Analytics', level: 1 })).toBeVisible();
+});
+
 test('a refused session still goes to login and comes back afterwards', async ({ page }) => {
   answer = json(401);
   await page.goto('/add?from=home');
