@@ -275,8 +275,8 @@ describe('Flushing reports on shutdown', () => {
 
     const THROW = "setTimeout(() => { throw new Error('last report'); }, 10);";
 
-    const runApp = (port, script) => new Promise((resolve) => {
-        const child = spawn('bun', ['-e', `const listener = require('./app.js').listen(0, '127.0.0.1', async () => { ${script} });`], {
+    const runApp = (port, script, before = '') => new Promise((resolve) => {
+        const child = spawn('bun', ['-e', `${before} const listener = require('./app.js').listen(0, '127.0.0.1', async () => { ${script} });`], {
             cwd: path.join(__dirname, '..'),
             stdio: 'ignore',
             env: {
@@ -309,22 +309,23 @@ describe('Flushing reports on shutdown', () => {
         expect(exit.at - receiver.received[0].at).to.be.within(1000, 2500);
     });
 
-    it('keeps credentials out of a report', async () => {
+    it('keeps credentials out of error and timing reports', async () => {
         const receiver = await startReceiver(true);
         await runApp(receiver.port, `
             require('mongoose').set('bufferCommands', false);
-            const res = await fetch('http://127.0.0.1:' + listener.address().port + '/mcp?token=query-secret', {
+            const res = await fetch('http://127.0.0.1:' + listener.address().port + '/mcp?token=query-secret&code=code-secret', {
                 method: 'POST',
-                headers: { authorization: 'Bearer header-secret', 'content-type': 'application/json' },
+                headers: { authorization: 'Bearer header-secret', cookie: 'token=cookie-secret', referer: 'http://app.test/reset?token=page-secret', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
                 body: JSON.stringify({ password: 'body-secret' }),
             });
             await res.text();
-            ${THROW}`);
+            ${THROW}`, 'Math.random = () => 0.1; /* inside the sampled share of timing reports */');
         receiver.stop();
         const sent = sentTo(receiver);
         expect(sent).to.include('MCP token check');
         expect(sent).to.include('last report');
+        expect(sent).to.include('"type":"transaction"');
         expect(sent).to.include('token=%5Bredacted%5D');
-        for (const secret of ['query-secret', 'header-secret', 'body-secret']) expect(sent).to.not.include(secret);
+        for (const secret of ['query-secret', 'code-secret', 'header-secret', 'cookie-secret', 'page-secret', 'body-secret']) expect(sent).to.not.include(secret);
     });
 });

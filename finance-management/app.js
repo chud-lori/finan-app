@@ -32,6 +32,34 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         }
         return redacted ? params.toString() : qs;
     };
+    const cleanReport = (event) => {
+        const { request } = event;
+        if (request) {
+            if (request.url) {
+                const [path, qs] = redactUrl(request.url).split('?');
+                request.url = qs ? `${path}?${scrubQueryString(qs)}` : path;
+            }
+            if (request.headers) {
+                delete request.headers.authorization;
+                delete request.headers.cookie;
+                delete request.headers['set-cookie'];
+                // The reset page keeps its token in the address, which the browser sends along here.
+                delete request.headers.referer;
+            }
+            delete request.cookies;
+            if (request.data) scrub(request.data);
+            if (request.query_string) {
+                request.query_string = typeof request.query_string === 'string'
+                    ? scrubQueryString(request.query_string)
+                    : scrub(request.query_string);
+            }
+        }
+        if (event.user) {
+            delete event.user.email;
+            delete event.user.ip_address;
+        }
+        return event;
+    };
     Sentry.init({
         dsn: process.env.SENTRY_DSN,
         tracesSampleRate: 0.2,
@@ -39,27 +67,8 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
             Sentry.expressIntegration(),
             Sentry.mongooseIntegration(),
         ],
-        beforeSend(event) {
-            if (event.request) {
-                if (event.request.url) event.request.url = redactUrl(event.request.url);
-                if (event.request.headers) {
-                    delete event.request.headers.authorization;
-                    delete event.request.headers.cookie;
-                    delete event.request.headers['set-cookie'];
-                }
-                if (event.request.data) scrub(event.request.data);
-                if (event.request.query_string) {
-                    event.request.query_string = typeof event.request.query_string === 'string'
-                        ? scrubQueryString(event.request.query_string)
-                        : scrub(event.request.query_string);
-                }
-            }
-            if (event.user) {
-                delete event.user.email;
-                delete event.user.ip_address;
-            }
-            return event;
-        },
+        beforeSend: cleanReport,
+        beforeSendTransaction: cleanReport,
     });
 }
 
