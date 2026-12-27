@@ -100,7 +100,7 @@ Built-in financial planning tools, no external apps needed:
 - **Authorised connectors** — every app connected over OAuth is listed in Settings with its scopes, when it was authorised and when it was last used, and can be revoked on its own
 - **Password change / reset** — automatically deletes all sessions across all devices
 - **Account deletion revokes all sessions immediately** — no ghost-session window after you delete your account
-- **Google OAuth** — sign in without a password; server-side token verification
+- **Google OAuth** — sign in without a password; server-side token verification. An account that already has a password asks for it once before Google is connected
 - **Email verification** — new accounts must verify before full access, with a button on the page, so opening the link alone confirms nothing
 - **Anti-enumeration** — both login and forgot-password return generic, indistinguishable responses regardless of whether the email/username is registered
 - **Per-address password-reset throttle** — at most one reset email per address every 10 minutes, on top of the per-IP cap, so a single attacker can't spam victim inboxes

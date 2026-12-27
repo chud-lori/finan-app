@@ -204,13 +204,20 @@ router.get('/check', authenticateJWT, checkAuth);
  *               credential:
  *                 type: string
  *                 description: Google id_token JWT from the frontend
+ *               password:
+ *                 type: string
+ *                 description: Current password, needed once when Google is first connected to an account that has one
  *     responses:
  *       200:
  *         description: Login successful — returns JWT
  *       400:
  *         description: Missing credential
  *       401:
- *         description: Invalid Google token
+ *         description: Invalid Google token, or a wrong password (code LINK_PASSWORD_INCORRECT)
+ *       409:
+ *         description: The account has a password and is not connected to Google yet (code LINK_PASSWORD_REQUIRED)
+ *       429:
+ *         description: Too many failed sign-in attempts for this account
  */
 router.post('/google/verify', limiter.byIp(20), verifyGoogleToken);
 router.delete('/account', authenticateJWT, limiter.byUser(3), deleteAccount);

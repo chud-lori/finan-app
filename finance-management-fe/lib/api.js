@@ -78,13 +78,13 @@ export const login = (identifier, password) =>
     body: JSON.stringify({ identifier, password }),
   }).then(handleResponse);
 
-/** @param {string} credential */
-export const verifyGoogleToken = (credential) =>
+/** @param {string} credential @param {string} [password] */
+export const verifyGoogleToken = (credential, password) =>
   fetch(`${BASE_URL}/api/auth/google/verify`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, password }),
   }).then(handleResponse);
 
 export const checkAuth = () =>

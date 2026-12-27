@@ -1,7 +1,16 @@
+const chai = require('chai');
+const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
+const server = require('./server');
 const { findOrCreateGoogleUser } = require('../controllers/auth');
+const PasswordReset = require('../models/passwordReset.model');
+const Session = require('../models/session.model');
 const User = require('../models/user.model');
+
+chai.use(chaiHttp);
 
 const makeUser = async (over = {}) => User.create({
     name: 'Existing', username: `u${Math.random().toString(36).slice(2, 8)}`,
@@ -25,7 +34,7 @@ describe('Google sign-in linking onto an existing account', () => {
     it('leaves the password alone when the owner had already verified the address', async () => {
         const genuine = await makeUser({ emailVerified: true });
 
-        await findOrCreateGoogleUser('google-sub-2', 'someone@example.com', 'Same Person');
+        await findOrCreateGoogleUser('google-sub-2', 'someone@example.com', 'Same Person', 'password123');
 
         const after = await User.findById(genuine._id).select('password googleId tokenVersion');
         expect(after.password).to.be.a('string');
@@ -49,5 +58,111 @@ describe('Google sign-in linking onto an existing account', () => {
 
         expect(created.googleId).to.equal('google-sub-4');
         expect(created.email).to.equal('newcomer@example.com');
+    });
+});
+
+describe('POST /api/auth/google/verify for an account with a password', () => {
+    const { verifyIdToken } = OAuth2Client.prototype;
+    const EMAIL = 'someone@example.com';
+    const SUB = 'google-sub-9';
+
+    before(() => {
+        OAuth2Client.prototype.verifyIdToken = async () => ({
+            getPayload: () => ({ sub: SUB, email: 'Someone@Example.com', name: 'Google Name', email_verified: true }),
+        });
+    });
+    after(() => { OAuth2Client.prototype.verifyIdToken = verifyIdToken; });
+
+    const google = (body = {}) => chai.request(server).post('/api/auth/google/verify').send({ credential: 'signed', ...body });
+    const login = (password) => chai.request(server).post('/api/auth/login').send({ identifier: EMAIL, password });
+    const stored = () => User.findOne({ email: EMAIL }).lean();
+
+    // The limiter answers "allowed" under NODE_ENV=test and reads the variable on each call.
+    const withLimits = async (run) => {
+        process.env.NODE_ENV = 'production';
+        try { return await run(); } finally { process.env.NODE_ENV = 'test'; }
+    };
+
+    it('asks for the password before the first link and signs nobody in', async () => {
+        await makeUser({ emailVerified: true });
+
+        const res = await google();
+
+        expect(res).to.have.status(409);
+        expect(res.body.code).to.equal('LINK_PASSWORD_REQUIRED');
+        expect(res).to.not.have.header('set-cookie');
+        expect((await stored()).googleId).to.equal(undefined);
+        expect(await Session.countDocuments()).to.equal(0);
+    });
+
+    it('treats a password that is not text as missing', async () => {
+        await makeUser({ emailVerified: true });
+        for (const password of ['', 12345678, { $ne: null }, ['password123']]) {
+            expect((await google({ password })).body.code).to.equal('LINK_PASSWORD_REQUIRED');
+        }
+        expect((await stored()).googleId).to.equal(undefined);
+    });
+
+    it('refuses a wrong password without linking', async () => {
+        await makeUser({ emailVerified: true });
+
+        const res = await google({ password: 'not-the-password' });
+
+        expect(res).to.have.status(401);
+        expect(res.body.code).to.equal('LINK_PASSWORD_INCORRECT');
+        expect(res).to.not.have.header('set-cookie');
+        expect((await stored()).googleId).to.equal(undefined);
+    });
+
+    it('links with the correct password, keeps it, and does not ask again', async () => {
+        await makeUser({ emailVerified: true });
+
+        expect(await google({ password: 'password123' })).to.have.status(200);
+        expect((await stored()).googleId).to.equal(SUB);
+
+        const again = await google();
+        expect(again).to.have.status(200);
+        expect(again).to.have.header('set-cookie');
+        expect(await login('password123')).to.have.status(200);
+    });
+
+    it('signs in without a password on new, Google-only and unverified accounts', async () => {
+        expect(await google()).to.have.status(200);
+
+        await User.updateOne({ email: EMAIL }, { $unset: { googleId: 1 } });
+        expect(await google()).to.have.status(200);
+
+        await User.deleteMany({});
+        await makeUser();
+        expect(await google()).to.have.status(200);
+        expect((await stored()).password).to.equal(undefined);
+    });
+
+    it('links with a password chosen through the reset email', async () => {
+        const user = await makeUser({ emailVerified: true });
+        const token = 'a'.repeat(64);
+        await PasswordReset.create({
+            user: user._id, tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+            expiresAt: new Date(Date.now() + 60_000),
+        });
+        const reset = await chai.request(server).post('/api/auth/reset-password').send({ token, newPassword: 'chosen-again-1' });
+        expect(reset).to.have.status(200);
+
+        expect(await google({ password: 'password123' })).to.have.status(401);
+        expect(await google({ password: 'chosen-again-1' })).to.have.status(200);
+        expect((await stored()).googleId).to.equal(SUB);
+    });
+
+    it('shares one failure budget with password sign-in', async () => {
+        await makeUser({ emailVerified: true });
+        await withLimits(async () => {
+            for (let i = 0; i < 3; i++) expect(await google({ password: 'wrong' })).to.have.status(401);
+            for (let i = 0; i < 2; i++) expect(await login('wrong')).to.have.status(401);
+
+            expect(await login('password123')).to.have.status(429);
+            expect(await google({ password: 'password123' })).to.have.status(429);
+            expect(await google()).to.have.status(409);
+        });
+        expect((await stored()).googleId).to.equal(undefined);
     });
 });

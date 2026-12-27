@@ -41,6 +41,8 @@ const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex')
 // Keyed on the identifier alone, so rotating source IPs cannot reset the budget.
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const loginThrottleKey = (identifier) => `login:${identifier.trim().toLowerCase()}`;
+const TOO_MANY_FAILURES_MESSAGE = 'Too many failed sign-in attempts. Try again in 15 minutes.';
 
 const REGISTER_CONFLICT_MESSAGE = 'That account cannot be created. If you already have one, sign in or reset your password.';
 
@@ -169,9 +171,9 @@ const loginUser = async (req, res, next) => {
 
     // Checked before the lookup so a throttled identifier cannot be told apart
     // from an unthrottled one, and recorded only on a failed credential check.
-    const throttleKey = `login:${loginDTO.identifier.trim().toLowerCase()}`;
+    const throttleKey = loginThrottleKey(loginDTO.identifier);
     if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
-      return res.status(429).json(BaseResponseDTO.error('Too many failed sign-in attempts — try again in 15 minutes'));
+      return res.status(429).json(BaseResponseDTO.error(TOO_MANY_FAILURES_MESSAGE));
     }
 
     // Anti-enumeration: "no such user" and "wrong password" must return the same generic 401.
@@ -239,12 +241,35 @@ const checkAuth = (req, res) => {
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
-const findOrCreateGoogleUser = async (googleId, email, name) => {
+class LinkRefused extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const confirmLinkPassword = async (user, password) => {
+  if (typeof password !== 'string' || !password) {
+    throw new LinkRefused(409, 'LINK_PASSWORD_REQUIRED', 'Enter the password of your existing account to connect Google.');
+  }
+  const throttleKey = loginThrottleKey(user.email);
+  if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
+    throw new LinkRefused(429, 'LINK_THROTTLED', TOO_MANY_FAILURES_MESSAGE);
+  }
+  if (!await bcrypt.compare(password, user.password)) {
+    limiter.check(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
+    throw new LinkRefused(401, 'LINK_PASSWORD_INCORRECT', 'That password is not correct.');
+  }
+};
+
+const findOrCreateGoogleUser = async (googleId, email, name, password) => {
   let user = await User.findOne({ googleId });
   if (user) return user;
 
   user = await User.findOne({ email });
   if (user) {
+    if (user.password && user.emailVerified !== false && !user.googleId) await confirmLinkPassword(user, password);
     user.googleId = googleId;
     // A password on an address nobody proved belongs to them was set by whoever
     // registered first, so proving the address now retires that credential.
@@ -271,7 +296,7 @@ const findOrCreateGoogleUser = async (googleId, email, name) => {
 
 const verifyGoogleToken = async (req, res) => {
   try {
-    const { credential } = req.body;
+    const { credential, password } = req.body;
     if (!credential) {
       return res.status(400).json(BaseResponseDTO.error('Google credential is required'));
     }
@@ -287,7 +312,7 @@ const verifyGoogleToken = async (req, res) => {
       return res.status(401).json(BaseResponseDTO.error('Authentication failed'));
     }
 
-    const user = await findOrCreateGoogleUser(googleId, email, name);
+    const user = await findOrCreateGoogleUser(googleId, email, name, password);
 
     const token = jwt.sign({ id: user._id, name: user.name, tv: user.tokenVersion || 0, jti: crypto.randomUUID() }, SECRET_TOKEN, { expiresIn: '7d' });
     logger.info(`Google verify: issued token for user ${user._id}`);
@@ -299,6 +324,9 @@ const verifyGoogleToken = async (req, res) => {
         user: { id: user._id, name: user.name },
     }));
   } catch (error) {
+    if (error instanceof LinkRefused) {
+      return res.status(error.status).json({ ...BaseResponseDTO.error(error.message), code: error.code });
+    }
     // Only a refused credential is the caller's; the rest is a fault of ours.
     if (/^(Mongo|Validation)/.test(error.name)) return fail(res, error);
     logger.error(`Google verify error: ${error.message}`);

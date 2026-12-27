@@ -32,6 +32,49 @@ function ThemeToggle() {
   );
 }
 
+function LinkGoogleForm({ loading, onSubmit, onCancel }) {
+  const [password, setPassword] = useState('');
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit(password); }} className="space-y-4">
+      <div>
+        <h2 className="text-base font-semibold text-gray-900">Connect Google to your account</h2>
+        <p id="link-reason" className="text-sm text-gray-500 mt-1">
+          This email already has an account with a password. Enter that password once to show the account is yours.
+        </p>
+      </div>
+      <div>
+        <label htmlFor="link-password" className="block text-sm font-medium text-gray-700 mb-1.5">Current password</label>
+        <input
+          id="link-password"
+          type="password"
+          required
+          autoFocus
+          autoComplete="current-password"
+          aria-describedby="link-reason"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+        />
+      </div>
+      <div className="flex justify-end -mt-1">
+        <Link href="/forgot-password" className="relative inline-block py-3 -my-3 text-xs text-teal-600 hover:underline">
+          Forgot password?
+        </Link>
+      </div>
+      <div className="flex gap-2">
+        <button type="button" onClick={onCancel} disabled={loading}
+          className="flex-1 py-2.5 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          Cancel
+        </button>
+        <button type="submit" disabled={loading}
+          className="flex-1 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 disabled:opacity-60 disabled:cursor-not-allowed">
+          {loading ? 'Connecting…' : 'Connect Google'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -41,6 +84,8 @@ function LoginForm() {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // The signed Google reply, held in memory only while the password is asked for.
+  const [linkCredential, setLinkCredential] = useState(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [resendStatus, setResendStatus] = useState(''); // '' | 'sending' | 'sent'
   const googleBtnRef = useRef(null);
@@ -64,7 +109,7 @@ function LoginForm() {
     });
     obs.observe(googleBtnRef.current);
     return () => obs.disconnect();
-  }, []);
+  }, [linkCredential]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -96,16 +141,23 @@ function LoginForm() {
     }
   };
 
-  const handleGoogleSuccess = async ({ credential }) => {
+  const signInWithGoogle = async (credential, password) => {
     setError('');
     setLoading(true);
     try {
-      const data = await verifyGoogleToken(credential);
+      const data = await verifyGoogleToken(credential, password);
       try { localStorage.setItem('username', data.data.user?.name || ''); } catch {}
       await refreshCurrency();
       router.replace(safeNext());
     } catch (err) {
-      setError(err.message || 'Google sign-in failed');
+      if (err.code === 'LINK_PASSWORD_REQUIRED') {
+        setLinkCredential(credential);
+      } else if (password && err.status === 401 && err.code !== 'LINK_PASSWORD_INCORRECT') {
+        setLinkCredential(null);
+        setError('Your Google sign-in has expired. Continue with Google again.');
+      } else {
+        setError(err.message || 'Google sign-in failed');
+      }
     } finally {
       setLoading(false);
     }
@@ -154,10 +206,17 @@ function LoginForm() {
               </div>
             )}
 
+            {linkCredential ? (
+              <LinkGoogleForm
+                loading={loading}
+                onSubmit={(password) => signInWithGoogle(linkCredential, password)}
+                onCancel={() => { setLinkCredential(null); setError(''); }}
+              />
+            ) : (<>
             {/* Google OAuth button */}
             <div ref={googleBtnRef} className="w-full overflow-hidden flex justify-center">
               <GoogleLogin
-                onSuccess={handleGoogleSuccess}
+                onSuccess={({ credential }) => signInWithGoogle(credential)}
                 onError={() => setError('Google sign-in failed. Please try again.')}
                 width={googleBtnWidth}
                 theme={dark ? 'filled_black' : 'outline'}
@@ -236,6 +295,7 @@ function LoginForm() {
                 ) : 'Sign in'}
               </button>
             </form>
+            </>)}
           </div>
 
           <p className="text-center text-sm text-gray-500 mt-6">
