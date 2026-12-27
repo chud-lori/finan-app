@@ -446,6 +446,82 @@ describe('MCP — the token leg', () => {
   });
 });
 
+describe('MCP — the retired write permission', () => {
+  const BOTH = 'finan:read finan:write';
+  const refresh = (client, raw) => chai.request(server).post('/oauth/token').type('form')
+    .send({ grant_type: 'refresh_token', refresh_token: raw, client_id: client.client_id });
+  const toolCount = async (token) => (await rpc(token, 'tools/list')).body.result.tools.length;
+  const seedToken = async (client, userId, type, scope) => {
+    const raw = crypto.randomBytes(32).toString('hex');
+    await OAuthToken.create({
+      tokenHash: hashToken(raw), type, user: userId, clientId: client.client_id, pairId: raw, scope,
+      resource: MCP_RESOURCE, expiresAt: new Date(Date.now() + 60_000),
+    });
+    return raw;
+  };
+
+  it('is not offered in either metadata document', async () => {
+    for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server']) {
+      expect((await chai.request(server).get(path)).body.scopes_supported).to.deep.equal(['finan:read']);
+    }
+  });
+
+  it('gives read access to a client that still asks for it, alone or with read', async () => {
+    const { cookie } = await registerAndLogin('asks');
+    for (const scope of [BOTH, 'finan:write']) {
+      const client = await registerClient(scope);
+      const { verifier, challenge } = pkce();
+      const { page, code } = await authorize(cookie, client, challenge, { scope });
+      expect(page.text).to.contain('Read your transactions').and.not.contain('Add transactions');
+
+      const { body } = await exchange(client, code, verifier);
+      expect(body.scope).to.equal('finan:read');
+      expect(await toolCount(body.access_token)).to.be.above(0);
+    }
+  });
+
+  it('keeps clients registered with it able to connect', async () => {
+    const { cookie } = await registerAndLogin('known');
+    for (const scopes of [['finan:read', 'finan:write'], ['finan:write']]) {
+      const client = await registerClient();
+      await OAuthClient.updateOne({ clientId: client.client_id }, { scopes });
+      const { verifier, challenge } = pkce();
+      const { code } = await authorize(cookie, client, challenge, { scope: BOTH });
+      expect((await exchange(client, code, verifier)).body.scope).to.equal('finan:read');
+    }
+  });
+
+  it('keeps reading with a token that already holds it, and drops it on refresh', async () => {
+    const { userId } = await registerAndLogin('holds');
+    const client = await registerClient();
+    const access = await seedToken(client, userId, 'access', BOTH.split(' '));
+    expect(await toolCount(access)).to.be.above(0);
+
+    const res = await refresh(client, await seedToken(client, userId, 'refresh', BOTH.split(' ')));
+    expect(res).to.have.status(200);
+    expect(res.body.scope).to.equal('finan:read');
+    expect(await toolCount(res.body.access_token)).to.be.above(0);
+  });
+
+  it('drops it when a code approved earlier is exchanged', async () => {
+    const { cookie } = await registerAndLogin('grant');
+    const client = await registerClient();
+    const { verifier, challenge } = pkce();
+    const { code } = await authorize(cookie, client, challenge);
+    await OAuthGrant.updateOne({ codeHash: hashToken(code) }, { scope: BOTH.split(' ') });
+
+    expect((await exchange(client, code, verifier)).body.scope).to.equal('finan:read');
+  });
+
+  it('does not add read access that the user never approved', async () => {
+    const { userId } = await registerAndLogin('alone');
+    const client = await registerClient();
+    const res = await refresh(client, await seedToken(client, userId, 'refresh', ['finan:write']));
+    expect(res).to.have.status(200);
+    expect(await toolCount(res.body.access_token)).to.equal(0);
+  });
+});
+
 describe('MCP — abuse resistance', () => {
   let token;
   let userId;
@@ -541,9 +617,8 @@ describe('MCP — abuse resistance', () => {
     expect(res.headers.location).to.not.contain('error=');
   });
 
-  it('refuses a consent token replayed with a wider scope', async () => {
-    // The client may hold both scopes; the approval was only for one of them.
-    const client = await registerClient('finan:read finan:write');
+  it('refuses a consent token presented with a different scope', async () => {
+    const client = await registerClient();
     const session = await registerAndLogin('widen');
     const { challenge } = pkce();
     const query = new URLSearchParams({
@@ -557,7 +632,7 @@ describe('MCP — abuse resistance', () => {
       .type('form')
       .send({
         client_id: client.client_id, redirect_uri: REDIRECT, response_type: 'code',
-        scope: 'finan:read finan:write', code_challenge: challenge, code_challenge_method: 'S256',
+        scope: 'finan:other', code_challenge: challenge, code_challenge_method: 'S256',
         resource: MCP_RESOURCE, consent_token: consentToken, decision: 'approve',
       });
     expect(res).to.have.status(400);

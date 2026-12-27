@@ -14,17 +14,22 @@ export const ISSUER       = PUBLIC_URL.replace(/\/+$/, '');
 export const MCP_RESOURCE = `${ISSUER}/mcp`;
 
 export const SCOPES = {
-  'finan:read':  'Read your transactions, categories, goals and insights',
-  'finan:write': 'Add transactions on your behalf',
+  'finan:read': 'Read your transactions, categories, goals and insights',
 };
 
 export const randomToken = () => crypto.randomBytes(32).toString('hex');
 export const hashToken = (raw: string): string => crypto.createHash('sha256').update(raw).digest('hex');
 
+const knownScopes = (scopes: string[]): string[] => [...new Set(scopes)].filter(scope => Object.hasOwn(SCOPES, scope));
+
+// Older clients still name the retired write permission. Asking for it asks for read access.
+export const requestableScopes = (scopes: string[]): string[] =>
+  knownScopes(scopes.map(scope => (scope === 'finan:write' ? 'finan:read' : scope)));
+
 export const parseScope = (raw: unknown): string[] => {
   const requested = String(raw || '').split(/\s+/).filter(Boolean);
   if (!requested.length) return ['finan:read'];
-  return [...new Set(requested)].filter(scope => Object.hasOwn(SCOPES, scope));
+  return requestableScopes(requested);
 };
 
 // S256 only — OAuth 2.1 drops `plain`, and accepting it would make the
@@ -46,7 +51,9 @@ interface TokenPairGrant {
   lastUsedAt?: Date | null;
 }
 
-export const issueTokenPair = async ({ user, clientId, scope, resource, authorisedAt = new Date(), lastUsedAt = null }: TokenPairGrant) => {
+export const issueTokenPair = async ({ user, clientId, scope: approved, resource, authorisedAt = new Date(), lastUsedAt = null }: TokenPairGrant) => {
+  // Dropped, not mapped to read: this approval may never have shown the user read access.
+  const scope = knownScopes(approved);
   const access = randomToken();
   const refresh = randomToken();
   const now = Date.now();

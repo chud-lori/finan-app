@@ -1861,7 +1861,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 
 **Transport.** `controllers/mcp.js` implements Streamable HTTP as plain JSON-RPC over POST. This server only ever answers requests — it opens no SSE stream and sends nothing unprompted — and the transport spec allows a JSON response in that case, so there is no dependency on the MCP SDK. `GET /mcp` returns 405. Notifications (no `id`) get 202 with no body.
 
-**Tools** live in `services/mcp/tools.js`, all `finan:read` today:
+**Tools** live in `services/mcp/tools.js`, all `finan:read`, the only scope there is. `finan:write` was offered once and no tool used it. A client that still asks for it is asked to approve read access, and tokens that hold it keep the read access they have and lose the name at the next refresh:
 
 | Tool | Returns |
 |---|---|
