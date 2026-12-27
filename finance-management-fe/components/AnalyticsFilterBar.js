@@ -14,14 +14,13 @@ export default function AnalyticsFilterBar({ filters, categories, onChange, load
   const set = (patch) => onChange({ ...f, ...patch });
   const chips = activeChips(f, formatAmount);
   const active = hasActiveFilters(f);
-  const [toggled, setToggled] = useState(null); // null until the user opens or closes it on a phone
-  const open = toggled ?? active;
+  const [open, setOpen] = useState(active); // phones only: starts open when the page opens with a filter set
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <h3 className="hidden sm:block text-sm font-semibold text-gray-700">Filters</h3>
-        <button type="button" onClick={() => setToggled(!open)} aria-expanded={open} aria-controls="af-fields"
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="af-fields"
           className="sm:hidden -m-4 p-4 flex-1 flex items-center gap-2 text-left text-sm font-semibold text-gray-700">
           Filters
           {chips.length > 0 && <span className="text-xs font-normal text-gray-500">{chips.length} on</span>}
