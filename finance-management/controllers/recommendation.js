@@ -34,7 +34,7 @@ const getSmartRecommendations = async (req, res) => {
             // Must include achieved goals, or completing the emergency fund resurrects the nudge.
             Goal.find({ user: userId }).select('description achieve kind').lean(),
             Balance.findOne({ user: userId }).select('amount').lean(),
-            MLInsight.findOne({ user: userId }).sort({ createdAt: -1 }).select('anomalyCount').lean(),
+            MLInsight.findOne({ user: userId, yearMonth: now.format('YYYY-MM') }).select('anomalyCount').lean(),
             Snapshot.find({ user: userId }).select('yearMonth expense').lean(),
             NetWorth.findOne({ user: userId }).select('assets').lean(),
             getSavingsCategoryNames(userId),
@@ -114,10 +114,10 @@ const getSmartRecommendations = async (req, res) => {
                 type: restsOnOnePurchase ? 'info' : 'warning',
                 icon: '📊',
                 title: restsOnOnePurchase
-                    ? `One ${topCat} purchase drove this month`
+                    ? `One ${topCat} purchase put ${topCat} above its usual`
                     : `${topCat} is running above your usual`,
                 body:  restsOnOnePurchase
-                    ? `A single ${topCat} purchase put this month above your 3-month average — a one-off, not a new habit.`
+                    ? `That single purchase is above your 3-month average for ${topCat}. It looks like a one-off, not a new habit.`
                     : `You've spent more on ${topCat} than your 3-month average. Small cuts here add up quickly.`,
                 figures: { from: toCents(catAvg[topCat]), to: toCents(catThis[topCat]), fromLabel: '3-month average', toLabel: 'this month', count: catCount[topCat] },
                 cta:  { label: 'View Analytics', href: '/analytics' },

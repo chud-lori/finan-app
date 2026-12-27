@@ -130,7 +130,6 @@ describe('monthly report — the month at a glance', () => {
       snapshot: snapshot({ txCount: 0 }),
       netWorth: { current: null, prior: null },
       streak: { current: 0, longest: 0 },
-      anomalyCount: 0,
       formatAmount: fmt,
     });
     expect(cells).to.deep.equal([]);
@@ -141,7 +140,6 @@ describe('monthly report — the month at a glance', () => {
       snapshot: snapshot({ txCount: 12 }),
       netWorth: { current, prior },
       streak: { current: 0, longest: 0 },
-      anomalyCount: null,
       formatAmount: fmt,
     }).find(c => c.label === 'Net worth');
 

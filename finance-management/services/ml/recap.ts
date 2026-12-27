@@ -77,7 +77,6 @@ interface RecapInput {
   netWorth?: { current?: number | null; prior?: number | null };
   streak?: { current?: number; longest?: number };
   health?: { score?: number | null } | null;
-  anomalyCount?: number | null;
 }
 
 export const buildRecap = (input: RecapInput = {}) => {
@@ -85,7 +84,6 @@ export const buildRecap = (input: RecapInput = {}) => {
   const netWorth = input.netWorth || { current: null, prior: null };
   const streak = input.streak || { current: 0, longest: 0 };
   const health = input.health || null;
-  const anomalyCount = input.anomalyCount == null ? null : input.anomalyCount;
 
   // Needs a full prior month, or every "vs last month" line is meaningless.
   if (!current || !prior) {
@@ -163,10 +161,6 @@ export const buildRecap = (input: RecapInput = {}) => {
     narrative.push(`You started tracking your net worth — future recaps will show how it moves.`);
   }
 
-  if (anomalyCount != null && anomalyCount > 0) {
-    narrative.push(`We flagged ${anomalyCount} unusual purchase${anomalyCount > 1 ? 's' : ''} worth a second look.`);
-  }
-
   narrative.push(`Altogether you logged ${current.txCount || 0} transaction${(current.txCount || 0) === 1 ? '' : 's'} in ${label}.`);
 
   const tiles: RecapTile[] = [
@@ -201,10 +195,6 @@ export const buildRecap = (input: RecapInput = {}) => {
     tiles.push({ key: 'health', label: 'Health score', value: health.score, format: 'number', max: 100, tone: 'neutral' });
   }
   tiles.push({ key: 'streak', label: 'Longest streak', value: streak.longest || 0, format: 'number', unit: 'days', tone: 'neutral' });
-
-  if (anomalyCount != null) {
-    tiles.push({ key: 'anomalies', label: 'Flagged', value: anomalyCount, format: 'number', tone: anomalyCount > 0 ? 'negative' : 'positive' });
-  }
 
   return { available: true, month, monthLabel, materialityFloor: toCents(floor), narrative, tiles };
 };

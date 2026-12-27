@@ -823,13 +823,12 @@ const getRecap = async (req, res) => {
         const cached = cache.get(userId, 'recap', cacheParams);
         if (cached) return res.status(200).json(cached);
 
-        const [curSnap, priorSnap, nwCur, nwPrior, user, mlDoc, savingsNames] = await Promise.all([
+        const [curSnap, priorSnap, nwCur, nwPrior, user, savingsNames] = await Promise.all([
             Snapshot.findOne({ user: userId, yearMonth: targetYm }).lean(),
             Snapshot.findOne({ user: userId, yearMonth: priorYm }).lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: targetYm }).select('netWorth').lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: priorYm }).select('netWorth').lean(),
             User.findById(userId).select('streakDays longestStreak').lean(),
-            MLInsight.findOne({ user: userId, yearMonth: targetYm }).select('anomalyCount').lean(),
             getSavingsCategoryNames(userId),
         ]);
 
@@ -865,7 +864,6 @@ const getRecap = async (req, res) => {
             netWorth:   { current: nwCur ? nwCur.netWorth : null, prior: nwPrior ? nwPrior.netWorth : null },
             streak:     { current: user?.streakDays || 0, longest: user?.longestStreak || 0 },
             health:     health && health.score != null ? { score: health.score } : null,
-            anomalyCount: mlDoc ? (mlDoc.anomalyCount ?? null) : null,
         });
 
         const response = BaseResponseDTO.success('Money recap', recap);
