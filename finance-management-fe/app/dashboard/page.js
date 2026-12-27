@@ -16,6 +16,7 @@ import MoneyInput from '@/components/MoneyInput';
 import { useToast } from '@/components/ToastContext';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import BannerSlot from '@/components/BannerSlot';
+import LoadFailed from '@/components/LoadFailed';
 
 const MONTH_LABELS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LIMIT = 20;
@@ -30,11 +31,11 @@ function ymLabel(ym) {
 }
 
 // Gapless: every month between the earliest with data and today, not just active ones.
-function buildMonthOptions(activeMonths = []) {
+function buildMonthOptions(activeMonths) {
   const now = new Date();
   const currentYM = toYM(now);
 
-  if (activeMonths.length === 0) {
+  if (!activeMonths?.length) {
     return [{ value: currentYM, label: ymLabel(currentYM), hasData: false }];
   }
 
@@ -227,7 +228,8 @@ export default function DashboardPage() {
   const [page, setPage]       = useState(1);
 
   const [checkingBalance, setCheckingBalance] = useState(false);
-  const [activeMonths, setActiveMonths] = useState([]);
+  const [activeMonths, setActiveMonths] = useState(null); // null until known
+  const [monthsFailed, setMonthsFailed] = useState(false);
   const [categories,   setCategories]   = useState([]);
   const [editingId,    setEditingId]     = useState(null);
   const [editValues,   setEditValues]    = useState({ description: '', category: '', amount: 0 });
@@ -243,14 +245,16 @@ export default function DashboardPage() {
     if (ty === 'income' || ty === 'expense') setTypeFilter(ty);
   }, []);
 
-  useEffect(() => {
+  const loadLists = useCallback(() => {
     getActiveMonths()
-      .then(res => setActiveMonths(res.data?.months ?? []))
-      .catch(() => {});
+      .then(res => { setActiveMonths(res.data?.months ?? []); setMonthsFailed(false); })
+      .catch(() => setMonthsFailed(true));
     getCategories()
       .then(res => setCategories(res.data?.categories ?? []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => { loadLists(); }, [loadLists]);
 
   // datetime-local wants the transaction's OWN timezone — the browser's would silently shift it.
   const toLocalInput = (iso, tz) => {
@@ -307,13 +311,13 @@ export default function DashboardPage() {
       setEditingId(null);
       toast('Transaction updated', 'success');
       // Refetch: patching locally leaves the summary cards and ordering stale.
-      if (amountChanged || timeChanged) {
+      if (amountChanged || timeChanged || original?.category !== patch.category) {
         load();
       } else {
         setData(prev => ({
           ...prev,
           transactions: prev.transactions.map(t =>
-            (t.id || t._id) === id ? { ...t, description: patch.description, category: patch.category, amount } : t
+            (t.id || t._id) === id ? { ...t, description: patch.description } : t
           ),
         }));
       }
@@ -412,7 +416,13 @@ export default function DashboardPage() {
           <BannerSlot />
 
           {/* Stats */}
-          {loading && !data.transactions.length ? <SkeletonStatCards /> : (
+          {loading && !data.transactions.length ? <SkeletonStatCards /> : error ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+              <StatCard label="Balance" value="—" />
+              <StatCard label="Income this month" value="—" />
+              <div className="col-span-2 sm:col-span-1"><StatCard label="Budget" value="—" /></div>
+            </div>
+          ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
               <BalanceCard balance={data.balance?.amount ?? 0} checking={checkingBalance} onCheck={setCheckingBalance} onSaved={load} />
               <StatCard label="Income this month" value={formatAmount(income)} icon="📈"
@@ -468,6 +478,13 @@ export default function DashboardPage() {
                 </Link>
               </div>
             </div>
+
+            {monthsFailed && !error && (
+              <div role="alert" className="flex items-center justify-between gap-3 px-5 py-2 border-b border-gray-100">
+                <p className="text-sm text-gray-700">Could not load your past months.</p>
+                <button type="button" onClick={loadLists} className="px-3 py-2 text-sm font-semibold text-teal-700 hover:text-teal-800">Retry</button>
+              </div>
+            )}
 
             {/* Active category filter badge */}
             {categoryFilter && (
@@ -544,12 +561,10 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {error && (
-              <div className="m-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm border border-red-200">{error}</div>
-            )}
-
             {loading ? (
               <SkeletonTableRows rows={LIMIT} />
+            ) : error ? (
+              <LoadFailed onRetry={() => { load(); loadLists(); }} />
             ) : txns.length === 0 ? (
               <div className="text-center py-16 px-4 text-gray-400">
                 {search ? (
@@ -557,7 +572,7 @@ export default function DashboardPage() {
                     <div className="text-4xl mb-3">🔍</div>
                     <p className="text-sm">No results for &ldquo;{search}&rdquo;{searchingAll ? '' : ' in this month'}</p>
                   </>
-                ) : activeMonths.length === 0 ? (
+                ) : activeMonths?.length === 0 ? (
                   <>
                     <div className="text-5xl mb-4">👋</div>
                     <p className="font-semibold text-gray-700 text-base mb-1">Welcome to Finan App!</p>
@@ -831,13 +846,15 @@ export default function DashboardPage() {
               </>
             )}
 
-            <Pagination
-              page={data.page}
-              totalPages={data.totalPages}
-              total={data.total}
-              limit={LIMIT}
-              onPage={setPage}
-            />
+            {!error && (
+              <Pagination
+                page={data.page}
+                totalPages={data.totalPages}
+                total={data.total}
+                limit={LIMIT}
+                onPage={setPage}
+              />
+            )}
           </div>
         </main>
       </div>

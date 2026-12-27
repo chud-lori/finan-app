@@ -2188,6 +2188,12 @@ An empty list means the user has no entries at all. Only then does the form show
 
 Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden. Add a new public page to that list.
 
+### A failed load is not an empty account
+
+On the dashboard, Analytics, Insights, Settings, Profile, Projects, `/add` and the planner's goal, emergency fund, 50/30/20, windfall and zakat tools, a failed request shows a message with a Retry (`components/LoadFailed.js`) in place of the figures, the empty state or the form. Keep "failed" apart from "empty" in state: `null` means not known yet, and `[]` means the server said there is nothing. A form that saves what it holds (preferences, net worth, name and username) stays hidden until its data has loaded, because saving the defaults would overwrite the real values. The emergency fund tool offers to create its goal only once the goals have loaded, so a failure cannot lead to a second one.
+
+Still silent on failure: optional prefills and suggestions, such as the saved budget and the averages the other planner tools start from.
+
 ### Currency
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.

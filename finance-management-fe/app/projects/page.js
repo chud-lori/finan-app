@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import DateTimePicker from '@/components/DateTimePicker';
@@ -380,16 +381,16 @@ function NoProjectsYet() {
 export default function ProjectsPage() {
   const [projects, setProjects] = useState(null);
   const [loading, setLoading]   = useState(true);
-  const [error, setError]       = useState(null);
+  const [failed, setFailed]     = useState(false);
   const [showClosed, setShowClosed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const res = await getProjects();
       setProjects(res.data?.projects ?? []);
-      setError(null);
-    } catch (err) {
-      setError(err.message);
+      setFailed(false);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -411,8 +412,8 @@ export default function ProjectsPage() {
 
           <NewProjectCard onCreated={load} />
 
-          {loading ? <ProjectsSkeleton /> : error ? (
-            <ErrorNote>{error}</ErrorNote>
+          {loading ? <ProjectsSkeleton /> : failed ? (
+            <div className={CARD}><LoadFailed what="your projects" onRetry={load} /></div>
           ) : (
             <div className="space-y-4">
               {!open.length && !closed.length && <NoProjectsYet />}

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useId, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import LoadFailed from '@/components/LoadFailed';
 import {
   getRecommendation, getProfile, addGoal, getAllGoals, updateGoal, deleteGoal,
   getGroupSummary, getAnalytics, getNetWorth,
@@ -269,10 +270,12 @@ const RULE_BUCKET_STYLE = {
   savings: { label: 'Savings', target: 20, sub: 'Savings categories + this month\'s surplus',          bar: 'bg-emerald-500', text: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-200' },
 };
 
-function BudgetRuleTool({ identity }) {
+function BudgetRuleTool({ identity, profileFailed, loadProfile }) {
   const { formatAmount, currency } = useCurrency();
   const [real,    setReal]    = useState(null);
   const [loading, setLoading] = useState(true);
+  const [failed,  setFailed]  = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [showWhatIf, setShowWhatIf] = useState(false);
   const [income,  setIncome]  = useState(0);
   const [manual,  setManual]  = useState(null);
@@ -286,6 +289,7 @@ function BudgetRuleTool({ identity }) {
       getAnalytics(year, month).catch(() => null),
     ]).then(([groupRes, analyticsRes]) => {
       if (cancelled) return;
+      setFailed(!groupRes || !analyticsRes);
       const groups      = groupRes?.data ?? null;
       const monthIncome = Math.round(analyticsRes?.data?.monthStats?.income ?? 0);
       const avgIncome   = Math.round(identity?.avgMonthlyIncome ?? 0);
@@ -302,7 +306,7 @@ function BudgetRuleTool({ identity }) {
     });
 
     return () => { cancelled = true; };
-  }, [identity]);
+  }, [identity, attempt]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -311,6 +315,14 @@ function BudgetRuleTool({ identity }) {
   };
 
   const hasReal = Boolean(real && real.incomeBasis > 0);
+  // The profile holds the average income, which only matters when this month has none.
+  const missing = failed || (!hasReal && profileFailed);
+
+  const retry = () => {
+    setLoading(true);
+    setAttempt(n => n + 1);
+    if (profileFailed) loadProfile();
+  };
 
   return (
     <div className="space-y-4">
@@ -321,7 +333,13 @@ function BudgetRuleTool({ identity }) {
         </ToolCard>
       )}
 
-      {!loading && hasReal && (
+      {!loading && missing && (
+        <ToolCard>
+          <LoadFailed what="your split" onRetry={retry} />
+        </ToolCard>
+      )}
+
+      {!loading && !missing && hasReal && (
         <>
           <div className="rounded-2xl border-2 border-teal-200 bg-teal-50 p-4">
             <p className="text-xs font-semibold text-teal-700 mb-1">Your actual split — {monthLabel(real.month)}</p>
@@ -414,7 +432,7 @@ function BudgetRuleTool({ identity }) {
         </>
       )}
 
-      {!loading && !hasReal && (
+      {!loading && !missing && !hasReal && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
           <p className="text-xs text-amber-700">
             Not enough data to personalise this yet — record some income and expenses and this will show your real split.
@@ -650,6 +668,7 @@ function SavingsGoalTool({ prefill }) {
 
   const [goals,       setGoals]       = useState([]);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [goalsFailed, setGoalsFailed] = useState(false);
 
   const [newName,   setNewName]   = useState(prefill?.name ?? '');
   const [newAmount, setNewAmount] = useState(prefill?.target ?? 0);
@@ -665,17 +684,13 @@ function SavingsGoalTool({ prefill }) {
   const [newSaved, setNewSaved] = useState(0);
   const [prefillBanner, setPrefillBanner] = useState(null);
 
-  const reloadGoals = () =>
+  const reloadGoals = useCallback(() =>
     getAllGoals()
-      .then(res => setGoals(res.data?.goals ?? []))
-      .catch(() => {});
+      .then(res => { setGoals(res.data?.goals ?? []); setGoalsFailed(false); })
+      .catch(() => setGoalsFailed(true))
+      .finally(() => setGoalsLoaded(true)), []);
 
-  useEffect(() => {
-    getAllGoals()
-      .then(res => setGoals(res.data?.goals ?? []))
-      .catch(() => {})
-      .finally(() => setGoalsLoaded(true));
-  }, []);
+  useEffect(() => { reloadGoals(); }, [reloadGoals]);
 
   const handleAddGoal = async (e) => {
     e.preventDefault();
@@ -716,7 +731,7 @@ function SavingsGoalTool({ prefill }) {
   const activeGoals   = goals.filter(g => g.achieve !== 1);
   const achievedGoals = goals.filter(g => g.achieve === 1);
 
-  const showSweep = Boolean(sweepMonth) && sweepAmount > 0 && !swept && goalsLoaded;
+  const showSweep = Boolean(sweepMonth) && sweepAmount > 0 && !swept && goalsLoaded && !goalsFailed;
 
   return (
     <div className="space-y-4">
@@ -741,6 +756,8 @@ function SavingsGoalTool({ prefill }) {
 
         {!goalsLoaded ? (
           <p className="text-xs text-gray-400 text-center py-3">Loading…</p>
+        ) : goalsFailed ? (
+          <LoadFailed what="your goals" onRetry={reloadGoals} />
         ) : goals.length === 0 ? (
           <p className="text-xs text-gray-400 text-center py-3">No goals yet. Add one below.</p>
         ) : (
@@ -852,6 +869,7 @@ function EmergencyFundTool({ prefill }) {
   // Saving must write a real Goal, or the dashboard nudge never clears.
   const [goal,      setGoal]      = useState(null);
   const [goalsLoaded, setGoalsLoaded] = useState(false);
+  const [goalsFailed, setGoalsFailed] = useState(false);
   const [savingGoal, setSavingGoal]   = useState(null); // 3 | 6 | null
   const [goalError, setGoalError] = useState('');
 
@@ -863,8 +881,9 @@ function EmergencyFundTool({ prefill }) {
         // `kind` is the structured signal — never match on the goal's name.
         const found = (res.data?.goals ?? []).find(g => g.kind === 'emergency');
         setGoal(found ?? null);
+        setGoalsFailed(false);
       })
-      .catch(() => {})
+      .catch(() => setGoalsFailed(true))
       .finally(() => setGoalsLoaded(true));
   }, []);
 
@@ -926,6 +945,8 @@ function EmergencyFundTool({ prefill }) {
 
   return (
     <div className="space-y-4">
+      {goalsFailed && <ToolCard><LoadFailed what="your goals" onRetry={loadGoal} /></ToolCard>}
+
       {/* Saved goal state — makes the dashboard nudge explainable and clearable */}
       {goalsLoaded && goal && (
         <div id="emergency-goal-banner" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
@@ -1005,7 +1026,7 @@ function EmergencyFundTool({ prefill }) {
                     fund that is already fully funded contradicts the "Goal reached"
                     line right above it, and would file a goal that is complete on
                     the day it is created. */}
-                {!goal && !reached && (
+                {goalsLoaded && !goalsFailed && !goal && !reached && (
                   <button
                     type="button"
                     onClick={() => handleSaveGoal(months_n, target)}
@@ -1457,6 +1478,7 @@ function WindfallTool() {
   const [data,    setData]    = useState(null);
   const [amounts, setAmounts] = useState({}); // goalId → amount
   const [loading, setLoading] = useState(true);
+  const [failed,  setFailed]  = useState(false);
   const [busy,    setBusy]    = useState(null); // goalId currently allocating
   const [error,   setError]   = useState('');
 
@@ -1465,11 +1487,12 @@ function WindfallTool() {
       .then(res => {
         const d = res.data ?? null;
         setData(d);
+        setFailed(false);
         if (prefill && d?.windfall && d.goals?.length) {
           setAmounts(suggestSplit(d.windfall.remaining, d.goals).split);
         }
       })
-      .catch(err => setError(err.message))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1495,6 +1518,14 @@ function WindfallTool() {
       <ToolCard>
         <div className="h-4 w-40 bg-gray-100 rounded animate-pulse mb-3" />
         <div className="h-24 bg-gray-50 rounded-xl animate-pulse" />
+      </ToolCard>
+    );
+  }
+
+  if (failed) {
+    return (
+      <ToolCard>
+        <LoadFailed what="your windfall" onRetry={() => { setLoading(true); load(true); }} />
       </ToolCard>
     );
   }
@@ -1601,15 +1632,15 @@ function ZakatTool() {
   const { formatAmount, currency } = useCurrency();
   const [data,    setData]    = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState('');
+  const [failed,  setFailed]  = useState(null); // the request that failed, so Retry repeats it
   const [nisab,   setNisab]   = useState(0);
   const [hidden,  setHidden]  = useState(false);
 
   const load = useCallback((nisabVal = null) => {
     setLoading(true);
     return getZakat(nisabVal)
-      .then(res => setData(res.data ?? null))
-      .catch(err => setError(err.message))
+      .then(res => { setData(res.data ?? null); setFailed(null); })
+      .catch(() => setFailed({ nisabVal }))
       .finally(() => setLoading(false));
   }, []);
 
@@ -1657,9 +1688,11 @@ function ZakatTool() {
         </div>
       </div>
 
-      {error && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
-
-      {data && !data.hasHoldings ? (
+      {failed ? (
+        <ToolCard>
+          <LoadFailed what="your zakat estimate" onRetry={() => load(failed.nisabVal)} />
+        </ToolCard>
+      ) : data && !data.hasHoldings ? (
         <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
           <p className="text-xs text-gray-500">
             No Net Worth holdings saved yet. Add what you own under <strong>Net Worth</strong> on your Profile page and
@@ -1890,14 +1923,19 @@ function PlannerInner() {
   const [savedBudget, setSavedBudget] = useState(0);
   const [identity,    setIdentity]    = useState(null);
 
-  useEffect(() => {
+  const [profileFailed, setProfileFailed] = useState(false);
+
+  const loadProfile = useCallback(() => {
     getProfile()
       .then(res => {
         setSavedBudget(res.data?.preferences?.monthlyBudget ?? 0);
         setIdentity(res.data?.identity ?? null);
+        setProfileFailed(false);
       })
-      .catch(() => {});
+      .catch(() => setProfileFailed(true));
   }, []);
+
+  useEffect(() => { loadProfile(); }, [loadProfile]);
 
   const tool = TOOLS.find(t => t.id === active);
   const { Component, passbudget } = tool;
@@ -1959,7 +1997,7 @@ function PlannerInner() {
                     <p className="text-xs text-gray-500">{tool.desc}</p>
                   </div>
                 </div>
-                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} prefill={prefill} />
+                <Component {...(passbudget ? { savedBudget } : {})} identity={identity} profileFailed={profileFailed} loadProfile={loadProfile} prefill={prefill} />
                 {/* Tip shown inline on mobile/tablet */}
                 <div className="xl:hidden">
                   <RightPanel toolId={active} />

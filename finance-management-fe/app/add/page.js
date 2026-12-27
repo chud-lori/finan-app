@@ -1,8 +1,9 @@
 'use client';
-import { useState, useEffect, useId, useRef } from 'react';
+import { useCallback, useState, useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
+import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getTransactions, updatePreferences } from '@/lib/api';
 import MoneyInput from '@/components/MoneyInput';
@@ -11,7 +12,7 @@ import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
 
-function CategoryCombobox({ value, onChange, categories }) {
+function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
   const [open,  setOpen]  = useState(false);
   const [query, setQuery] = useState('');
   const containerRef      = useRef(null);
@@ -124,7 +125,14 @@ function CategoryCombobox({ value, onChange, categories }) {
               </li>
             ))}
 
-            {filtered.length === 0 && !showCreate && (
+            {failed && (
+              <li className="px-3.5 py-2 text-sm text-gray-700 flex items-center justify-between gap-2">
+                <span role="alert">Could not load your categories.</span>
+                <button type="button" onClick={onRetry} className="px-2 py-1.5 font-semibold text-teal-700 hover:text-teal-800">Retry</button>
+              </li>
+            )}
+
+            {filtered.length === 0 && !showCreate && !failed && (
               <li className="px-3.5 py-4 text-sm text-gray-400 text-center">
                 No categories yet — type to create one
               </li>
@@ -271,6 +279,8 @@ function SidePanel() {
   const [todayIncome, setTodayIncome]   = useState(0);
   const [todayExpense, setTodayExpense] = useState(0);
   const [loadingPanel, setLoadingPanel] = useState(true);
+  const [failed, setFailed]   = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const now = new Date();
@@ -289,10 +299,19 @@ function SidePanel() {
         setTodayIncome(inc);
         setTodayExpense(exp);
         setRecent(txns.slice(0, 5));
+        setFailed(false);
       })
-      .catch(() => {})
+      .catch(() => setFailed(true))
       .finally(() => setLoadingPanel(false));
-  }, []);
+  }, [attempt]);
+
+  if (failed && !loadingPanel) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm">
+        <LoadFailed what="your recent transactions" onRetry={() => { setLoadingPanel(true); setAttempt(n => n + 1); }} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -380,6 +399,7 @@ export default function AddPage() {
   const amountRef = useRef(null);
   const { currency, applyPreferences } = useCurrency();
   const [categories, setCategories]   = useState([]);
+  const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [past, setPast] = useState(null); // null = not known, [] = no entries yet
   const [newCurrency, setNewCurrency] = useState(null); // set while it is being saved
@@ -401,11 +421,13 @@ export default function AddPage() {
   const [savedCount, setSavedCount] = useState(0);
 
   // Filtered by type so income categories don't show while adding an expense; most recently used first.
-  useEffect(() => {
+  const loadCategories = useCallback(() => {
     getCategories(form.type, { recent: true })
-      .then(res => setCategories(res.data?.categories || []))
-      .catch(() => {});
-  }, [form.type, savedCount]);
+      .then(res => { setCategories(res.data?.categories || []); setCategoriesFailed(false); })
+      .catch(() => setCategoriesFailed(true));
+  }, [form.type]);
+
+  useEffect(() => { loadCategories(); }, [loadCategories, savedCount]);
 
   useEffect(() => {
     getCategorySuggestions(form.type)
@@ -593,6 +615,8 @@ export default function AddPage() {
                       value={form.category}
                       onChange={setCategory}
                       categories={[...new Set([form.category, ...categories, ...suggestions].filter(Boolean))]}
+                      failed={categoriesFailed}
+                      onRetry={loadCategories}
                     />
                     {/* Savings-visibility nudge: recording a full income and logging
                         investing as a savings-group expense keeps the savings rate

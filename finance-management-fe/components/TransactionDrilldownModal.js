@@ -3,7 +3,7 @@ import { useFormatAmount } from '@/components/CurrencyContext';
 import { SkeletonLine } from '@/components/Skeleton';
 
 // One drill-down surface for every chart click — do not add a second modal pattern.
-export default function TransactionDrilldownModal({ title, subtitle, transactions, loading, emptyText, footer, onClose }) {
+export default function TransactionDrilldownModal({ title, subtitle, transactions, loading, failed, emptyText, footer, onClose }) {
   const formatAmount = useFormatAmount();
   const txns = transactions ?? [];
 
@@ -23,7 +23,7 @@ export default function TransactionDrilldownModal({ title, subtitle, transaction
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 gap-3">
           <div className="min-w-0">
             <h3 className="font-semibold text-gray-900 truncate capitalize">{title}</h3>
-            {!loading && (
+            {!loading && !failed && (
               <p className="text-xs text-gray-400 mt-0.5">
                 {subtitle ? `${subtitle} · ` : ''}{txns.length} transaction{txns.length !== 1 ? 's' : ''}
               </p>
@@ -46,6 +46,8 @@ export default function TransactionDrilldownModal({ title, subtitle, transaction
                 </div>
               ))}
             </div>
+          ) : failed ? (
+            <p role="alert" className="text-sm text-gray-700 text-center py-10">Could not load these transactions. Close this and try again.</p>
           ) : txns.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-10">{emptyText ?? 'No transactions here.'}</p>
           ) : (

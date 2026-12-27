@@ -1,11 +1,12 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { Card } from '@/components/SectionCard';
 import ConfirmModal from '@/components/ConfirmModal';
+import LoadFailed from '@/components/LoadFailed';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import {
   getProfile,
@@ -97,7 +98,7 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
             className="flex-1 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
             Cancel
           </button>
-          <button onClick={handleDelete} disabled={loading || input !== username}
+          <button onClick={handleDelete} disabled={loading || !username || input !== username}
             className="flex-1 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-1.5">
             {loading && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
             Delete
@@ -113,7 +114,7 @@ export default function SettingsPage() {
   const { clearCurrency } = useCurrency();
 
   const [profile,      setProfile]      = useState(null);
-  const [profileError, setProfileError] = useState('');
+  const [profileFailed, setProfileFailed] = useState(false);
 
   const [pwForm,     setPwForm]     = useState({ current: '', next: '', confirm: '' });
   const [pwSaving,   setPwSaving]   = useState(false);
@@ -128,30 +129,41 @@ export default function SettingsPage() {
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [revokingId,      setRevokingId]      = useState(null);
   const [sessionError,    setSessionError]    = useState(null);
+  const [sessionsFailed,  setSessionsFailed]  = useState(false);
 
   const [connectors,          setConnectors]          = useState([]);
   const [connectorsLoading,   setConnectorsLoading]   = useState(true);
   const [connectorError,      setConnectorError]      = useState(null);
+  const [connectorsFailed,    setConnectorsFailed]    = useState(false);
   const [confirmConnector,    setConfirmConnector]    = useState(null);
   const [revokingConnectorId, setRevokingConnectorId] = useState(null);
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  useEffect(() => {
+  const loadSessions = useCallback(() => {
+    setSessionsLoading(true); setSessionsFailed(false);
     getSessions()
       .then(res => setSessions(res.data?.sessions || []))
-      .catch(() => {})
+      .catch(() => setSessionsFailed(true))
       .finally(() => setSessionsLoading(false));
+  }, []);
 
+  const loadConnectors = useCallback(() => {
+    setConnectorsLoading(true); setConnectorsFailed(false);
     getConnectors()
       .then(res => setConnectors(res.data?.connectors || []))
-      .catch(e => setConnectorError(e.message || 'Failed to load connectors'))
+      .catch(() => setConnectorsFailed(true))
       .finally(() => setConnectorsLoading(false));
+  }, []);
 
+  const loadProfile = useCallback(() => {
+    setProfileFailed(false);
     getProfile()
       .then(res => setProfile(res.data))
-      .catch(e => setProfileError(e.message || 'Failed to load account details'));
+      .catch(() => setProfileFailed(true));
   }, []);
+
+  useEffect(() => { loadSessions(); loadConnectors(); loadProfile(); }, [loadSessions, loadConnectors, loadProfile]);
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
@@ -282,8 +294,10 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          {profileError && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm mb-4">{profileError}</div>
+          {profileFailed && (
+            <div className="rounded-2xl border border-gray-200 bg-white shadow-sm mb-4">
+              <LoadFailed what="your account details" onRetry={loadProfile} />
+            </div>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -378,6 +392,8 @@ export default function SettingsPage() {
                     <div key={i} className="h-14 bg-gray-100 rounded-xl animate-pulse" />
                   ))}
                 </div>
+              ) : sessionsFailed ? (
+                <LoadFailed what="your sessions" onRetry={loadSessions} />
               ) : sessions.length === 0 ? (
                 <p className="text-sm text-gray-400 text-center py-4">No active sessions found.</p>
               ) : (
@@ -430,8 +446,10 @@ export default function SettingsPage() {
                     <div key={i} className="h-14 bg-gray-100 rounded-xl animate-pulse" />
                   ))}
                 </div>
+              ) : connectorsFailed ? (
+                <LoadFailed what="your connectors" onRetry={loadConnectors} />
               ) : connectors.length === 0 ? (
-                !connectorError && <p className="text-sm text-gray-400 text-center py-4">No apps are connected to your account.</p>
+                <p className="text-sm text-gray-400 text-center py-4">No apps are connected to your account.</p>
               ) : (
                 <div className="space-y-2">
                   {connectors.map(c => (
@@ -476,8 +494,8 @@ export default function SettingsPage() {
                     <Link href="/profile" className="text-teal-600 font-medium hover:underline">Export a backup first</Link>.
                   </p>
                 </div>
-                <button onClick={() => setShowDeleteModal(true)}
-                  className="shrink-0 w-full sm:w-auto px-4 py-1.5 rounded-xl border border-red-300 text-red-600 text-sm font-semibold hover:bg-red-50">
+                <button onClick={() => setShowDeleteModal(true)} disabled={!profile}
+                  className="disabled:opacity-50 shrink-0 w-full sm:w-auto px-4 py-1.5 rounded-xl border border-red-300 text-red-600 text-sm font-semibold hover:bg-red-50">
                   Delete
                 </button>
               </div>

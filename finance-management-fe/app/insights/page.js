@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
@@ -10,6 +10,7 @@ import { useFormatAmount } from '@/components/CurrencyContext';
 import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
+import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import CashFlowCard from '@/components/CashFlowCard';
@@ -856,7 +857,7 @@ function SectionSkeleton() {
   );
 }
 
-function Section({ id, title, subtitle, tooltip, tag, headerRight, children, loading, error }) {
+function Section({ id, title, subtitle, tooltip, tag, headerRight, children, loading, failed, onRetry }) {
   return (
     <div id={id} className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden">
       <div className="px-5 pt-4 pb-3 border-b border-gray-100 dark:border-slate-800">
@@ -874,9 +875,7 @@ function Section({ id, title, subtitle, tooltip, tag, headerRight, children, loa
         </div>
         {subtitle && <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
       </div>
-      {loading ? <SectionSkeleton /> : error ? (
-        <div className="p-4 text-sm text-red-700 bg-red-50 border-t border-red-200">{error}</div>
-      ) : children}
+      {loading ? <SectionSkeleton /> : failed ? <LoadFailed what="this section" onRetry={onRetry} /> : children}
     </div>
   );
 }
@@ -894,14 +893,13 @@ export default function InsightsPage() {
   const [mlStale,      setMlStale]      = useState(false);
   const [mlUnavailable, setMlUnavailable] = useState(false);
   const [groups,       setGroups]       = useState(null);
-  const [groupsLoading, setGroupsLoading] = useState(true);
   const [reclassifying, setReclassifying] = useState(false);
   const [movingCategory, setMovingCategory] = useState(null); // category name being moved
   const [groupBudgets, setGroupBudgets] = useState(null);
   const [savingGroupBudget, setSavingGroupBudget] = useState(null);
-  const [loading,      setLoading]      = useState({ runway: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true });
+  const [loading,      setLoading]      = useState({ runway: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true, groups: true });
   const [refreshing,   setRefreshing]   = useState(false);
-  const [errors,       setErrors]       = useState({});
+  const [failed,       setFailed]       = useState({}); // loader key → true
   const [mixDrill,     setMixDrill]     = useState(null);   // { label, categories }
   const [mixTxns,      setMixTxns]      = useState([]);
   const [mixLoading,   setMixLoading]   = useState(false);
@@ -924,64 +922,51 @@ export default function InsightsPage() {
           .sort((a, b) => new Date(b.time) - new Date(a.time)),
       );
     } catch {
-      setMixTxns([]);
+      setMixDrill(d => d && { ...d, failed: true });
     } finally {
       setMixLoading(false);
     }
   };
 
-  const applyMlResult = (data) => {
+  const applyMlResult = useCallback((data) => {
     setMl(data);
     setMlMeta({ ts: data.generatedAt, fromCache: data.fromCache });
     setMlStale(!!data.stale);
     setMlUnavailable(!!data.unavailable);
-  };
+  }, []);
 
-  useEffect(() => {
-    const load = async (key, fn, setter) => {
+  const load = useCallback((keys) => {
+    const loaders = {
+      runway:     [getRunway,         setRunway],
+      explain:    [getExplainability, setExplain],
+      recurring:  [getRecurring,      setRecurring],
+      yoy:        [getYearOverYear,   setYoy],
+      anomaly:    [getAnomalies,      setAnomaly],
+      ml:         [getMLInsights,     applyMlResult],
+      groups:     [getGroupSummary,   setGroups],
+      budgets:    [getGroupBudgets,   setGroupBudgets],
+      health:     [getGamificationSummary, (data) => setHealth(data?.health)],
+      dismissals: [getInsightDismissals,   (data) => setDismissals(data?.dismissals ?? [])],
+    };
+    const mark = (value) => (prev) => ({ ...prev, ...Object.fromEntries((keys ?? Object.keys(loaders)).map(k => [k, value])) });
+    setLoading(mark(true));
+    setFailed(mark(false));
+    (keys ?? Object.keys(loaders)).forEach(async (key) => {
+      const [fetchData, apply] = loaders[key];
       try {
-        const res = await fn();
-        setter(res.data);
-      } catch (e) {
-        setErrors(prev => ({ ...prev, [key]: e.message }));
+        apply((await fetchData()).data);
+      } catch {
+        setFailed(prev => ({ ...prev, [key]: true }));
       } finally {
         setLoading(prev => ({ ...prev, [key]: false }));
       }
-    };
+    });
+  }, [applyMlResult]);
 
-    load('runway',    getRunway,         setRunway);
-    load('explain',   getExplainability, setExplain);
-    load('recurring', getRecurring,      setRecurring);
-    load('yoy',       getYearOverYear,   setYoy);
-    load('anomaly',   getAnomalies,      setAnomaly);
-    getGamificationSummary().then(res => setHealth(res.data?.health)).catch(() => {});
-
+  useEffect(() => {
+    load();
     classifyAllCategories().catch(() => {});
-    (async () => {
-      try {
-        const res = await getGroupSummary();
-        setGroups(res.data);
-      } catch {
-      } finally {
-        setGroupsLoading(false);
-      }
-    })();
-
-    getGroupBudgets().then(res => setGroupBudgets(res.data)).catch(() => {});
-
-    getInsightDismissals().then(res => setDismissals(res.data?.dismissals ?? [])).catch(() => {});
-
-    (async () => {
-      try {
-        const res = await getMLInsights();
-        applyMlResult(res.data);
-      } catch (e) {
-        setErrors(prev => ({ ...prev, ml: e.message }));
-      } finally {
-        setLoading(prev => ({ ...prev, ml: false }));
-      }
-    })();
-  }, []);
+  }, [load]);
 
   const handleReclassify = async () => {
     setReclassifying(true);
@@ -1049,8 +1034,9 @@ export default function InsightsPage() {
     try {
       const res = await refreshMLInsights();
       applyMlResult(res.data);
-    } catch (e) {
-      setErrors(prev => ({ ...prev, ml: e.message }));
+      setFailed(prev => ({ ...prev, ml: false }));
+    } catch {
+      setFailed(prev => ({ ...prev, ml: true }));
     } finally {
       setRefreshing(false);
     }
@@ -1058,6 +1044,7 @@ export default function InsightsPage() {
 
   const feedLoading = loading.runway || loading.explain || loading.anomaly || loading.ml;
   const mlAvailable = ml && !mlUnavailable;
+  const failedKeys  = Object.keys(failed).filter(key => failed[key]);
 
   const mlHeaderRight = (
     <RefreshButton
@@ -1075,6 +1062,12 @@ export default function InsightsPage() {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Insights</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">Your finances, translated into plain language</p>
+
+          {failedKeys.length > 0 && (
+            <div className="rounded-2xl border border-gray-200 bg-white shadow-sm mb-6">
+              <LoadFailed what="all of your insights" onRetry={() => load(failedKeys)} />
+            </div>
+          )}
 
           {health?.score != null && <HealthScoreCard health={health} />}
 
@@ -1113,7 +1106,8 @@ export default function InsightsPage() {
                 subtitle="Top categories driving your spending this month"
                 tooltip="Your top expense categories sorted by total. Changes are shown in money against the 30 days before — a percentage only when the two totals compare directly. Categories you only buy from occasionally get no change at all."
                 loading={loading.explain}
-                error={errors.explain}
+                failed={failed.explain}
+                onRetry={() => load(['explain'])}
               >
                 {explain && (explain.topCategories?.length > 0
                   ? <ExplainCard data={explain} />
@@ -1127,7 +1121,9 @@ export default function InsightsPage() {
               <Section
                 title="📂 Spending by Group"
                 subtitle="How your expenses break down by life category — essential, discretionary, savings, and more"
-                loading={groupsLoading}
+                loading={loading.groups}
+                failed={failed.groups}
+                onRetry={() => load(['groups'])}
               >
                 <GroupBreakdown data={groups} onReclassify={handleReclassify} reclassifying={reclassifying} onMoveCategory={handleMoveCategory} movingCategory={movingCategory} />
               </Section>
@@ -1144,7 +1140,8 @@ export default function InsightsPage() {
                   ? "Each transaction is compared with the typical amount you spend in that category. It is flagged when it is much larger than usual, and categories that vary a lot need a bigger jump."
                   : "A transaction is flagged if its amount is 2× higher than your category average, or if it's a category you've never used before."}
                 loading={mlAvailable ? loading.ml : loading.anomaly}
-                error={mlAvailable ? undefined : errors.anomaly}
+                failed={!mlAvailable && failed.anomaly}
+                onRetry={() => load(['anomaly'])}
               >
                 {mlAvailable
                   ? <MLAnomalyList data={ml} />
@@ -1163,6 +1160,7 @@ export default function InsightsPage() {
           subtitle="This month"
           transactions={mixTxns}
           loading={mixLoading}
+          failed={mixDrill.failed}
           emptyText="No transactions in this part of the mix."
           onClose={() => setMixDrill(null)}
         />
