@@ -10,6 +10,10 @@ const schema = new mongoose.Schema({
   grantTypes:       { type: [String], default: ['authorization_code', 'refresh_token'] },
   scopes:           { type: [String], default: ['finan:read'] },
   registered:       { type: String, enum: ['dynamic', 'manual'], default: 'manual' },
+  // Dynamic clients only. MongoDB removes the record at this time; one without the field stays.
+  expiresAt:        { type: Date },
 }, { timestamps: true });
+
+schema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.model('OAuthClient', schema);

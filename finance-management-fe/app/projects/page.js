@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import LoadFailed from '@/components/LoadFailed';
@@ -8,7 +8,8 @@ import Tooltip from '@/components/Tooltip';
 import DateTimePicker from '@/components/DateTimePicker';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import { useFormatAmount } from '@/components/CurrencyContext';
-import { getProjects, createProject, updateProject, deleteProject, tagProjectTransactions } from '@/lib/api';
+import { getProjects, createProject, updateProject, deleteProject, tagProjectTransactions, getProjectTransactions, untagProjectTransaction } from '@/lib/api';
+import { formatDate } from '@/lib/format';
 import {
   budgetState, categoryRows, formatDateRange, isEmptyProject, splitProjects,
   validateDateRange, validateNewProject, toPickerDate, toApiDate,
@@ -197,6 +198,99 @@ function TagRangePanel({ projectId, onTag, busy }) {
   );
 }
 
+const PAGE_SIZE = 20;
+
+function ProjectTransactions({ project, onRemoved }) {
+  const formatAmount = useFormatAmount();
+  const [rows, setRows]     = useState(null);
+  const [total, setTotal]   = useState(0);
+  const [busy, setBusy]     = useState('load'); // 'load', or the id being removed
+  const [failed, setFailed] = useState(null);   // { text, tx }, where tx is the entry whose removal failed
+  const listRef = useRef(null);
+
+  // Removing an entry shifts the pages, so the next page is counted from what is listed and repeats are dropped.
+  const loadMore = useCallback(async (listed) => {
+    setBusy('load');
+    setFailed(null);
+    try {
+      const { data } = await getProjectTransactions(project.id, Math.floor(listed.length / PAGE_SIZE) + 1, PAGE_SIZE);
+      const ids = new Set(listed.map(t => t.id));
+      setRows([...listed, ...data.transactions.filter(t => !ids.has(t.id))]);
+      setTotal(data.total);
+    } catch {
+      setFailed({ text: 'Could not load these transactions.' });
+    } finally {
+      setBusy(null);
+    }
+  }, [project.id]);
+
+  useEffect(() => { loadMore([]); }, [loadMore]);
+
+  const remove = async (tx) => {
+    setBusy(tx.id);
+    setFailed(null);
+    try {
+      // 404 means it already left the project, on another device or in a try whose answer was lost.
+      await untagProjectTransaction(project.id, tx.id).catch(err => { if (err.status !== 404) throw err; });
+      setRows(listed => listed.filter(t => t.id !== tx.id));
+      setTotal(n => n - 1);
+      listRef.current?.focus();
+      await onRemoved();
+    } catch {
+      setFailed({ text: `Could not remove ${tx.description || tx.category} from this project.`, tx });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div ref={listRef} tabIndex={-1} role="group" aria-label={`Transactions in ${project.name}`}
+      className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-800 focus:outline-none">
+      <p className="text-xs text-gray-500 dark:text-slate-400">
+        Remove takes an entry out of this project only. It stays in your transactions and your balance does not change.
+      </p>
+
+      {rows?.length > 0 && (
+        <ul className="mt-2 divide-y divide-gray-100 dark:divide-slate-800">
+          {rows.map(tx => (
+            <li key={tx.id} className="py-2.5 flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{tx.description || tx.category}</p>
+                <p className="text-xs text-gray-500 dark:text-slate-400">
+                  <span className="capitalize">{tx.category}</span> · {formatDate(tx.time, tx.transaction_timezone)}
+                </p>
+              </div>
+              <span className={`text-sm font-semibold tabular-nums whitespace-nowrap ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                {tx.type === 'income' ? '+' : '−'}{formatAmount(tx.amount)}
+              </span>
+              <button type="button" onClick={() => remove(tx)} disabled={busy !== null}
+                aria-label={`Remove ${tx.description || tx.category} from ${project.name}`}
+                className="-my-2 -mr-2 px-2 py-3 text-xs font-semibold text-gray-500 dark:text-slate-400 hover:text-gray-700 disabled:opacity-40">
+                {busy === tx.id ? 'Removing…' : 'Remove'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {failed && (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700 dark:text-slate-300">
+          {failed.text}
+          <button type="button" onClick={() => (failed.tx ? remove(failed.tx) : loadMore(rows ?? []))} className={LINK_BTN}>Retry</button>
+        </div>
+      )}
+
+      {busy === 'load' ? (
+        <p role="status" className="mt-3 text-xs text-gray-500 dark:text-slate-400">Loading…</p>
+      ) : !failed && rows?.length < total && (
+        <button type="button" onClick={() => loadMore(rows)} disabled={busy !== null} className={`${LINK_BTN} mt-3`}>
+          Load more ({rows.length} of {total})
+        </button>
+      )}
+    </div>
+  );
+}
+
 function DeleteConfirm({ project, onConfirm, onCancel, busy }) {
   return (
     <div className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3">
@@ -226,7 +320,7 @@ function DeleteConfirm({ project, onConfirm, onCancel, busy }) {
 
 function ProjectCard({ project, onChanged }) {
   const formatAmount = useFormatAmount();
-  const [panel, setPanel] = useState(null); // 'tag' | 'delete'
+  const [panel, setPanel] = useState(null); // 'list' | 'tag' | 'delete'
   const [busy, setBusy] = useState(null);   // the action in flight
   const [error, setError] = useState(null);
 
@@ -307,6 +401,8 @@ function ProjectCard({ project, onChanged }) {
 
       {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
 
+      {panel === 'list' && !empty && <ProjectTransactions project={project} onRemoved={onChanged} />}
+
       {panel === 'tag' && (
         <TagRangePanel
           projectId={project.id}
@@ -325,6 +421,11 @@ function ProjectCard({ project, onChanged }) {
       )}
 
       <div className="mt-4 pt-3 border-t border-gray-100 dark:border-slate-800 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {!empty && (
+          <button onClick={() => setPanel(p => (p === 'list' ? null : 'list'))} aria-expanded={panel === 'list'} className={LINK_BTN}>
+            {panel === 'list' ? 'Hide transactions' : 'Show transactions'}
+          </button>
+        )}
         <button onClick={() => setPanel(p => (p === 'tag' ? null : 'tag'))} className={LINK_BTN}>
           {panel === 'tag' ? 'Cancel' : 'Tag by date range'}
         </button>
