@@ -54,7 +54,15 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
   const handleSearchKeyDown = (e) => {
     if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
     e.preventDefault(); // Enter would save the entry
-    if (trimmed) select(exactMatch ? trimmed : filtered[0] ?? trimmed);
+    if (trimmed) select(trimmed);
+  };
+
+  const handleArrows = (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step || e.nativeEvent.isComposing) return;
+    e.preventDefault(); // the list would scroll as well
+    const stops = [...e.currentTarget.querySelectorAll('input, li button')];
+    stops[stops.indexOf(document.activeElement) + step]?.focus();
   };
 
   return (
@@ -98,7 +106,7 @@ function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
 
       {/* Dropdown panel */}
       {open && (
-        <div className="absolute z-20 top-full mt-1.5 w-full bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
+        <div onKeyDown={handleArrows} className="absolute z-20 top-full mt-1.5 w-full bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
           {/* Search */}
           <div className="p-2 border-b border-gray-100">
             <input
