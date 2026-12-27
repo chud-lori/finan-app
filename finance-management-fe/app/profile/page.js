@@ -1400,7 +1400,7 @@ export default function ProfilePage() {
                     {preview && !importError && (
                       <div className="mt-3 rounded-xl border border-gray-200 overflow-hidden">
                         <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-200">
-                          <p className="text-xs font-semibold text-gray-600">Preview — first {preview.rows.length} row{preview.rows.length !== 1 ? 's' : ''}</p>
+                          <p className="text-xs font-semibold text-gray-600">Preview: first {preview.rows.length} row{preview.rows.length !== 1 ? 's' : ''}</p>
                           <button type="button" onClick={clearImportFiles}
                             className="text-xs text-gray-400 hover:text-gray-600 transition-colors">
                             Clear

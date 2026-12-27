@@ -1851,7 +1851,7 @@ const TOOL_INFO = {
     ],
   },
   windfall: {
-    tip:   { title: 'Pay your future first', body: 'A THR or bonus is the easiest money to save — you were living without it. Add part of it to your goals before it goes on everyday spending.' },
+    tip:   { title: 'Pay your future first', body: 'A THR or bonus is the easiest money to save, because you were living without it. Add part of it to your goals before it goes on everyday spending.' },
     refs:  [
       { label: 'Detected when',   value: '≥ 1.8× usual income' },
       { label: 'Window',          value: 'Last 45 days' },
