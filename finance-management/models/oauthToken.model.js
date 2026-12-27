@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 const schema = new mongoose.Schema({
   tokenHash:  { type: String, required: true, unique: true },
   type:       { type: String, enum: ['access', 'refresh'], required: true },
-  user:       { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  user:       { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   clientId:   { type: String, required: true },
   pairId:     { type: String, required: true, index: true },
   scope:      { type: [String], default: [] },

@@ -58,6 +58,19 @@ describe('Payday Runway Integration Tests', () => {
     expect(res.body.data.regularIncome).to.equal(false);
   });
 
+  it('gives no verdict before the first entry', async () => {
+    const res = await chai.request(server).get('/api/transaction/runway').set('Cookie', authCookie);
+    expect(res).to.have.status(200);
+    expect(res.body.data).to.include({ status: null, currentBalance: 0 });
+  });
+
+  it('still warns about a zero balance once there are entries', async () => {
+    await Balance.findOneAndUpdate({ user: userId }, { amount: 0 });
+    await income(userId, '2026-08-01', 4_000_000);
+    const res = await chai.request(server).get('/api/transaction/runway').set('Cookie', authCookie);
+    expect(res.body.data.status).to.equal('negative');
+  });
+
   it('requires authentication', async () => {
     const res = await chai.request(server).get('/api/transaction/runway');
     expect(res).to.have.status(401);

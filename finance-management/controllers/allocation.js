@@ -2,6 +2,7 @@ const mongoose   = require('mongoose');
 const Goal       = require('../models/goal.model');
 const Allocation = require('../models/allocation.model');
 const cache = require('../helpers/cache');
+const { fail } = require('../helpers/requestErrors');
 const { toCents } = require('../helpers/toCents');
 const { AllocateRequestDTO, BaseResponseDTO } = require('../dtos/allocation.dto');
 const { GoalResponseDTO } = require('../dtos/goal.dto');
@@ -52,7 +53,7 @@ const allocate = async (req, res) => {
             allocated: amount,
         }));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to allocate'));
+        return fail(res, err, 'Failed to allocate');
     }
 };
 

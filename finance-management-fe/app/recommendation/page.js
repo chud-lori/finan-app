@@ -11,10 +11,12 @@ import {
 } from '@/lib/api';
 import { takePlannerPrefill } from '@/lib/plannerPrefill';
 import MoneyInput from '@/components/MoneyInput';
+import { useToast } from '@/components/ToastContext';
 import { useCurrency } from '@/components/CurrencyContext';
 import { buildRuleSplit } from '@/lib/ruleSplit';
 import { suggestSplit } from '@/lib/windfallSplit';
 import { formatCurrency, formatDay, toCents } from '@/lib/format';
+import { goalPatch } from '@/lib/goals';
 
 const currentYearMonth = () => {
   const d = new Date();
@@ -514,13 +516,72 @@ function GoalRingSmall({ pct }) {
   );
 }
 
+const GOAL_FIELD = 'w-full px-3 py-1.5 rounded-lg border border-gray-300 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
+
+function EditGoalForm({ goal, onSaved, onCancel }) {
+  const toast = useToast();
+  const { currency } = useCurrency();
+  const [opened] = useState(goal); // the list can reload while the form is open
+  const [name,   setName]   = useState(goal.description);
+  const [target, setTarget] = useState(goal.price);
+  const [saved,  setSaved]  = useState(goal.savedAmount ?? 0);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || !target) { toast('A goal needs a name and a target amount', 'error'); return; }
+    const patch = goalPatch(opened, { description: name, price: target, savedAmount: saved }, goal);
+    if (!Object.keys(patch).length) { onCancel(); return; }
+    setSaving(true);
+    try {
+      await updateGoal(goal.id, patch);
+      onSaved();
+    } catch (err) {
+      toast(err.message || 'Could not save the goal', 'error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} aria-label={`Edit ${goal.description}`} className="space-y-2">
+      <label className="block text-xs font-medium text-gray-600">
+        Name
+        <input type="text" value={name} onChange={e => setName(e.target.value)} autoFocus
+          className={`${GOAL_FIELD} mt-1 font-normal`} />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-gray-600">
+          Target ({currency})
+          <MoneyInput value={target} onChange={setTarget} placeholder="0" className={`${GOAL_FIELD} mt-1 font-normal`} />
+        </label>
+        <label className="block text-xs font-medium text-gray-600">
+          Saved so far ({currency})
+          <MoneyInput value={saved} onChange={setSaved} placeholder="0" className={`${GOAL_FIELD} mt-1 font-normal`} />
+        </label>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} disabled={saving}
+          className="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100 text-xs font-semibold transition-colors disabled:opacity-50">
+          Cancel
+        </button>
+        <button type="submit" disabled={saving}
+          className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition-colors disabled:opacity-50">
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
+  const toast = useToast();
   const { formatAmount, currency } = useCurrency();
   const [addAmt,   setAddAmt]   = useState(0);
   const [saving,   setSaving]   = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [open,     setOpen]     = useState(false);
+  const [editing,  setEditing]  = useState(false);
 
   const pct = goal.progress ?? 0;
   const milestoneLabel =
@@ -539,7 +600,7 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
       setAddAmt(0);
       setOpen(false);
       onSaved();
-    } catch { /* silent */ }
+    } catch (err) { toast(err.message || 'Could not add the savings', 'error'); }
     finally { setSaving(false); }
   };
 
@@ -547,7 +608,7 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     if (!confirm(`Delete "${goal.description}"?`)) return;
     setDeleting(true);
     try { await deleteGoal(goal.id); onDelete(); }
-    catch { /* silent */ }
+    catch (err) { toast(err.message || 'Could not delete the goal', 'error'); }
     finally { setDeleting(false); }
   };
 
@@ -556,9 +617,17 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     try {
       await updateGoal(goal.id, { achieve: goal.achieve === 1 ? 0 : 1 });
       onToggleAchieve();
-    } catch { /* silent */ }
+    } catch (err) { toast(err.message || 'Could not update the goal', 'error'); }
     finally { setToggling(false); }
   };
+
+  if (editing) {
+    return (
+      <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+        <EditGoalForm goal={goal} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onSaved(); }} />
+      </div>
+    );
+  }
 
   return (
     <div className={`rounded-xl border p-3 space-y-2 transition-all ${goal.achieve === 1 ? 'bg-teal-50 border-teal-200' : 'bg-gray-50 border-gray-100'}`}>
@@ -582,6 +651,12 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
               +
             </button>
           )}
+          <button onClick={() => setEditing(true)} title="Edit goal" aria-label={`Edit ${goal.description}`}
+            className="px-2 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-500 transition-colors">
+            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+            </svg>
+          </button>
           {/* Mark achieved */}
           <button onClick={handleToggleAchieve} disabled={toggling} title={goal.achieve === 1 ? 'Mark incomplete' : 'Mark achieved'}
             className={`text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${

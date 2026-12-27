@@ -14,6 +14,7 @@ import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
+import { useToast } from '@/components/ToastContext';
 import CashFlowCard from '@/components/CashFlowCard';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
 import CategorySpendRow from '@/components/CategorySpendRow';
@@ -479,7 +480,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
 
   const commit = async (group) => {
     if (!(group in drafts)) return;
-    await onSave(group, drafts[group]);
+    if (!await onSave(group, drafts[group])) return;
     setDrafts(({ [group]: _saved, ...rest }) => rest);
   };
 
@@ -868,6 +869,7 @@ const getLedgerSummary = () =>
   getTransactions({ month: new Date().toLocaleDateString('sv').slice(0, 7), scope: 'all', limit: 1 });
 
 export default function InsightsPage() {
+  const toast = useToast();
   const [runway,     setRunway]     = useState(null);
   const [ledger,     setLedger]     = useState(null); // { total, monthlyBudget }: every entry counted, and this month's budget
   const [explain,    setExplain]    = useState(null);
@@ -956,15 +958,21 @@ export default function InsightsPage() {
     classifyAllCategories().catch(() => {});
   }, [load]);
 
+  // The save already worked by now, so a failure here is a failed load, not a failed save.
+  const reloadAfterSave = async (key, fetchData, apply) => {
+    let ok = true;
+    try { apply((await fetchData()).data); } catch { ok = false; }
+    setFailed(prev => ({ ...prev, [key]: !ok }));
+  };
+
   const handleReclassify = async () => {
     setReclassifying(true);
     try {
       await classifyAllCategories();
       invalidateSavingsCategories();
-      const res = await getGroupSummary();
-      setGroups(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('groups', getGroupSummary, setGroups);
+    } catch (err) {
+      toast(err.message || 'Could not re-classify your categories', 'error');
     } finally {
       setReclassifying(false);
     }
@@ -975,10 +983,9 @@ export default function InsightsPage() {
     try {
       await setCategoryGroup(categoryId, newGroup);
       invalidateSavingsCategories();
-      const res = await getGroupSummary();
-      setGroups(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('groups', getGroupSummary, setGroups);
+    } catch (err) {
+      toast(err.message || 'Could not move the category', 'error');
     } finally {
       setMovingCategory(null);
     }
@@ -988,10 +995,11 @@ export default function InsightsPage() {
     setSavingGroupBudget(group);
     try {
       await setGroupBudget(group, amount);
-      const res = await getGroupBudgets();
-      setGroupBudgets(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('budgets', getGroupBudgets, setGroupBudgets);
+      return true;
+    } catch (err) {
+      toast(err.message || 'Could not save the cap', 'error');
+      return false;
     } finally {
       setSavingGroupBudget(null);
     }

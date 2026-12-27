@@ -7,8 +7,10 @@ const Snapshot   = require('../models/snapshot.model');
 const Preference = require('../models/preference.model');
 const Transaction = require('../models/transaction.model');
 const Balance    = require('../models/balance.model');
+const MLInsight  = require('../models/mlinsight.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const { BaseResponseDTO } = require('../dtos/base.dto');
@@ -49,7 +51,7 @@ function deriveSpendingStyle(snapshots, savingsNames) {
     const topFreq = top ? top[1].count / snapshots.length : 0; // avg tx/month in top cat
 
     if (avgMonthly === 0)   return 'New Saver';
-    if (topPct >= 45)       return `${topName} Dependent`;
+    if (topPct >= 45)       return `Mostly ${top[0].toLowerCase()}`;
     if (topFreq >= 20)      return `Frequent ${topName} Buyer`;
     if (topPct >= 30)       return `${topName} Enthusiast`;
     if (avgMonthly < 500000) return 'Minimalist Spender';
@@ -75,8 +77,8 @@ const getProfile = async (req, res) => {
         const incomeMonths  = snapshots.filter(sn => sn.income > 0).length || 1;
         // Average over months with real spending, so a savings-only month doesn't dilute it.
         const expenseMonths = snapshots.filter(sn => spendOf(sn, savingsNames) > 0).length || 1;
-        const avgMonthlyExpense = Math.round(totalExpense / expenseMonths);
-        const avgMonthlyIncome  = Math.round(totalIncome  / incomeMonths);
+        const avgMonthlyExpense = toCents(totalExpense / expenseMonths);
+        const avgMonthlyIncome  = toCents(totalIncome  / incomeMonths);
         const avgSavingsRate    = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
 
         const catMap = {};
@@ -110,8 +112,9 @@ const getProfile = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         } : {
-            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true,
+            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true, seasonalTips: false,
         };
 
         res.status(200).json(BaseResponseDTO.success('Profile retrieved', {
@@ -129,8 +132,7 @@ const getProfile = async (req, res) => {
             recentSnapshots: snapshots.slice(0, 6),
         }));
     } catch (e) {
-        logger.error(`Get profile error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to get profile', e.message));
+        return fail(res, e, 'Failed to get profile');
     }
 };
 
@@ -143,14 +145,14 @@ const updateIdentity = async (req, res) => {
         const update = {};
 
         if (name !== undefined) {
-            const trimmed = String(name).trim();
+            const trimmed = typeof name === 'string' ? name.trim() : '';
             if (!trimmed || trimmed.length > 100)
                 return res.status(400).json(BaseResponseDTO.error('Name must be 1–100 characters'));
             update.name = trimmed;
         }
 
         if (username !== undefined) {
-            const trimmed = String(username).trim().toLowerCase();
+            const trimmed = typeof username === 'string' ? username.trim().toLowerCase() : '';
             if (!/^[a-z0-9_]{3,30}$/.test(trimmed))
                 return res.status(400).json(BaseResponseDTO.error('Username must be 3–30 characters: letters, numbers, underscores only'));
             const conflict = await User.findOne({ username: trimmed, _id: { $ne: userId } }).lean();
@@ -168,8 +170,8 @@ const updateIdentity = async (req, res) => {
             name: user.name, username: user.username, email: user.email,
         }));
     } catch (e) {
-        logger.error(`Update identity error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update profile', e.message));
+        if (e.code === 11000) return res.status(409).json(BaseResponseDTO.error('Username is already taken'));
+        return fail(res, e, 'Failed to update profile');
     }
 };
 
@@ -177,25 +179,30 @@ const updateIdentity = async (req, res) => {
 const updatePreferences = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails } = req.body;
+        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips } = req.body;
 
         const allowed = {};
         if (currency && typeof currency === 'string') {
             const cur = currency.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
             if (cur.length === 3) allowed.currency = cur;
         }
-        if (timezone && moment.tz.zone(timezone)) allowed.timezone = timezone;
+        if (typeof timezone === 'string' && moment.tz.zone(timezone)) allowed.timezone = timezone;
         if (['monday', 'sunday'].includes(weekStartsOn))   allowed.weekStartsOn = weekStartsOn;
         if (['dot', 'comma'].includes(numberFormat))        allowed.numberFormat = numberFormat;
         if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
+        if (typeof seasonalTips === 'boolean') allowed.seasonalTips = seasonalTips;
 
         const prefs = await Preference.findOneAndUpdate(
             { user: userId },
             { $set: allowed },
             { upsert: true, returnDocument: 'after' }
         );
+
+        // The default budget and the timezone are both part of the cached forecast.
+        await MLInsight.deleteMany({ user: userId });
+        cache.invalidateUser(userId);
 
         res.status(200).json(BaseResponseDTO.success('Preferences updated', {
             currency:      prefs.currency,
@@ -205,10 +212,10 @@ const updatePreferences = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         }));
     } catch (e) {
-        logger.error(`Update preferences error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update preferences', e.message));
+        return fail(res, e, 'Failed to update preferences');
     }
 };
 
@@ -286,8 +293,7 @@ const exportTransactions = async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.status(200).send(csv);
     } catch (e) {
-        logger.error(`Export transactions error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to export', e.message));
+        return fail(res, e, 'Failed to export');
     }
 };
 
@@ -316,8 +322,7 @@ const reconcileBalance = async (req, res) => {
         logger.info(`Balance reconciled user=${userId}`);
         return res.json(BaseResponseDTO.success('Balance reconciled', { amount }));
     } catch (err) {
-        logger.error(`Reconcile balance error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to reconcile balance'));
+        return fail(res, err, 'Failed to reconcile balance');
     }
 };
 
@@ -341,8 +346,7 @@ const setBalance = async (req, res) => {
         logger.info(`Balance set user=${userId}`);
         return res.json(BaseResponseDTO.success('Balance updated', { amount }));
     } catch (err) {
-        logger.error(`Set balance error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to update balance'));
+        return fail(res, err, 'Failed to update balance');
     }
 };
 

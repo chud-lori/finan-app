@@ -104,13 +104,26 @@ export const seasonalContext = (
     return { isSeasonal: false, ratio: null, multiplier: 1, source: 'none', label: '' };
 };
 
+// The season moves about eleven days a year, so its past months are found on the calendar, not by month number.
+const pastSeasonRose = (snapshots: SnapshotRow[] | null | undefined, excludeYm: string): boolean => {
+    const { baseline, sampleMonths } = monthlyProfile(snapshots, excludeYm);
+    const past = (snapshots || [])
+        .filter(s => s?.yearMonth && s.yearMonth !== excludeYm && Number(s.expense) > 0
+            && isHijriSeasonMonth(Number(s.yearMonth.slice(0, 4)), Number(s.yearMonth.slice(5, 7))))
+        .map(s => Number(s.expense));
+    if (!past.length || sampleMonths < 6) return false;
+    return past.reduce((a, b) => a + b, 0) / past.length >= baseline * SEASONAL_RATIO;
+};
+
 export const lookAhead = (
     snapshots: SnapshotRow[] | null | undefined,
     nowYm: { year: number, month: number },
     horizon = 2,
+    // Off, a season counts only when the user's own past figures rose in it.
+    { calendar = true }: { calendar?: boolean } = {},
 ) => {
-    const { baseline, byMonth, sampleMonths } = monthlyProfile(
-        snapshots, `${nowYm.year}-${String(nowYm.month).padStart(2, '0')}`);
+    const currentYm = `${nowYm.year}-${String(nowYm.month).padStart(2, '0')}`;
+    const { baseline, byMonth, sampleMonths } = monthlyProfile(snapshots, currentYm);
     const coldStart = sampleMonths < MIN_MONTHS_FOR_LEARNING;
 
     for (let ahead = 1; ahead <= horizon; ahead++) {
@@ -118,9 +131,10 @@ export const lookAhead = (
         const monthNum = (idx % 12) + 1;
         const year = nowYm.year + Math.floor(idx / 12);
 
-        const ctx = seasonalContext(snapshots, year, monthNum,
-            `${nowYm.year}-${String(nowYm.month).padStart(2, '0')}`);
+        const ctx = seasonalContext(snapshots, year, monthNum, currentYm);
         if (!ctx.isSeasonal) continue;
+        const ownRise = ctx.source !== 'hijri' || pastSeasonRose(snapshots, currentYm);
+        if (!ownRise && !calendar) continue;
 
         const bucket = byMonth[monthNum];
         // Only quote a number with a full year of history and a learned read for this month.
@@ -134,6 +148,7 @@ export const lookAhead = (
             monthsAway: ahead,
             ratio: ctx.ratio,
             source: ctx.source,
+            ownRise,
             coldStart,
             baseline: Math.round(baseline),
             expectedExtra,

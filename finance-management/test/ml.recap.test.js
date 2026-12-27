@@ -41,7 +41,6 @@ describe('services/ml/recap — buildRecap', () => {
       netWorth: { current: 55_000_000, prior: 50_000_000 },
       streak: { current: 12, longest: 30 },
       health: { score: 72 },
-      anomalyCount: 2,
     });
 
     it('is available and produces a narrative + tiles', () => {

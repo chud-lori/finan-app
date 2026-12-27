@@ -5,6 +5,8 @@ const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const moment = require('moment-timezone');
 const server = require('./server');
+const Balance = require('../models/balance.model');
+const NetWorth = require('../models/netWorth.model');
 
 chai.use(chaiHttp);
 
@@ -128,5 +130,40 @@ describe('Budget resolution and savings exclusion', () => {
 
         const data = await getDashboard(cookie);
         expect(data.monthlyBudget).to.equal(7_000_000);
+    });
+
+    describe('the emergency fund part of the health score', () => {
+        const emergencyScore = async (cookie) =>
+            (await getSummary(cookie)).health.components.find(c => c.key === 'emergency').score;
+
+        const withSpending = async (suffix) => {
+            const { cookie, userId } = await register(suffix);
+            await addExpense(cookie, { amount: 100, category: 'food', when: lastMonth() });
+            await Balance.updateOne({ user: userId }, { $set: { amount: 5000 } });
+            return { cookie, user: userId };
+        };
+
+        it('reads the money set aside for it when the user tracks that', async () => {
+            const { cookie, user } = await withSpending('fund');
+            await NetWorth.create({ user, assets: [
+                { label: 'Cash', amount: 5000, type: 'cash' },
+                { label: 'Rainy day', amount: 200, type: 'emergency_fund' },
+                { label: 'Second jar', amount: 100, type: 'emergency_fund' },
+            ] });
+            expect(await emergencyScore(cookie)).to.equal(50);
+        });
+
+        it('reads the balance when no fund is tracked', async () => {
+            const { cookie, user } = await withSpending('nofund');
+            await NetWorth.create({ user, assets: [{ label: 'Cash', amount: 10, type: 'cash' }] });
+            expect(await emergencyScore(cookie)).to.equal(100);
+        });
+    });
+
+    it('does not call a budget spent to the last cent a win', async () => {
+        const { cookie } = await register('lastcent');
+        await setDefaultBudget(cookie, 0.8);
+        for (const amount of [0.1, 0.7]) await addExpense(cookie, { amount, category: 'food', when: lastMonth() });
+        expect((await getSummary(cookie)).budgetWin).to.equal(null);
     });
 });

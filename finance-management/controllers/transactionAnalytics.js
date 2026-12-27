@@ -7,6 +7,7 @@ const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
+const { fail } = require('../helpers/requestErrors');
 const cache = require('../helpers/cache');
 const { refreshSnapshot } = require('../helpers/snapshot');
 const Snapshot = require('../models/snapshot.model');
@@ -41,6 +42,28 @@ const {
     BaseResponseDTO,
 } = require('../dtos/transaction.dto');
 
+// All-time totals per year, each entry counted on its own clock.
+const yearlyTotals = async (userId, userTz) => {
+    const user = new mongoose.Types.ObjectId(String(userId));
+    // MongoDB refuses the whole query over one zone name it does not know, and older rows can hold one.
+    const branches = (await Transaction.distinct('transaction_timezone', { user }))
+        .filter(zone => zone && moment.tz.zone(zone))
+        .map(zone => ({ case: { $eq: ['$transaction_timezone', zone] }, then: moment.tz.zone(zone).name }));
+    const timezone = branches.length ? { $switch: { branches, default: userTz } } : userTz;
+
+    const sumOf = (cond) => ({ $sum: { $cond: [cond, '$amount', 0] } });
+    const rows = await Transaction.aggregate([
+        { $match: { user } },
+        { $group: {
+            _id: { $year: { date: '$time', timezone } },
+            income: sumOf({ $eq: ['$type', 'income'] }),
+            expense: sumOf({ $ne: ['$type', 'income'] }),
+        } },
+        { $sort: { _id: 1 } },
+    ]);
+    return rows.map(r => ({ year: r._id, income: toCents(r.income), expense: toCents(r.expense) }));
+};
+
 const getAnalytics = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -64,11 +87,9 @@ const getAnalytics = async (req, res) => {
             periodEnd   = moment.tz(`${year}-12-31`, 'YYYY-MM-DD', userTz).endOf('year').toDate();
         }
 
-        const [periodTxns, allTxns, cats] = await Promise.all([
+        const [periodTxns, yearly, cats] = await Promise.all([
             Transaction.find({ user: userId, time: { $gte: periodStart, $lte: periodEnd } }).lean(),
-            // Whole ledger, because the yearly totals and the year list below are all-time. Only
-            // these four fields are read from it, and the payload is what dominates the cost.
-            Transaction.find({ user: userId }).select('time transaction_timezone type amount').lean(),
+            yearlyTotals(userId, userTz),
             // Semantic group per category, so the Money Flow view gets its middle
             // layer out of this payload instead of a second round trip.
             Category.find({ user: userId }).select('name group').lean(),
@@ -91,9 +112,9 @@ const getAnalytics = async (req, res) => {
             return Object.values(map).map(c => ({
                 category:     c.category,
                 group:        groupOf.get(String(c.category).toLowerCase()) || 'other',
-                total:        Math.round(c.total),
+                total:        toCents(c.total),
                 count:        c.count,
-                avgMonthly:   c.months.size > 0 ? Math.round(c.total / c.months.size) : 0,
+                avgMonthly:   c.months.size > 0 ? toCents(c.total / c.months.size) : 0,
                 activeMonths: c.months.size,
             })).sort((a, b) => b.total - a.total);
         };
@@ -110,6 +131,7 @@ const getAnalytics = async (req, res) => {
                 if (t.type === 'income') monthly[m].income += t.amount;
                 else monthly[m].expense += t.amount;
             });
+            monthly = monthly.map(m => ({ ...m, income: toCents(m.income), expense: toCents(m.expense) }));
         }
 
         // Month summary — only for monthly view
@@ -117,20 +139,10 @@ const getAnalytics = async (req, res) => {
         if (month) {
             const income  = periodTxns.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
             const expense = periodTxns.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-            monthStats = { income: Math.round(income), expense: Math.round(expense) };
+            monthStats = { income: toCents(income), expense: toCents(expense) };
         }
 
-        // Yearly all-time summary — group in each transaction's own recorded timezone
-        const yearlyMap = {};
-        allTxns.forEach(t => {
-            const y = moment(t.time).tz(t.transaction_timezone || userTz).year();
-            if (!yearlyMap[y]) yearlyMap[y] = { year: y, income: 0, expense: 0 };
-            if (t.type === 'income') yearlyMap[y].income += t.amount;
-            else yearlyMap[y].expense += t.amount;
-        });
-        const yearly = Object.values(yearlyMap).sort((a, b) => a.year - b.year);
-
-        const availableYears = [...new Set(allTxns.map(t => moment(t.time).tz(t.transaction_timezone || userTz).year()))].sort();
+        const availableYears = yearly.map(y => y.year);
 
         const analyticsResponse = BaseResponseDTO.success('Analytics retrieved', {
             year, month,
@@ -143,8 +155,7 @@ const getAnalytics = async (req, res) => {
         cache.set(userId, 'analytics', cacheParams, analyticsResponse, cacheVersion);
         res.status(200).json(analyticsResponse);
     } catch (error) {
-        logger.error(`Get analytics error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -199,8 +210,7 @@ const getMerchants = async (req, res) => {
         cache.set(userId, 'merchants', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get merchants error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -306,7 +316,7 @@ const getAnomalies = async (req, res) => {
                     flags.push({
                         type: 'high_amount',
                         ratio: ratio1,
-                        avg: Math.round(avg),
+                        avg: toCents(avg),
                         ...(season.isSeasonal ? { seasonal: true } : {}),
                         message: season.isSeasonal
                             ? `${ratio1}x your normal ${t.category} spend — a lot even for ${season.label}`
@@ -326,8 +336,7 @@ const getAnomalies = async (req, res) => {
         cache.set(req.user.id, 'anomalies', cacheParams, anomalyResponse, cacheVersion);
         res.status(200).json(anomalyResponse);
     } catch (error) {
-        logger.error(`Get anomalies error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -441,9 +450,9 @@ const getExplainability = async (req, res) => {
                     : null;
 
                 return {
-                    category: cat, total: Math.round(v.total), count: v.count, pct,
-                    prevTotal: Math.round(prevTotal), windowKind, windowTotal: Math.round(windowTotal),
-                    baseline: baseline === null ? null : Math.round(baseline),
+                    category: cat, total: toCents(v.total), count: v.count, pct,
+                    prevTotal: toCents(prevTotal), windowKind, windowTotal: toCents(windowTotal),
+                    baseline: baseline === null ? null : toCents(baseline),
                     baselineMonths: activeMonths, delta, lumpy, volatility, cv,
                 };
             });
@@ -463,7 +472,7 @@ const getExplainability = async (req, res) => {
             volatilityCategories[volatility].push(cat);
         });
         volatilityBreakdown.total = volatilityBreakdown.fixed + volatilityBreakdown.semi + volatilityBreakdown.flexible + volatilityBreakdown.unknown;
-        Object.keys(volatilityBreakdown).forEach(k => { volatilityBreakdown[k] = Math.round(volatilityBreakdown[k]); });
+        Object.keys(volatilityBreakdown).forEach(k => { volatilityBreakdown[k] = toCents(volatilityBreakdown[k]); });
         volatilityBreakdown.categories = volatilityCategories;
 
         const top3Names = topCategories.slice(0, 3).map(c => c.category).join(', ');
@@ -471,14 +480,13 @@ const getExplainability = async (req, res) => {
             ? `Your spending is mainly driven by: ${top3Names}`
             : 'No spending data for this period';
 
-        const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: Math.round(rollingTotals.current), priorTotal: Math.round(rollingTotals.prior) };
+        const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: toCents(rollingTotals.current), priorTotal: toCents(rollingTotals.prior) };
 
-        const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: Math.round(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
+        const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: toCents(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
         cache.set(req.user.id, 'explain', cacheParams, explainResponse, cacheVersion);
         res.status(200).json(explainResponse);
     } catch (error) {
-        logger.error(`Get explainability error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -525,8 +533,7 @@ const getRecurring = async (req, res) => {
         cache.set(req.user.id, 'recurring', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get recurring error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -542,8 +549,7 @@ const getActiveMonths = async (req, res) => {
         const months = snapshots.map(s => s.yearMonth);
         res.status(200).json(BaseResponseDTO.success('Active months retrieved', { months }));
     } catch (e) {
-        logger.error(`Get active months error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to get active months', e.message));
+        return fail(res, e, 'Failed to get active months');
     }
 };
 
@@ -553,7 +559,8 @@ const setBudget = async (req, res) => {
         if (!/^\d{4}-\d{2}$/.test(yearMonth)) {
             return res.status(400).json(BaseResponseDTO.error('Invalid yearMonth — expected YYYY-MM'));
         }
-        const amount = parseFloat(req.body.amount);
+        const raw = req.body.amount;
+        const amount = typeof raw === 'number' || typeof raw === 'string' ? parseFloat(raw) : NaN;
         if (isNaN(amount) || amount < 0) {
             return res.status(400).json(BaseResponseDTO.error('Amount must be a non-negative number'));
         }
@@ -578,14 +585,14 @@ const setBudget = async (req, res) => {
 
         // The cached forecast carries budget/over_budget/pct_of_budget, and its freshness check keys
         // only on the transaction count, so without this it keeps judging against the old budget.
-        await MLInsight.deleteOne({ user: req.user.id, yearMonth });
+        // A new default reaches every month that has no budget of its own.
+        await MLInsight.deleteMany({ user: req.user.id, ...(updateDefault ? {} : { yearMonth }) });
         cache.invalidateUser(req.user.id);
 
         logger.info(`Budget set: user=${req.user.id} month=${yearMonth} amount=${rounded} updateDefault=${updateDefault}`);
         res.status(200).json(BaseResponseDTO.success('Budget set', { yearMonth, amount: rounded, updatedDefault: updateDefault }));
     } catch (e) {
-        logger.error(`Set budget error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to set budget'));
+        return fail(res, e, 'Failed to set budget');
     }
 };
 
@@ -739,8 +746,7 @@ const getMLInsights = async (req, res) => {
             }));
         }
     } catch (e) {
-        logger.error(`ML insights error: ${e.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to load ML insights'));
+        return fail(res, e, 'Failed to load ML insights');
     }
 };
 
@@ -791,8 +797,7 @@ const refreshMLInsights = async (req, res) => {
             }));
         }
     } catch (e) {
-        logger.error(`Refresh ML insights error: ${e.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to refresh ML insights'));
+        return fail(res, e, 'Failed to refresh ML insights');
     }
 };
 
@@ -822,13 +827,12 @@ const getRecap = async (req, res) => {
         const cached = cache.get(userId, 'recap', cacheParams);
         if (cached) return res.status(200).json(cached);
 
-        const [curSnap, priorSnap, nwCur, nwPrior, user, mlDoc, savingsNames] = await Promise.all([
+        const [curSnap, priorSnap, nwCur, nwPrior, user, savingsNames] = await Promise.all([
             Snapshot.findOne({ user: userId, yearMonth: targetYm }).lean(),
             Snapshot.findOne({ user: userId, yearMonth: priorYm }).lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: targetYm }).select('netWorth').lean(),
             NetWorthSnapshot.findOne({ user: userId, yearMonth: priorYm }).select('netWorth').lean(),
             User.findById(userId).select('streakDays longestStreak').lean(),
-            MLInsight.findOne({ user: userId, yearMonth: targetYm }).select('anomalyCount').lean(),
             getSavingsCategoryNames(userId),
         ]);
 
@@ -864,15 +868,13 @@ const getRecap = async (req, res) => {
             netWorth:   { current: nwCur ? nwCur.netWorth : null, prior: nwPrior ? nwPrior.netWorth : null },
             streak:     { current: user?.streakDays || 0, longest: user?.longestStreak || 0 },
             health:     health && health.score != null ? { score: health.score } : null,
-            anomalyCount: mlDoc ? (mlDoc.anomalyCount ?? null) : null,
         });
 
         const response = BaseResponseDTO.success('Money recap', recap);
         cache.set(userId, 'recap', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get recap error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1031,8 +1033,7 @@ const getYearRecap = async (req, res) => {
         cache.set(userId, 'recapYear', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get year recap error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1084,12 +1085,12 @@ const getYearOverYear = async (req, res) => {
         // byCategory is an exact decomposition of expense, so savings-group outflow
         // comes out of it here instead of re-reading the ledger.
         const nonSavingsRows = (snap) => (snap.byCategory || []).filter((c) => !savingsNames.has((c.category || '').toLowerCase()));
-        const spendOf = (snap) => Math.round(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
+        const spendOf = (snap) => toCents(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
 
         const spend     = spendOf(curSnap);
         const baseSpend = spendOf(baseSnap);
-        const income     = Math.round(curSnap.income || 0);
-        const baseIncome = Math.round(baseSnap.income || 0);
+        const income     = toCents(curSnap.income || 0);
+        const baseIncome = toCents(baseSnap.income || 0);
 
         // The floor is a share of the spend being judged, so it travels with the
         // user's currency instead of being a fixed figure in one of them.
@@ -1098,14 +1099,14 @@ const getYearOverYear = async (req, res) => {
         const byCategory = new Map();
         const put = (category, key, value) => {
             const row = byCategory.get(category) || { category, total: 0, baselineTotal: 0 };
-            row[key] = Math.round(value || 0);
+            row[key] = toCents(value || 0);
             byCategory.set(category, row);
         };
         for (const c of nonSavingsRows(curSnap))  put(c.category, 'total', c.total);
         for (const c of nonSavingsRows(baseSnap)) put(c.category, 'baselineTotal', c.total);
 
         const movers = [...byCategory.values()]
-            .map((r) => ({ ...r, delta: r.total - r.baselineTotal }))
+            .map((r) => ({ ...r, delta: toCents(r.total - r.baselineTotal) }))
             .filter((r) => Math.abs(r.delta) >= floor)
             .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
             .slice(0, 5);
@@ -1118,19 +1119,18 @@ const getYearOverYear = async (req, res) => {
             baselineLabel: baseLabel,
             spend,
             baselineSpend: baseSpend,
-            spendDelta: spend - baseSpend,
+            spendDelta: toCents(spend - baseSpend),
             income,
             baselineIncome: baseIncome,
-            incomeDelta: income - baseIncome,
-            materialityFloor: Math.round(floor),
+            incomeDelta: toCents(income - baseIncome),
+            materialityFloor: toCents(floor),
             movers,
         });
 
         cache.set(userId, 'yoy', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get year-over-year error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -1161,11 +1161,12 @@ const getRunway = async (req, res) => {
         const recurringSince = now.clone().subtract(13, 'months').startOf('month').toDate();
         const thirtyAgo      = now.clone().subtract(30, 'days').toDate();
 
-        const [incomeTxns, expenseTxns, recentExpenses, flagged] = await Promise.all([
+        const [incomeTxns, expenseTxns, recentExpenses, flagged, anyEntry] = await Promise.all([
             Transaction.find({ user: userId, type: 'income', time: { $gte: incomeSince } }).select('amount time').lean(),
             Transaction.find({ user: userId, type: 'expense', time: { $gte: recurringSince } }).select('amount category description time').lean(),
             Transaction.find({ user: userId, type: 'expense', time: { $gte: thirtyAgo } }).select('amount').lean(),
             Category.find({ user: userId, isUtility: true }).select('name').lean(),
+            Transaction.exists({ user: userId }),
         ]);
 
         const incomeEvents = incomeTxns.map(t => ({
@@ -1207,13 +1208,14 @@ const getRunway = async (req, res) => {
             priceChanges: recurringResult.alerts.filter(a => a.type === 'price_up'),
             recurringMonthlyTotal: recurringResult.monthlyTotal,
         });
+        // A new account has a zero balance too, and that is not running out of money.
+        if (!anyEntry) runway.status = null;
 
         const response = BaseResponseDTO.success('Payday runway calculated', runway);
         cache.set(userId, 'runway', cacheParams, response, cacheVersion);
         res.status(200).json(response);
     } catch (error) {
-        logger.error(`Get runway error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 

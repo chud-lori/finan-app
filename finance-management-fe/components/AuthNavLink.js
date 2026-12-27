@@ -7,7 +7,7 @@ export default function AuthNavLink({ className }) {
   const [loggedIn, setLoggedIn] = useState(false);
 
   useEffect(() => {
-    setLoggedIn(!!localStorage.getItem('token'));
+    setLoggedIn(!!localStorage.getItem('username'));
   }, []);
 
   return loggedIn ? (
