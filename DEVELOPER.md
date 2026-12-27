@@ -1990,6 +1990,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/projects` | 60/min | ✓ | All projects with `spend`, `savingsOutflow`, `txCount`, `remaining`, `byCategory[]`, computed in one aggregate. Returns `data.projects` |
+| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`. 404 for a project of another user |
 | POST | `/api/projects` | 30/min | ✓ | Create; body `{ name, budget, startDate, endDate }`. 201 on success, 409 on a duplicate name for that user |
 | PATCH | `/api/projects/:id` | 30/min | ✓ | Patch `name`, `budget`, `endDate` or `closed`. `startDate` is deliberately immutable: moving it would change what a past date-range tag meant |
 | DELETE | `/api/projects/:id` | 30/min | ✓ | Clears the tag off every tagged transaction, then deletes the project. Never deletes a transaction |
