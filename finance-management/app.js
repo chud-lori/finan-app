@@ -109,6 +109,7 @@ app.use(cors({
     methods:     ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type'],
 }));
+app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use(cookieParser());
 app.use(csrfGuard);
 app.use(helmet({
