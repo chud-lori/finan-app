@@ -1160,11 +1160,12 @@ const getRunway = async (req, res) => {
         const recurringSince = now.clone().subtract(13, 'months').startOf('month').toDate();
         const thirtyAgo      = now.clone().subtract(30, 'days').toDate();
 
-        const [incomeTxns, expenseTxns, recentExpenses, flagged] = await Promise.all([
+        const [incomeTxns, expenseTxns, recentExpenses, flagged, anyEntry] = await Promise.all([
             Transaction.find({ user: userId, type: 'income', time: { $gte: incomeSince } }).select('amount time').lean(),
             Transaction.find({ user: userId, type: 'expense', time: { $gte: recurringSince } }).select('amount category description time').lean(),
             Transaction.find({ user: userId, type: 'expense', time: { $gte: thirtyAgo } }).select('amount').lean(),
             Category.find({ user: userId, isUtility: true }).select('name').lean(),
+            Transaction.exists({ user: userId }),
         ]);
 
         const incomeEvents = incomeTxns.map(t => ({
@@ -1206,6 +1207,8 @@ const getRunway = async (req, res) => {
             priceChanges: recurringResult.alerts.filter(a => a.type === 'price_up'),
             recurringMonthlyTotal: recurringResult.monthlyTotal,
         });
+        // A new account has a zero balance too, and that is not running out of money.
+        if (!anyEntry) runway.status = null;
 
         const response = BaseResponseDTO.success('Payday runway calculated', runway);
         cache.set(userId, 'runway', cacheParams, response, cacheVersion);
