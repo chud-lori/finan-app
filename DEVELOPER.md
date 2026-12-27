@@ -190,10 +190,10 @@ finan-app/                          ← monorepo root
     │   ├── recapSeason.js          ← banner window and the dismissed flag for each month
     │   └── format.js               ← formatCurrency(), date helpers
     └── e2e/
-        ├── project-transactions.spec.js
         ├── public-pages.spec.js
         ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
+        ├── project-transactions.spec.js
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         ├── page-weight.spec.js     ← chart code on demand, Google script on login only
