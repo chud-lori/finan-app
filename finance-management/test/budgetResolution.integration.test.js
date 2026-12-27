@@ -159,4 +159,11 @@ describe('Budget resolution and savings exclusion', () => {
             expect(await emergencyScore(cookie)).to.equal(100);
         });
     });
+
+    it('does not call a budget spent to the last cent a win', async () => {
+        const { cookie } = await register('lastcent');
+        await setDefaultBudget(cookie, 0.8);
+        for (const amount of [0.1, 0.7]) await addExpense(cookie, { amount, category: 'food', when: lastMonth() });
+        expect((await getSummary(cookie)).budgetWin).to.equal(null);
+    });
 });

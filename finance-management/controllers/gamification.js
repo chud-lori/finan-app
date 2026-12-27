@@ -8,6 +8,7 @@ const logger = require('../helpers/logger');
 const { computeFinancialHealth } = require('../helpers/financialHealth');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
+const { toCents } = require('../helpers/toCents');
 const { BaseResponseDTO } = require('../dtos/transaction.dto');
 
 const validTz = require('../helpers/validTz');
@@ -103,15 +104,15 @@ const getGamificationSummary = async (req, res) => {
 
         let budgetWin = null;
         if (prevBudget > 0) {
-            const spent = prevTxns
+            const spent = toCents(prevTxns
                 .filter(t => !winSavingsNames.has((t.category || '').toLowerCase()))
-                .reduce((sum, t) => sum + t.amount, 0);
+                .reduce((sum, t) => sum + t.amount, 0));
             if (spent < prevBudget) {
                 budgetWin = {
                     month: prevMonth,
                     spent,
                     budget: prevBudget,
-                    saved: prevBudget - spent,
+                    saved: toCents(prevBudget - spent),
                     won: true,
                 };
             }
