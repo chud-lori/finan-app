@@ -16,7 +16,6 @@ const SnapshotSchema = new Schema({
 }, { timestamps: true });
 
 SnapshotSchema.index({ user: 1, yearMonth: 1 }, { unique: true });
-SnapshotSchema.index({ user: 1, yearMonth: -1 });
 
 const Snapshot = mongoose.model('Snapshot', SnapshotSchema);
 module.exports = Snapshot;

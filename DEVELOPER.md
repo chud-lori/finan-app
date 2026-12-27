@@ -560,6 +560,17 @@ Collection: transactions
 
 The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
 
+These six are in the same position, each covered by a longer or unique index on the same fields (`test/indexes.test.js` keeps the schemas free of them):
+
+```js
+db.snapshots.dropIndex('user_1_yearMonth_-1')
+db.networthsnapshots.dropIndex('user_1_yearMonth_-1')
+db.allocations.dropIndex('user_1')
+db.emailreports.dropIndex('user_1')
+db.projects.dropIndex('user_1')
+db.oauthtokens.dropIndex('user_1')
+```
+
 ---
 
 ### Balance
@@ -618,7 +629,7 @@ Collection: snapshots
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
 
-**Indexes:** `{ user: 1, yearMonth: 1 }` unique, `{ user: 1, yearMonth: -1 }`
+**Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
 ---
 
@@ -657,7 +668,7 @@ an `Allocation` is "handled" and no longer nudged.
 
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
-| `user` | ObjectId | ref: User, required, indexed | |
+| `user` | ObjectId | ref: User, required | |
 | `source` | String | enum: `surplus \| windfall`, required | what prompted the allocation |
 | `sourceKey` | String | required, ≤64 chars | `surplus` → `'YYYY-MM'` of the surplus month; `windfall` → the income transaction id |
 | `goal` | ObjectId | ref: Goal, required | the funded goal |
@@ -843,7 +854,7 @@ One reading per user per calendar month — the trend history. `assets` / `liabi
 | `netWorth` | Number | default 0 | `assets − liabilities` |
 | `createdAt` / `updatedAt` | Date | auto | |
 
-**Indexes:** `{ user: 1, yearMonth: 1 }` unique, `{ user: 1, yearMonth: -1 }`
+**Indexes:** `{ user: 1, yearMonth: 1 }` unique
 
 **Endpoints** (all `authenticateJWT` + per-user rate limits):
 
