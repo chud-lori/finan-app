@@ -34,6 +34,23 @@ const {
 } = require('../controllers/transactionAnalytics');
 
 const ALLOWED_CSV_MIMES = new Set(['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel']);
+// 15 MB of files, plus room for the form fields around them.
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024 + 16 * 1024;
+
+const refuseUpload = (res, status, message) => {
+    // Keep reading, or the browser can report a dropped connection instead of the message.
+    res.req.resume();
+    return res.status(status).json({ status: 0, message, error: message });
+};
+
+// Every file is held in memory, so the total is checked before any of it is read.
+const limitUploadSize = (req, res, next) => {
+    const size = Number(req.headers['content-length']);
+    if (req.headers['transfer-encoding']) return refuseUpload(res, 411, 'The upload did not state its size.');
+    if (size > MAX_UPLOAD_BYTES) return refuseUpload(res, 413, 'These files are over 15 MB together. Import fewer at a time.');
+    next();
+};
+
 const upload = multer({
     storage: multer.memoryStorage(),
     fileFilter: (_req, file, cb) => {
@@ -130,21 +147,23 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *                       items:
  *                         type: string
  *       400:
- *         description: No file uploaded or empty CSV
+ *         description: No file uploaded, a file over 5 MB, over 20,000 rows in one file, or a row over 64 KB
  *       409:
  *         description: The same user's earlier import is still running
+ *       413:
+ *         description: The files are over 15 MB together
  *       500:
  *         description: Server error
  */
-router.post('/import/csv', authenticateJWT, limiter.byUser(10), (req, res, next) => {
+router.post('/import/csv', authenticateJWT, limiter.byUser(10), limitUploadSize, (req, res, next) => {
     upload.array('files', 10)(req, res, (err) => {
         if (!err) return next();
         if (err instanceof multer.MulterError) {
-            const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File too large — maximum 5 MB per file'
+            const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File too large. The limit is 5 MB per file.'
                       : `Upload error: ${err.message}`;
-            return res.status(400).json({ error: msg });
+            return refuseUpload(res, 400, msg);
         }
-        return res.status(400).json({ error: err.message || 'Upload failed' });
+        return refuseUpload(res, 400, err.message || 'Upload failed');
     });
 }, importCsv);
 

@@ -11,8 +11,9 @@ const OAuthClient = require('../models/oauthClient.model');
 const OAuthGrant = require('../models/oauthGrant.model');
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
-const {USER_EMAIL:email, SECRET_TOKEN, FE_URL, GOOGLE_CLIENT_ID} = require('../config/keys');
+const {SECRET_TOKEN, FE_URL, GOOGLE_CLIENT_ID} = require('../config/keys');
 const logger = require("../helpers/logger");
+const { fail, reportError } = require('../helpers/requestErrors');
 const { sendPasswordResetEmail, sendVerificationEmail } = require('../helpers/mailer');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
@@ -26,7 +27,10 @@ const {
     LoginRequestDTO,
     RegisterResponseDTO,
     AuthCheckResponseDTO,
-    BaseResponseDTO
+    BaseResponseDTO,
+    MAX_EMAIL_LENGTH,
+    PASSWORD_TOO_LONG,
+    isPasswordTooLong,
 } = require('../dtos/auth.dto');
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -86,7 +90,7 @@ const registerUser = async (req, res, next) => {
     const registerDTO = new RegisterRequestDTO(req.body);
     const validationErrors = registerDTO.validate();
     if (validationErrors.length > 0) {
-      return res.status(400).json(BaseResponseDTO.error('Validation failed', validationErrors));
+      return res.status(400).json(BaseResponseDTO.error(validationErrors[0], validationErrors));
     }
 
     // One reply for every conflict: naming the field that clashed confirms which
@@ -123,7 +127,7 @@ const registerUser = async (req, res, next) => {
     const savedBalance = await newBalance.save();
 
     track(seedDefaultCategories(savedUser._id).catch(err =>
-        logger.error(`Failed to seed categories for new user ${savedUser._id}: ${err.message}`)
+        reportError(err, 'Category seeding', savedUser._id)
     ));
 
     // Non-blocking: a mail failure must not fail registration.
@@ -138,7 +142,7 @@ const registerUser = async (req, res, next) => {
         const verifyUrl = `${FE_URL}/verify-email/${verifyToken}`;
         await sendVerificationEmail(savedUser.email, verifyUrl);
       } catch (mailErr) {
-        logger.error(`Failed to send verification email on register: ${mailErr.message}`);
+        reportError(mailErr, 'Verification email', savedUser._id);
       }
     }
 
@@ -149,8 +153,8 @@ const registerUser = async (req, res, next) => {
     res.status(201).json(BaseResponseDTO.success(message, responseDTO));
 
   } catch (error) {
-    logger.error('Register user error:', error);
-    res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    if (error.code === 11000) return res.status(409).json(BaseResponseDTO.error(REGISTER_CONFLICT_MESSAGE));
+    fail(res, error);
   }
 }
 
@@ -221,8 +225,7 @@ const loginUser = async (req, res, next) => {
     }));
 
   } catch (error) {
-    logger.error('Login user error:', error);
-    res.status(500).json(BaseResponseDTO.error('Internal server error'));
+    fail(res, error);
   }
 }
 
@@ -261,7 +264,7 @@ const findOrCreateGoogleUser = async (googleId, email, name) => {
   const saved = await user.save();
   await new Balance({ user: saved._id, amount: 0 }).save();
   track(seedDefaultCategories(saved._id).catch(err =>
-      logger.error(`Failed to seed categories for new Google user ${saved._id}: ${err.message}`)
+      reportError(err, 'Category seeding', saved._id)
   ));
   return saved;
 };
@@ -296,6 +299,8 @@ const verifyGoogleToken = async (req, res) => {
         user: { id: user._id, name: user.name },
     }));
   } catch (error) {
+    // Only a refused credential is the caller's; the rest is a fault of ours.
+    if (/^(Mongo|Validation)/.test(error.name)) return fail(res, error);
     logger.error(`Google verify error: ${error.message}`);
     res.status(401).json(BaseResponseDTO.error('Authentication failed'));
   }
@@ -340,8 +345,7 @@ const deleteAccount = async (req, res) => {
         logger.info(`Account deleted: ${userId}`);
         res.status(200).json(BaseResponseDTO.success('Account and all data deleted successfully'));
     } catch (error) {
-        logger.error(`Delete account error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        fail(res, error);
     }
 };
 
@@ -353,11 +357,16 @@ const changePassword = async (req, res) => {
     if (!newPassword || newPassword.length < 8) {
       return res.status(400).json(BaseResponseDTO.error('New password must be at least 8 characters'));
     }
+    if (isPasswordTooLong(newPassword)) return res.status(400).json(BaseResponseDTO.error(PASSWORD_TOO_LONG));
 
     const user = await User.findById(userId).select('password googleId');
     if (!user) return res.status(404).json(BaseResponseDTO.error('User not found'));
     if (!user.password) {
       return res.status(400).json(BaseResponseDTO.error('Google accounts cannot change password here'));
+    }
+
+    if ([currentPassword, newPassword].some((value) => typeof value !== 'string' || !value)) {
+      return res.status(400).json(BaseResponseDTO.error('Current and new password are required'));
     }
 
     const isMatch = await bcrypt.compare(currentPassword, user.password);
@@ -373,8 +382,7 @@ const changePassword = async (req, res) => {
 
     res.status(200).json(BaseResponseDTO.success('Password changed. Please log in again.'));
   } catch (e) {
-    logger.error(`Change password error: ${e.message}`);
-    res.status(500).json(BaseResponseDTO.error('Failed to change password', e.message));
+    fail(res, e, 'Failed to change password');
   }
 };
 
@@ -385,8 +393,7 @@ const logout = async (req, res) => {
         res.clearCookie('token', CLEAR_COOKIE_OPTS);
         res.status(200).json(BaseResponseDTO.success('Logged out successfully.'));
     } catch (e) {
-        logger.error(`Logout error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to logout'));
+        fail(res, e, 'Failed to logout');
     }
 };
 
@@ -399,8 +406,7 @@ const logoutAllDevices = async (req, res) => {
         res.clearCookie('token', CLEAR_COOKIE_OPTS);
         res.status(200).json(BaseResponseDTO.success('All sessions invalidated. Please log in again.'));
     } catch (e) {
-        logger.error(`Logout all error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to logout all devices'));
+        fail(res, e, 'Failed to logout all devices');
     }
 };
 
@@ -422,8 +428,7 @@ const getSessions = async (req, res) => {
 
         res.status(200).json(BaseResponseDTO.success('Sessions retrieved', { sessions: data }));
     } catch (e) {
-        logger.error(`Get sessions error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to retrieve sessions'));
+        fail(res, e, 'Failed to retrieve sessions');
     }
 };
 
@@ -439,8 +444,7 @@ const revokeSession = async (req, res) => {
         }
         res.status(200).json(BaseResponseDTO.success('Session revoked'));
     } catch (e) {
-        logger.error(`Revoke session error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to revoke session'));
+        fail(res, e, 'Failed to revoke session');
     }
 };
 
@@ -477,8 +481,7 @@ const getConnectors = async (req, res) => {
 
         res.status(200).json(BaseResponseDTO.success('Connectors retrieved', { connectors: data }));
     } catch (e) {
-        logger.error(`Get connectors error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to retrieve connectors'));
+        fail(res, e, 'Failed to retrieve connectors');
     }
 };
 
@@ -497,8 +500,7 @@ const revokeConnector = async (req, res) => {
         }
         res.status(200).json(BaseResponseDTO.success('Connector revoked'));
     } catch (e) {
-        logger.error(`Revoke connector error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to revoke connector'));
+        fail(res, e, 'Failed to revoke connector');
     }
 };
 
@@ -508,6 +510,7 @@ const forgotPassword = async (req, res) => {
   try {
     const rawEmail = (req.body.email || '').trim().toLowerCase();
     if (!rawEmail) return res.status(400).json(BaseResponseDTO.error('Email is required'));
+    if (rawEmail.length > MAX_EMAIL_LENGTH) return res.status(400).json(BaseResponseDTO.error(`Email must be ${MAX_EMAIL_LENGTH} characters or fewer`));
 
     // Per-email throttle, checked before the existence lookup so it can't leak account presence.
     const allowed = limiter.check(`forgot-pw:${rawEmail}`, 1, 10 * 60 * 1000);
@@ -527,7 +530,7 @@ const forgotPassword = async (req, res) => {
 
     return OK();
   } catch (err) {
-    logger.error(`Forgot password error: ${err.message}`);
+    reportError(err, 'Forgot password');
     return OK(); // still 200 to avoid leaking info
   }
 };
@@ -535,12 +538,13 @@ const forgotPassword = async (req, res) => {
 const resetPassword = async (req, res) => {
   try {
     const { token, newPassword } = req.body;
-    if (!token || !newPassword) {
+    if ([token, newPassword].some((value) => typeof value !== 'string' || !value)) {
       return res.status(400).json(BaseResponseDTO.error('Token and new password are required'));
     }
     if (newPassword.length < 8) {
       return res.status(400).json(BaseResponseDTO.error('Password must be at least 8 characters'));
     }
+    if (isPasswordTooLong(newPassword)) return res.status(400).json(BaseResponseDTO.error(PASSWORD_TOO_LONG));
 
     const record = await PasswordReset.findOne({
       tokenHash: hashToken(token),
@@ -567,8 +571,7 @@ const resetPassword = async (req, res) => {
 
     res.status(200).json(BaseResponseDTO.success('Password reset successfully. You can now log in.'));
   } catch (err) {
-    logger.error(`Reset password error: ${err.message}`);
-    res.status(500).json(BaseResponseDTO.error('Failed to reset password'));
+    fail(res, err, 'Failed to reset password');
   }
 };
 
@@ -588,8 +591,7 @@ const verifyEmail = async (req, res) => {
     logger.info(`Email verified for user ${record.user}`);
     res.status(200).json(BaseResponseDTO.success('Email verified successfully. You can now sign in.'));
   } catch (err) {
-    logger.error(`Verify email error: ${err.message}`);
-    res.status(500).json(BaseResponseDTO.error('Failed to verify email'));
+    fail(res, err, 'Failed to verify email');
   }
 };
 
@@ -599,6 +601,7 @@ const resendVerification = async (req, res) => {
   try {
     const rawEmail = (req.body.email || '').trim().toLowerCase();
     if (!rawEmail) return res.status(400).json(BaseResponseDTO.error('Email is required'));
+    if (rawEmail.length > MAX_EMAIL_LENGTH) return res.status(400).json(BaseResponseDTO.error(`Email must be ${MAX_EMAIL_LENGTH} characters or fewer`));
 
     // Per-email throttle, checked before the existence lookup so it can't leak account presence.
     if (!limiter.check(`resend-verify:${rawEmail}`, 1, 10 * 60 * 1000)) return OK();
@@ -620,7 +623,7 @@ const resendVerification = async (req, res) => {
 
     return OK();
   } catch (err) {
-    logger.error(`Resend verification error: ${err.message}`);
+    reportError(err, 'Resend verification');
     return OK();
   }
 };

@@ -1,7 +1,7 @@
 const { resolveAccessToken, ISSUER } = require('../helpers/oauth');
 const OAuthToken = require('../models/oauthToken.model');
 const { track } = require('../helpers/backgroundJobs');
-const logger = require('../helpers/logger');
+const { reportError } = require('../helpers/requestErrors');
 
 const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
 
@@ -18,7 +18,7 @@ const mcpAuth = async (req, res, next) => {
     token = raw ? await resolveAccessToken(raw) : null;
   } catch (error) {
     // Not a 401: that would make the client discard a token that may still be valid.
-    logger.error(`MCP auth check failed: ${error.message}`);
+    reportError(error, 'MCP token check');
     return res.status(500).json({ error: 'server_error', error_description: 'The access token could not be checked' });
   }
   if (!token) {

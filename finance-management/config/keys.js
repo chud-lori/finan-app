@@ -11,6 +11,9 @@ if (process.env.NODE_ENV === 'production') {
       process.exit(1);
     }
   }
+  if (process.env.SECRET_TOKEN.length < 32) {
+    console.warn('WARNING: SECRET_TOKEN is shorter than 32 characters. Create a longer one with: openssl rand -hex 32');
+  }
 }
 
 module.exports = {
@@ -20,8 +23,6 @@ module.exports = {
   DB_URI: process.env.DB_URI,
   SECRET_TOKEN: process.env.SECRET_TOKEN,
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
-  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
-  GOOGLE_CALLBACK_URL: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3001/api/auth/google/callback',
   FE_URL: process.env.FE_URL || 'http://localhost:3000',
   PUBLIC_URL: process.env.PUBLIC_URL || process.env.FE_URL || 'http://localhost:3000',
   RESEND_API_KEY: process.env.RESEND_API_KEY,

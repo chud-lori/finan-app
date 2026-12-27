@@ -11,10 +11,12 @@ import {
 } from '@/lib/api';
 import { takePlannerPrefill } from '@/lib/plannerPrefill';
 import MoneyInput from '@/components/MoneyInput';
+import { useToast } from '@/components/ToastContext';
 import { useCurrency } from '@/components/CurrencyContext';
 import { buildRuleSplit } from '@/lib/ruleSplit';
 import { suggestSplit } from '@/lib/windfallSplit';
-import { toCents } from '@/lib/format';
+import { formatCurrency, formatDay, toCents } from '@/lib/format';
+import { goalPatch } from '@/lib/goals';
 
 const currentYearMonth = () => {
   const d = new Date();
@@ -55,8 +57,9 @@ function StatRow({ label, value, sub, valueClass = 'text-gray-900' }) {
   );
 }
 
-function AmountInput({ label, value, onChange, placeholder = '0', hint }) {
-  const { currency } = useCurrency();
+function AmountInput({ label, value, onChange, placeholder = '0', hint, currency: ownCurrency }) {
+  const saved = useCurrency();
+  const currency = ownCurrency ?? saved.currency;
   const id = useId();
   return (
     <div>
@@ -65,7 +68,7 @@ function AmountInput({ label, value, onChange, placeholder = '0', hint }) {
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-medium pointer-events-none">{currency}</span>
         {/* text-base on mobile: anything under 16px makes iOS zoom the viewport
             on focus, and an installed PWA never zooms back out. */}
-        <MoneyInput id={id} value={value} onChange={onChange} placeholder={placeholder} aria-label={label ? undefined : placeholder}
+        <MoneyInput id={id} currency={currency} value={value} onChange={onChange} placeholder={placeholder} aria-label={label ? undefined : placeholder}
           className="w-full pl-12 pr-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
       </div>
       {hint && <p className="text-xs text-gray-400 mt-1">{hint}</p>}
@@ -144,6 +147,15 @@ function AffordTool({ savedBudget }) {
   const verdict = result ? (VERDICTS[result.verdict] ?? VERDICTS.over_budget) : null;
   const tone    = verdict ? TONE[verdict.tone] : null;
 
+  // Both fields are absent until the server sends them.
+  const { cashSource, liveBalance } = result ?? {};
+  const cashLine = !cashSource ? null
+    : cashSource.from === 'networth'
+      ? `Using ${formatAmount(cashSource.amount)} cash from Net Worth${cashSource.savedAt ? `, saved ${formatDay(cashSource.savedAt)}` : ''}.${
+        liveBalance != null && toCents(liveBalance) !== toCents(cashSource.amount) ? ` Your balance now is ${formatAmount(liveBalance)}.` : ''}`
+      : `Using your balance now, ${formatAmount(cashSource.amount)}.`;
+  const verdictUsesCash = !['fits_budget', 'over_budget'].includes(result?.verdict);
+
   let verdictSub = '';
   if (result) {
     const overBy = formatAmount(Math.abs(result.budgetRemaining - result.desiredSpend));
@@ -172,9 +184,9 @@ function AffordTool({ savedBudget }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <UseSavedBudgetBtn savedBudget={savedBudget} onUse={() => setMonthly(savedBudget)} />
-            <AmountInput label={`Monthly budget (${currency})`} value={monthly} onChange={setMonthly} placeholder="5,000,000" />
+            <AmountInput label={`Monthly budget (${currency})`} value={monthly} onChange={setMonthly} />
           </div>
-          <AmountInput label={`Amount you want to spend (${currency})`} value={spend} onChange={setSpend} placeholder="500,000" />
+          <AmountInput label={`Amount you want to spend (${currency})`} value={spend} onChange={setSpend} />
           <SubmitBtn loading={loading} label="Analyse" />
         </form>
       </ToolCard>
@@ -185,6 +197,7 @@ function AffordTool({ savedBudget }) {
             <div className="text-3xl mb-2">{verdict.icon}</div>
             <h3 className={`font-bold text-lg ${tone.head}`}>{verdict.title}</h3>
             <p className={`text-sm mt-1 ${tone.body}`}>{verdictSub}</p>
+            {verdictUsesCash && cashLine && <p className="text-xs mt-2 text-gray-600">{cashLine}</p>}
           </div>
 
           <ToolCard>
@@ -199,7 +212,7 @@ function AffordTool({ savedBudget }) {
             </div>
             <StatRow label="Actual spend this month" value={formatAmount(result.actualSpend)}
               sub={`${result.daysElapsed} day${result.daysElapsed !== 1 ? 's' : ''} elapsed`} />
-            <StatRow label="Daily burn rate" value={`${formatAmount(result.dailyBurnRate)} / day`} />
+            <StatRow label="Average spend per day" value={`${formatAmount(result.dailyBurnRate)} / day`} />
             <StatRow label="Projected month total" value={formatAmount(result.projectedTotal)}
               sub={result.projectionConfidence === 'low'
                 ? `Rough: only ${result.daysElapsed} days to go on`
@@ -236,7 +249,7 @@ function AffordTool({ savedBudget }) {
           {result.knowsBalances && (
             <ToolCard>
               <h4 className="text-sm font-semibold text-gray-700 mb-4">What you have to spend</h4>
-              <StatRow label="Cash on hand" value={formatAmount(result.cashOnHand)} />
+              <StatRow label="Cash on hand" value={formatAmount(result.cashOnHand)} sub={verdictUsesCash ? null : cashLine} />
               {result.investments > 0 && (
                 <StatRow label="Investments" value={formatAmount(result.investments)}
                   sub="Spendable, but days away rather than today" />
@@ -251,9 +264,9 @@ function AffordTool({ savedBudget }) {
           <div className={`rounded-2xl border border-gray-200 p-4 flex items-center gap-3 ${velocity.bg}`}>
             <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${velocity.dot}`} />
             <div>
-              <p className={`text-sm font-semibold ${velocity.color}`}>Spending velocity: {velocity.label}</p>
+              <p className={`text-sm font-semibold ${velocity.color}`}>Spending pace: {velocity.label}</p>
               <p className="text-xs text-gray-500 mt-0.5">
-                {formatAmount(result.dailyBurnRate)}/day actual vs {formatAmount(Math.round(budget / 30))}/day expected
+                {formatAmount(result.dailyBurnRate)} a day so far. Your budget allows about {formatAmount(Math.round(budget / 30))} a day
               </p>
             </div>
           </div>
@@ -455,7 +468,7 @@ function BudgetRuleTool({ identity, profileFailed, loadProfile }) {
               The 50/30/20 rule splits take-home income into needs, wants and savings — a simple starting point for any budget.
             </p>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <AmountInput label={`Monthly take-home income (${currency})`} value={income} onChange={setIncome} placeholder="10,000,000" />
+              <AmountInput label={`Monthly take-home income (${currency})`} value={income} onChange={setIncome} />
               <SubmitBtn label="Calculate Split" />
             </form>
 
@@ -503,13 +516,72 @@ function GoalRingSmall({ pct }) {
   );
 }
 
+const GOAL_FIELD = 'w-full px-3 py-1.5 rounded-lg border border-gray-300 text-base sm:text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white';
+
+function EditGoalForm({ goal, onSaved, onCancel }) {
+  const toast = useToast();
+  const { currency } = useCurrency();
+  const [opened] = useState(goal); // the list can reload while the form is open
+  const [name,   setName]   = useState(goal.description);
+  const [target, setTarget] = useState(goal.price);
+  const [saved,  setSaved]  = useState(goal.savedAmount ?? 0);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!name.trim() || !target) { toast('A goal needs a name and a target amount', 'error'); return; }
+    const patch = goalPatch(opened, { description: name, price: target, savedAmount: saved }, goal);
+    if (!Object.keys(patch).length) { onCancel(); return; }
+    setSaving(true);
+    try {
+      await updateGoal(goal.id, patch);
+      onSaved();
+    } catch (err) {
+      toast(err.message || 'Could not save the goal', 'error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} aria-label={`Edit ${goal.description}`} className="space-y-2">
+      <label className="block text-xs font-medium text-gray-600">
+        Name
+        <input type="text" value={name} onChange={e => setName(e.target.value)} autoFocus
+          className={`${GOAL_FIELD} mt-1 font-normal`} />
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-gray-600">
+          Target ({currency})
+          <MoneyInput value={target} onChange={setTarget} placeholder="0" className={`${GOAL_FIELD} mt-1 font-normal`} />
+        </label>
+        <label className="block text-xs font-medium text-gray-600">
+          Saved so far ({currency})
+          <MoneyInput value={saved} onChange={setSaved} placeholder="0" className={`${GOAL_FIELD} mt-1 font-normal`} />
+        </label>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} disabled={saving}
+          className="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100 text-xs font-semibold transition-colors disabled:opacity-50">
+          Cancel
+        </button>
+        <button type="submit" disabled={saving}
+          className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition-colors disabled:opacity-50">
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
+  const toast = useToast();
   const { formatAmount, currency } = useCurrency();
   const [addAmt,   setAddAmt]   = useState(0);
   const [saving,   setSaving]   = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [open,     setOpen]     = useState(false);
+  const [editing,  setEditing]  = useState(false);
 
   const pct = goal.progress ?? 0;
   const milestoneLabel =
@@ -523,12 +595,11 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     if (!addAmt) return;
     setSaving(true);
     try {
-      const newSaved = toCents((goal.savedAmount ?? 0) + addAmt);
-      await updateGoal(goal.id, { savedAmount: newSaved });
+      await updateGoal(goal.id, { addSavings: addAmt });
       setAddAmt(0);
       setOpen(false);
       onSaved();
-    } catch { /* silent */ }
+    } catch (err) { toast(err.message || 'Could not add the savings', 'error'); }
     finally { setSaving(false); }
   };
 
@@ -536,7 +607,7 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     if (!confirm(`Delete "${goal.description}"?`)) return;
     setDeleting(true);
     try { await deleteGoal(goal.id); onDelete(); }
-    catch { /* silent */ }
+    catch (err) { toast(err.message || 'Could not delete the goal', 'error'); }
     finally { setDeleting(false); }
   };
 
@@ -545,9 +616,17 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     try {
       await updateGoal(goal.id, { achieve: goal.achieve === 1 ? 0 : 1 });
       onToggleAchieve();
-    } catch { /* silent */ }
+    } catch (err) { toast(err.message || 'Could not update the goal', 'error'); }
     finally { setToggling(false); }
   };
+
+  if (editing) {
+    return (
+      <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+        <EditGoalForm goal={goal} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onSaved(); }} />
+      </div>
+    );
+  }
 
   return (
     <div className={`rounded-xl border p-3 space-y-2 transition-all ${goal.achieve === 1 ? 'bg-teal-50 border-teal-200' : 'bg-gray-50 border-gray-100'}`}>
@@ -571,6 +650,12 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
               +
             </button>
           )}
+          <button onClick={() => setEditing(true)} title="Edit goal" aria-label={`Edit ${goal.description}`}
+            className="px-2 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-500 transition-colors">
+            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+            </svg>
+          </button>
           {/* Mark achieved */}
           <button onClick={handleToggleAchieve} disabled={toggling} title={goal.achieve === 1 ? 'Mark incomplete' : 'Mark achieved'}
             className={`text-xs px-2 py-1 rounded-lg font-semibold transition-colors ${
@@ -620,7 +705,7 @@ function SurplusSweepBanner({ month, amount, goals, onSwept }) {
       await allocateToGoal({ source: 'surplus', sourceKey: month, goalId: goal.id, amount });
       onSwept();
     } catch (err) {
-      setError(err.message || 'Could not sweep the surplus');
+      setError(err.message || 'Could not add it to the goal');
     } finally {
       setBusyGoal(null);
     }
@@ -631,13 +716,13 @@ function SurplusSweepBanner({ month, amount, goals, onSwept }) {
       <div className="flex items-start gap-2.5">
         <span className="text-base shrink-0">💰</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-violet-800">Sweep last month&apos;s surplus</p>
+          <p className="text-sm font-semibold text-violet-800">Put last month&apos;s leftover toward a goal</p>
           <p className="text-xs text-violet-700 mt-0.5">
-            You had a surplus of <strong>{formatAmount(amount)}</strong> in {monthLabel(month)}. Earmark it to a goal in one
-            tap — the amount is added to that goal&apos;s saved total. Nothing leaves any account; this is just your own cash-flow surplus.
+            You earned <strong>{formatAmount(amount)}</strong> more than you spent in {monthLabel(month)}. Tap a goal to add it to
+            that goal&apos;s saved total. No money leaves any account.
           </p>
           {activeGoals.length === 0 ? (
-            <p className="text-xs text-violet-600 mt-2">Add a goal below first, then sweep the surplus into it.</p>
+            <p className="text-xs text-violet-600 mt-2">Add a goal below first, then come back to this.</p>
           ) : (
             <div className="mt-2.5 space-y-1.5">
               {activeGoals.map(g => (
@@ -809,9 +894,9 @@ function SavingsGoalTool({ prefill }) {
               placeholder="e.g. New laptop, Holiday, Emergency fund"
               className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
           </div>
-          <AmountInput label={`Target amount (${currency})`} value={goal} onChange={setGoal} placeholder="50,000,000" />
-          <AmountInput label={`Already saved (${currency})`} value={saved} onChange={setSaved} placeholder="0" />
-          <AmountInput label={`Monthly savings capacity (${currency})`} value={monthly} onChange={setMonthly} placeholder="2,000,000" />
+          <AmountInput label={`Target amount (${currency})`} value={goal} onChange={setGoal} />
+          <AmountInput label={`Already saved (${currency})`} value={saved} onChange={setSaved} />
+          <AmountInput label={`Monthly savings capacity (${currency})`} value={monthly} onChange={setMonthly} />
           <SubmitBtn label="Calculate Timeline" />
         </form>
       </ToolCard>
@@ -971,11 +1056,11 @@ function EmergencyFundTool({ prefill }) {
           A 3–6 month emergency fund protects you against job loss, medical bills, or unexpected costs. See where you stand.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <AmountInput label={`Monthly essential expenses (${currency})`} value={expenses} onChange={setExpenses} placeholder="4,000,000"
+          <AmountInput label={`Monthly essential expenses (${currency})`} value={expenses} onChange={setExpenses}
             hint={sources?.avgExpense > 0 ? 'Filled from your tracked average monthly spending — edit if your essentials are lower.' : undefined} />
-          <AmountInput label={`Current emergency savings (${currency})`} value={current} onChange={setCurrent} placeholder="0"
+          <AmountInput label={`Current emergency savings (${currency})`} value={current} onChange={setCurrent}
             hint={sources?.emergencyHoldings > 0 ? 'Filled from the emergency-fund rows in your Net Worth.' : undefined} />
-          <AmountInput label={`Monthly amount you can save (${currency})`} value={saving} onChange={setSaving} placeholder="500,000" />
+          <AmountInput label={`Monthly amount you can save (${currency})`} value={saving} onChange={setSaving} />
           <SubmitBtn label="Check My Fund" />
         </form>
       </ToolCard>
@@ -1099,11 +1184,6 @@ function DebtTool() {
       debtsState = debtsState.map(d => ({ ...d, paid: d.balance <= 0 }));
     }
 
-    const totalInterest = parsed.reduce((s, d) => {
-      const months2 = month;
-      return s + (d.minPay * months2 - d.balance); // rough estimate
-    }, 0);
-
     setResult({ months: month, completion: monthsFromNow(month), sorted, totalMin, extraAmt, totalDebt: parsed.reduce((s,d)=>s+d.balance,0) });
   };
 
@@ -1144,7 +1224,7 @@ function DebtTool() {
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label htmlFor={`debt-balance-${d.id}`} className="block text-xs text-gray-500 mb-1">Balance</label>
-                    <MoneyInput id={`debt-balance-${d.id}`} placeholder="10,000,000" value={d.balance}
+                    <MoneyInput id={`debt-balance-${d.id}`} placeholder="0" value={d.balance}
                       onChange={v => updateDebt(d.id, 'balance', v)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                   </div>
@@ -1156,7 +1236,7 @@ function DebtTool() {
                   </div>
                   <div>
                     <label htmlFor={`debt-min-${d.id}`} className="block text-xs text-gray-500 mb-1">Min pay</label>
-                    <MoneyInput id={`debt-min-${d.id}`} placeholder="300,000" value={d.minPay}
+                    <MoneyInput id={`debt-min-${d.id}`} placeholder="0" value={d.minPay}
                       onChange={v => updateDebt(d.id, 'minPay', v)}
                       className="w-full px-2 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white" />
                   </div>
@@ -1256,10 +1336,10 @@ function FireTool() {
           <strong className="text-gray-700">FIRE</strong> = Financial Independence, Retire Early. Your FIRE number is the portfolio size that funds your lifestyle forever.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
-          <AmountInput label={`Annual living expenses (${currency})`} value={annualExpense} onChange={setAnnualExpense} placeholder="240,000,000"
+          <AmountInput label={`Annual living expenses (${currency})`} value={annualExpense} onChange={setAnnualExpense}
             hint="12× your monthly expenses" />
-          <AmountInput label={`Current investments / savings (${currency})`} value={currentSaved} onChange={setCurrentSaved} placeholder="0" />
-          <AmountInput label={`Annual savings / investments (${currency})`} value={annualSaving} onChange={setAnnualSaving} placeholder="60,000,000" />
+          <AmountInput label={`Current investments / savings (${currency})`} value={currentSaved} onChange={setCurrentSaved} />
+          <AmountInput label={`Annual savings / investments (${currency})`} value={annualSaving} onChange={setAnnualSaving} />
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="fire-return" className="block text-sm font-medium text-gray-700 mb-1.5">Expected return (%/yr)</label>
@@ -1325,7 +1405,8 @@ const PTKP = { tk: 54_000_000, k0: 58_500_000, k1: 63_000_000, k2: 67_500_000, k
 const TER_CATEGORY = { tk: 'A', k0: 'A', k1: 'B', k2: 'B', k3: 'C' };
 
 function TaxTool({ identity }) {
-  const { formatAmount, currency } = useCurrency();
+  const { currency, numberFormat } = useCurrency();
+  const formatAmount = (amount) => formatCurrency(amount, 'IDR', numberFormat);
   const [gross,    setGross]    = useState(0);
   const [status,   setStatus]   = useState('tk');
   const [result,   setResult]   = useState(null);
@@ -1373,17 +1454,17 @@ function TaxTool({ identity }) {
     <div className="space-y-4">
       <ToolCard>
         <p className="text-xs text-gray-500 mb-4">
-          Estimates PPh 21 income tax under Indonesian tax law (UU HPP 2021 rates). This is an estimate — consult a tax professional for exact figures.
+          Estimates PPh 21, the income tax on a salary earned in Indonesia, using the UU HPP 2021 rates. Every amount here is in rupiah. Ask a tax professional for exact figures.
         </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            {avgIncome > 0 && (
+            {currency === 'IDR' && avgIncome > 0 && (
               <button type="button" onClick={() => setGross(avgIncome)}
                 className="text-xs text-teal-600 hover:text-teal-700 font-medium underline underline-offset-2 mb-2 block">
                 Use my average monthly income ({formatAmount(avgIncome)})
               </button>
             )}
-            <AmountInput label="Monthly gross salary (IDR)" value={gross} onChange={setGross} placeholder="10,000,000" />
+            <AmountInput currency="IDR" label="Monthly gross salary (IDR)" value={gross} onChange={setGross} />
           </div>
           <div>
             <label htmlFor="tax-status" className="block text-sm font-medium text-gray-700 mb-1.5">PTKP status</label>
@@ -1398,7 +1479,7 @@ function TaxTool({ identity }) {
 
       {result && (
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-2xl border border-gray-200 bg-white p-3 text-center">
               <p className="text-xs text-gray-400 mb-1">Gross/yr</p>
               <p className="text-sm font-black text-gray-800">{formatAmount(result.annualGross)}</p>
@@ -1507,7 +1588,7 @@ function WindfallTool() {
       setAmounts(a => ({ ...a, [goalId]: 0 }));
       await load(false);
     } catch (err) {
-      setError(err.message || 'Could not allocate');
+      setError(err.message || 'Could not add it to the goal');
     } finally {
       setBusy(null);
     }
@@ -1556,11 +1637,11 @@ function WindfallTool() {
         <p className="text-xs text-indigo-500 font-medium mb-1">Windfall detected</p>
         <p className="text-3xl font-black text-indigo-700 tabular-nums">{formatAmount(w.amount)}</p>
         <p className="text-xs text-indigo-600 mt-1">
-          {new Date(w.date).toLocaleDateString()} · about {w.ratio}× your usual income of {formatAmount(w.typical)}
+          {formatDay(w.date, { year: true })} · about {w.ratio}× your usual income of {formatAmount(w.typical)}
         </p>
         {w.allocated > 0 && (
           <p className="text-xs text-indigo-500 mt-1.5">
-            {formatAmount(w.allocated)} earmarked so far · {formatAmount(w.remaining)} left to plan
+            {formatAmount(w.allocated)} added to goals so far · {formatAmount(w.remaining)} left
           </p>
         )}
       </div>
@@ -1569,7 +1650,7 @@ function WindfallTool() {
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
           <p className="text-xs text-amber-700">
             You have no active goals to split this into yet. Create one in the <strong>Savings Goal</strong> tool — an
-            emergency fund or a debt-payoff goal both work — then come back to allocate.
+            emergency fund or a debt-payoff goal both work. Then come back here.
           </p>
         </div>
       ) : (
@@ -1577,7 +1658,7 @@ function WindfallTool() {
           <ToolCard>
             <div className="flex items-center justify-between mb-3">
               <h4 className="text-sm font-semibold text-gray-700">Split into your goals</h4>
-              <span className="text-xs text-gray-400">{formatAmount(w.remaining)} to allocate</span>
+              <span className="text-xs text-gray-400">{formatAmount(w.remaining)} left</span>
             </div>
             <p className="text-xs text-gray-500 mb-4">
               Amounts are pre-filled to fill each goal in turn — adjust any of them, then tap to add it to that goal.
@@ -1605,7 +1686,7 @@ function WindfallTool() {
                       <button type="button" onClick={() => allocate(g.id)}
                         disabled={busy !== null || !amounts[g.id]}
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:opacity-50">
-                        {busy === g.id ? '…' : 'Allocate'}
+                        {busy === g.id ? '…' : 'Add'}
                       </button>
                     </div>
                   </div>
@@ -1617,8 +1698,8 @@ function WindfallTool() {
 
           <div className="rounded-xl bg-gray-50 border border-gray-200 p-3">
             <p className="text-xs text-gray-500">
-              This is a planning aid — the deposit itself already landed in your balance when you logged it. Allocating here
-              just earmarks part of it toward your goals so it isn&apos;t quietly absorbed into everyday spending.
+              The money itself is already in your balance from when you logged it. Adding it here only counts part of it
+              toward your goals, so it is not spent day to day.
             </p>
           </div>
         </>
@@ -1757,7 +1838,7 @@ function ZakatTool() {
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{currency}</span>
                 <MoneyInput aria-label="Nisab today" value={nisab}
                   onChange={setNisab}
-                  placeholder="e.g. 85,000,000"
+                  placeholder="0"
                   className="w-full pl-12 pr-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white" />
               </div>
               <button type="button" onClick={() => load(nisab || null)}
@@ -1780,7 +1861,7 @@ const TOOL_INFO = {
     tip:   { title: 'Pay yourself first', body: 'Transfer savings on payday before you can spend it. Automating savings removes willpower from the equation.' },
     refs:  [
       { label: 'Savings rate target', value: '≥ 20%' },
-      { label: 'Healthy burn rate',   value: 'Budget ÷ 30' },
+      { label: 'Daily spend on budget', value: 'Budget ÷ 30' },
       { label: 'Warning threshold',   value: '> 80% spent' },
     ],
   },
@@ -1839,7 +1920,7 @@ const TOOL_INFO = {
     ],
   },
   windfall: {
-    tip:   { title: 'Pay your future first', body: 'A THR or bonus is the easiest money to save — you were living without it. Earmark a chunk to goals before lifestyle creep spends it for you.' },
+    tip:   { title: 'Pay your future first', body: 'A THR or bonus is the easiest money to save, because you were living without it. Add part of it to your goals before it goes on everyday spending.' },
     refs:  [
       { label: 'Detected when',   value: '≥ 1.8× usual income' },
       { label: 'Window',          value: 'Last 45 days' },
@@ -1892,7 +1973,7 @@ function RightPanel({ toolId }) {
       {/* Navigate tip */}
       <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4">
         <p className="text-xs text-gray-400 leading-relaxed">
-          <span className="font-medium text-gray-500">{TOOLS.length} tools available.</span> Use the <span className="sm:hidden">tabs above</span><span className="hidden sm:inline">sidebar</span> to switch between budgeting, saving, debt, investing, and tax tools.
+          <span className="font-medium text-gray-500">{TOOLS.length} tools available.</span> Use the <span className="lg:hidden">menu above</span><span className="hidden lg:inline">sidebar</span> to switch between budgeting, saving, debt, investing, and tax tools.
         </p>
       </div>
     </div>
@@ -1906,7 +1987,7 @@ const TOOLS = [
   { id: 'emergency', label: 'Emergency Fund',       icon: '🛡️', desc: 'Check your safety net coverage',             Component: EmergencyFundTool, passbudget: false },
   { id: 'debt',      label: 'Debt Payoff',          icon: '💳', desc: 'Snowball or avalanche your debts',           Component: DebtTool,       passbudget: false },
   { id: 'fire',      label: 'FIRE Calculator',      icon: '🔥', desc: 'Find your financial independence number',    Component: FireTool,       passbudget: false },
-  { id: 'tax',       label: 'Tax Estimator',        icon: '🧾', desc: 'Estimate PPh 21 income tax (Indonesia)',     Component: TaxTool,        passbudget: false },
+  { id: 'tax',       label: 'Indonesian Tax',       icon: '🧾', desc: 'Estimate PPh 21 income tax in rupiah',       Component: TaxTool,        passbudget: false },
   { id: 'windfall',  label: 'Windfall Planner',     icon: '🎁', desc: 'Split a THR / bonus into your goals',       Component: WindfallTool,   passbudget: false },
   { id: 'zakat',     label: 'Zakat Estimator',      icon: '🕌', desc: 'Estimate zakat & track giving (optional)',  Component: ZakatTool,      passbudget: false },
 ];
@@ -1969,22 +2050,10 @@ function PlannerInner() {
               ))}
             </div>
 
-            {/* Mobile tabs (horizontal scroll) */}
-            <div className="lg:hidden w-full overflow-x-auto -mx-4 px-4 pb-1">
-              <div className="flex gap-2 min-w-max">
-                {TOOLS.map(t => (
-                  <button key={t.id} onClick={() => setActive(t.id)}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
-                      active === t.id
-                        ? 'bg-teal-600 text-white'
-                        : 'bg-white border border-gray-200 text-gray-600 hover:border-teal-300'
-                    }`}>
-                    <span>{t.icon}</span>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <select value={active} onChange={e => setActive(e.target.value)} aria-label="Planner tool"
+              className="lg:hidden w-full px-3.5 py-3 rounded-xl border border-gray-300 bg-white text-base font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500">
+              {TOOLS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
 
             {/* Tool content + right panel */}
             <div className="flex-1 min-w-0 flex gap-5 items-start">

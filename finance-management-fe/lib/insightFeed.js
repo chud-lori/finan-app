@@ -230,7 +230,7 @@ export function buildInsights(explain, runway, anomaly, ml, recurring, formatAmo
     });
   }
 
-  (explain?.topCategories ?? []).forEach(c => {
+  (explain?.topCategories ?? []).forEach((c, i, ranked) => {
     const fixed = c.volatility === 'fixed';
     const change = formatChange(c, formatAmount);
     const alert = biggestAlertIn(c.category, alerts);
@@ -291,7 +291,7 @@ export function buildInsights(explain, runway, anomaly, ml, recurring, formatAmo
       add({
         kind: 'category-top-expense', subject: c.category, level: 'info', icon: '📊',
         amountAtStake: c.total, baseline: categoryBaseline(c, 'month-total'),
-        text: `${cap(c.category)} is your top expense at ${formatAmount(c.total)}, ${c.pct}% of total spending`,
+        text: `${cap(c.category)} is your ${i === 0 ? 'top expense' : `biggest expense after ${ranked.slice(0, i).map(b => cap(b.category)).join(' and ')}`} at ${formatAmount(c.total)}, ${c.pct}% of total spending`,
         anchor: 'where-its-going', cta: 'See breakdown',
       });
     }

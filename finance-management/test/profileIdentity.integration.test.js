@@ -5,6 +5,8 @@ const { expect } = require('chai');
 const moment = require('moment-timezone');
 const server = require('./server');
 const Category = require('../models/category.model');
+const Snapshot = require('../models/snapshot.model');
+const User = require('../models/user.model');
 const { drainBackgroundJobs } = require('../helpers/backgroundJobs');
 
 chai.use(chaiHttp);
@@ -94,5 +96,15 @@ describe('Profile financial identity — savings-group outflow is not spend', ()
         expect(res).to.have.status(200);
         expect(res.body.data.user).to.have.property('verified');
         expect(res.body.data.user.verified).to.be.a('boolean');
+    });
+
+    it('names the category most of the spending goes to in plain words', async () => {
+        const { cookie } = await register('mostly');
+        const user = await User.findOne({ username: 'identitymostly' }).select('_id').lean();
+        await Snapshot.create({ user: user._id, yearMonth: '2026-01', income: 1000, expense: 800, txCount: 3, byCategory: [
+            { category: 'rent', total: 600, count: 1 }, { category: 'food', total: 200, count: 2 },
+        ] });
+        const res = await chai.request(server).get('/api/profile').set('Cookie', cookie);
+        expect(res.body.data.identity.spendingStyle).to.equal('Mostly rent');
     });
 });

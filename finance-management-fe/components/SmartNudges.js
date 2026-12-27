@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { getSmartRecommendations } from '@/lib/api';
 import { setPlannerPrefill } from '@/lib/plannerPrefill';
+import { dismissedNudges, dismissNudge } from '@/lib/nudgeDismissals';
 import { useFormatAmount } from '@/components/CurrencyContext';
 
 const TYPE = {
@@ -23,14 +24,14 @@ const TYPE = {
   info: {
     bg:     'from-blue-50 to-indigo-50',
     border: 'border-blue-200',
-    badge:  'bg-blue-100 text-blue-700',
+    badge:  'bg-blue-100 text-blue-700 dark:bg-blue-900/40',
     dot:    'bg-blue-400',
-    label:  'AI insight',
+    label:  'Insight',
   },
   tip: {
     bg:     'from-violet-50 to-purple-50',
     border: 'border-violet-200',
-    badge:  'bg-violet-100 text-violet-700',
+    badge:  'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
     dot:    'bg-violet-400',
     label:  'Tip',
   },
@@ -75,7 +76,10 @@ export default function SmartNudges() {
 
   useEffect(() => {
     getSmartRecommendations()
-      .then(res => setRecs(res.data?.recommendations ?? []))
+      .then(res => {
+        const hidden = dismissedNudges();
+        setRecs((res.data?.recommendations ?? []).filter(rec => !hidden.includes(rec.id)));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -107,6 +111,13 @@ export default function SmartNudges() {
   // Keep the ref current so the interval always calls the latest navigate.
   navigateRef.current = navigate;
 
+  const dismiss = () => {
+    const rest = recs.filter(rec => rec !== recs[idx]);
+    dismissNudge(recs[idx].id);
+    setRecs(rest);
+    setIdx(rest.length ? idx % rest.length : 0);
+  };
+
   const goTo = (i) => {
     if (i === idx || leaving) return;
     setDir(i > idx ? 'next' : 'prev');
@@ -136,7 +147,7 @@ export default function SmartNudges() {
         .nudge-content { transition: transform 200ms ease, opacity 200ms ease; }
       `}} />
       <div className="mb-6">
-        <div className={`relative bg-gradient-to-r ${cfg.bg} rounded-2xl border ${cfg.border} px-4 pt-3.5 pb-3 shadow-sm overflow-hidden`}>
+        <div className={`relative bg-gradient-to-r ${cfg.bg} dark:from-slate-800 dark:to-slate-800 rounded-2xl border ${cfg.border} dark:border-slate-700 px-4 pt-3.5 pb-3 shadow-sm overflow-hidden`}>
 
           {/* Subtle background pattern */}
           <div aria-hidden className="absolute inset-0 opacity-[0.03] pointer-events-none"
@@ -146,17 +157,17 @@ export default function SmartNudges() {
             <div className="flex items-start gap-3">
 
               {/* Icon */}
-              <div className="w-9 h-9 rounded-xl bg-white/70 flex items-center justify-center text-xl shrink-0 shadow-sm">
+              <div className="w-9 h-9 rounded-xl bg-white/70 dark:bg-slate-700 flex items-center justify-center text-xl shrink-0 shadow-sm">
                 {rec.icon}
               </div>
 
               {/* Content */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
+                <div className="sm:flex sm:items-center gap-2 mb-0.5">
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${cfg.badge}`}>
                     {cfg.label}
                   </span>
-                  <p className="text-sm font-semibold text-gray-900 truncate">{rec.title}</p>
+                  <p className="text-sm font-semibold text-gray-900 sm:truncate">{rec.title}</p>
                 </div>
                 <p className="text-xs text-gray-500 leading-relaxed">{rec.body}</p>
                 {rec.figures && <NudgeFigures figures={rec.figures} formatAmount={formatAmount} />}
@@ -173,12 +184,12 @@ export default function SmartNudges() {
                 )}
               </div>
 
-              {/* Prev / Next arrows */}
-              {recs.length > 1 && (
-                <div className="flex items-center gap-0.5 shrink-0 self-center">
+              {/* Arrows and dismiss */}
+              <div className="flex items-center gap-0.5 shrink-0 self-center">
+                {recs.length > 1 && (<>
                   <button
                     onClick={() => navigate('prev')}
-                    className="p-1.5 rounded-lg hover:bg-white/60 transition-colors text-gray-400 hover:text-gray-700"
+                    className="p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-slate-700 transition-colors text-gray-400 hover:text-gray-700"
                     aria-label="Previous recommendation"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -187,15 +198,26 @@ export default function SmartNudges() {
                   </button>
                   <button
                     onClick={() => navigate('next')}
-                    className="p-1.5 rounded-lg hover:bg-white/60 transition-colors text-gray-400 hover:text-gray-700"
+                    className="p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-slate-700 transition-colors text-gray-400 hover:text-gray-700"
                     aria-label="Next recommendation"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
                     </svg>
                   </button>
-                </div>
-              )}
+                </>)}
+                <button
+                  onClick={dismiss}
+                  disabled={leaving}
+                  className="p-1.5 rounded-lg hover:bg-white/60 dark:hover:bg-slate-700 transition-colors text-gray-400 hover:text-gray-700"
+                  title="Hide until next month"
+                  aria-label="Hide this until next month"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 

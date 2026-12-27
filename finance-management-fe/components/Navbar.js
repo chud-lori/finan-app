@@ -1,12 +1,11 @@
 'use client';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
 import { useTheme } from '@/components/ThemeContext';
-import { useCurrency } from '@/components/CurrencyContext';
-import { logout as apiLogout } from '@/lib/api';
-import { invalidateSavingsCategories } from '@/lib/savingsCategories';
+import useEscape from '@/components/useEscape';
+import { useLogout } from '@/lib/useLogout';
 
 const NAV_LINKS = [
   { href: '/dashboard',      label: 'Dashboard' },
@@ -44,9 +43,10 @@ function ThemeToggle() {
   );
 }
 
-function UserMenu({ username, onLogout }) {
+function UserMenu({ username, leaving, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const buttonRef = useRef(null);
   const pathname = usePathname();
   const initial = username.charAt(0).toUpperCase() || '?';
 
@@ -58,9 +58,12 @@ function UserMenu({ username, onLogout }) {
 
   useEffect(() => { setOpen(false); }, [pathname]);
 
+  useEscape(open, () => setOpen(false), buttonRef);
+
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         aria-label={`${username}, account menu`}
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
@@ -119,7 +122,8 @@ function UserMenu({ username, onLogout }) {
           <div className="border-t border-gray-100 dark:border-slate-700 mt-1 pt-1">
             <button
               onClick={onLogout}
-              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors rounded-lg mx-0"
+              disabled={leaving}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors rounded-lg mx-0 disabled:opacity-60"
             >
               <span className="w-7 h-7 rounded-lg bg-red-50 dark:bg-red-950/40 flex items-center justify-center shrink-0">
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -127,7 +131,7 @@ function UserMenu({ username, onLogout }) {
                     d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                 </svg>
               </span>
-              Log out
+              {leaving ? 'Logging out…' : 'Log out'}
             </button>
           </div>
         </div>
@@ -138,23 +142,12 @@ function UserMenu({ username, onLogout }) {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const { clearCurrency } = useCurrency();
+  const { leaving, leave } = useLogout();
   const [username, setUsername] = useState('');
 
   useEffect(() => {
     setUsername(localStorage.getItem('username') || 'User');
   }, []);
-
-  const logout = async () => {
-    await apiLogout().catch(() => {});
-    try { localStorage.removeItem('username'); } catch {}
-    clearCurrency();
-    // Logout is a client-side navigation, so module state survives it and the next
-    // user in this tab would inherit these category names.
-    invalidateSavingsCategories();
-    router.replace('/login');
-  };
 
   return (
     <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-gray-200/80 dark:border-slate-700/80 sticky top-0 z-30">
@@ -173,6 +166,7 @@ export default function Navbar() {
               <Link
                 key={href}
                 href={href}
+                aria-current={active ? 'page' : undefined}
                 className={`relative flex items-center px-2.5 lg:px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 ${
                   active
                     ? 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40'
@@ -207,7 +201,7 @@ export default function Navbar() {
           </Link>
 
           <div className="w-px h-5 bg-gray-200 dark:bg-slate-700 mx-1.5" />
-          <UserMenu username={username} onLogout={logout} />
+          <UserMenu username={username} leaving={leaving} onLogout={leave} />
         </div>
 
         {/* Mobile: theme toggle only */}

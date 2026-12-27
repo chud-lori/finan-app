@@ -9,6 +9,7 @@
  *   order?: string, page?: number, limit?: number, type?: string, scope?: string }} TransactionQuery
  */
 
+import { clearSession } from '@/lib/clearSession';
 import { isPublicPath } from '@/lib/publicPaths';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -43,12 +44,8 @@ const handleResponse = async (res) => {
       if (typeof window !== 'undefined') {
         const p = window.location.pathname;
         if (!isPublicPath(p)) {
-          try { localStorage.removeItem('username'); } catch {}
           const next = `${p}${window.location.search}`;
-          // Hard navigation on purpose: a full document load drops the client state
-          // belonging to the dead session, where router.push() would keep it alive.
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-          window.location.href = `/login?next=${encodeURIComponent(next)}`;
+          clearSession(`/login?next=${encodeURIComponent(next)}`);
         }
       }
     }
@@ -488,3 +485,12 @@ export const tagProjectTransactions = (id, body) =>
     method: 'POST',
     body: JSON.stringify(body),
   });
+
+/** @param {string} id @param {number} page @param {number} limit */
+export const getProjectTransactions = (id, page, limit) =>
+  apiFetch(`/api/projects/${id}/transactions?page=${page}&limit=${limit}`);
+
+// Takes the entry out of the project only. The transaction itself is not changed.
+/** @param {string} id @param {string} transactionId */
+export const untagProjectTransaction = (id, transactionId) =>
+  apiFetch(`/api/projects/${id}/tag/${transactionId}`, { method: 'DELETE' });

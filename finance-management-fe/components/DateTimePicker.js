@@ -1,12 +1,16 @@
 'use client';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { DayPicker } from 'react-day-picker';
 import { format, isValid } from 'date-fns';
 import 'react-day-picker/style.css';
+import { useCurrency } from '@/components/CurrencyContext';
+import useEscape from '@/components/useEscape';
 import { pickerPlacement, PANEL_WIDTH } from '@/lib/pickerPlacement';
 
 export default function DateTimePicker({ value, onChange, timezone, dateOnly = false }) {
+  const { weekStartsOn }      = useCurrency();
+  const timeId                = useId();
   const [open, setOpen]       = useState(false);
   const [panelPos, setPanelPos] = useState(null);
   const [timeStr, setTimeStr] = useState(() => value ? format(value, 'HH:mm') : format(new Date(), 'HH:mm'));
@@ -37,6 +41,8 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
     };
   }, [open]);
 
+  useEscape(open, () => setOpen(false), buttonRef);
+
   useEffect(() => {
     if (value && isValid(value)) setTimeStr(format(value, 'HH:mm'));
   }, [value]);
@@ -64,6 +70,7 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
     next.setHours(h || 0, m || 0, 0, 0);
     onChange(next);
     setOpen(false);
+    buttonRef.current?.focus();
   };
 
   const handleTimeChange = (e) => {
@@ -82,6 +89,7 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
       <button
         ref={buttonRef}
         type="button"
+        aria-expanded={open}
         onClick={toggleOpen}
         className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-gray-300 text-base bg-white hover:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition text-left"
       >
@@ -96,12 +104,16 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
       {open && panelPos && typeof document !== 'undefined' && createPortal(
         <div
           ref={panelRef}
+          role="dialog"
+          aria-label={dateOnly ? 'Pick a date' : 'Pick a date and time'}
           className="bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden"
           style={{ position: 'fixed', zIndex: 60, minWidth: PANEL_WIDTH, ...panelPos }}
         >
           <div className="rdp-themed p-2">
             <DayPicker
               mode="single"
+              autoFocus
+              weekStartsOn={weekStartsOn === 'sunday' ? 0 : 1}
               selected={value && isValid(value) ? value : undefined}
               onSelect={handleDaySelect}
               captionLayout="dropdown"
@@ -115,8 +127,9 @@ export default function DateTimePicker({ value, onChange, timezone, dateOnly = f
               <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <label className="text-xs text-gray-500 font-medium shrink-0">Time</label>
+              <label htmlFor={timeId} className="text-xs text-gray-500 font-medium shrink-0">Time</label>
               <input
+                id={timeId}
                 type="time"
                 value={timeStr}
                 onChange={handleTimeChange}

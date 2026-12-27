@@ -1,7 +1,6 @@
 const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Returns tz if it's a valid IANA timezone, otherwise 'UTC'
 const { Readable } = require('stream');
 const csv = require('csv-parser');
 const Balance = require('../models/balance.model');
@@ -9,6 +8,7 @@ const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
+const { fail } = require('../helpers/requestErrors');
 const cache = require('../helpers/cache');
 const { refreshSnapshot, applySnapshotDelta } = require('../helpers/snapshot');
 const Preference = require('../models/preference.model');
@@ -17,13 +17,10 @@ const { classifyCategories } = require('../helpers/categoryClassifier');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
+const { toCents } = require('../helpers/toCents');
 const { track } = require('../helpers/backgroundJobs');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const NetWorth = require('../models/netWorth.model');
-// Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
-// the 6-month window the anomaly baselines are built from — the current month too.
-// Anomaly means/stddevs are computed across 6 months, so editing a prior-month
-// expense changes the current month's verdicts even though its own doc is untouched.
 const path = require('path');
 const fs = require('fs');
 const validTz = require('../helpers/validTz');
@@ -31,6 +28,7 @@ const {
     MAX_DESCRIPTION_LENGTH,
     MAX_CATEGORY_LENGTH,
     MAX_AMOUNT,
+    sanitizeText,
     AddTransactionRequestDTO,
     AddTransactionResponseDTO,
     GetTransactionsResponseDTO,
@@ -212,8 +210,7 @@ const addTransaction = async (req, res, next) => {
         res.status(201).json(BaseResponseDTO.success('Transaction created successfully', responseDTO));
 
     } catch (error) {
-        logger.error(`Add transaction ${req.user?.id} error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -288,7 +285,7 @@ const getUserTransaction = async (req, res, next) => {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
         }
 
-        const sumRows = (rows) => rows.reduce((sum, r) => sum + r.total, 0);
+        const sumRows = (rows) => toCents(rows.reduce((sum, r) => sum + r.total, 0));
         const monthlyIncome  = sumRows(monthTotals.filter(r => r._id.type === 'income'));
         // Savings-group outflow is retained, not spent, so it is not what the budget caps.
         const monthlyExpense = sumRows(monthTotals.filter(r =>
@@ -304,8 +301,7 @@ const getUserTransaction = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('User transactions retrieved', responseDTO));
 
     } catch (error) {
-        logger.error(`Get user transaction error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -328,8 +324,7 @@ const getByDate = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success(`Transactions at ${date}`, responseDTO));
 
     } catch (error) {
-        logger.error(`Get by date error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -359,8 +354,7 @@ const getByTimeRange = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Transaction summary by date range', responseDTO));
 
     } catch (error) {
-        logger.error(`Get by time range error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -406,8 +400,7 @@ const deleteTransaction = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Transaction deleted successfully', responseDTO));
 
     } catch (error) {
-        logger.error(`Delete transaction error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -427,31 +420,36 @@ const patchTransaction = async (req, res) => {
 
         const update = {};
         if (description !== undefined) {
-            if (typeof description !== 'string' || !description.trim()) {
+            const cleaned = sanitizeText(description);
+            if (typeof cleaned !== 'string' || !cleaned) {
                 return res.status(400).json(BaseResponseDTO.error('description must be a non-empty string'));
             }
             // findOneAndUpdate skips schema validators, so the cap has to be checked here too.
-            if (description.trim().length > MAX_DESCRIPTION_LENGTH) {
+            if (cleaned.length > MAX_DESCRIPTION_LENGTH) {
                 return res.status(400).json(BaseResponseDTO.error(`description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer`));
             }
-            update.description = description.trim();
+            update.description = cleaned;
         }
         if (category !== undefined) {
-            if (typeof category !== 'string' || !category.trim()) {
+            const exists = (name) => Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } }).lean();
+            const typed = typeof category === 'string' ? category.trim() : '';
+            // As typed first: a name stored before names were cleaned can hold a tag.
+            const isStored = typed && typed.length <= MAX_CATEGORY_LENGTH && await exists(typed);
+            const name = isStored ? typed : sanitizeText(typed);
+            if (!name) {
                 return res.status(400).json(BaseResponseDTO.error('category must be a non-empty string'));
             }
-            if (category.trim().length > MAX_CATEGORY_LENGTH) {
+            if (name.length > MAX_CATEGORY_LENGTH) {
                 return res.status(400).json(BaseResponseDTO.error(`category must be ${MAX_CATEGORY_LENGTH} characters or fewer`));
             }
-            const catExists = await Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(category.trim())}$`, 'i') } }).lean();
-            if (!catExists) {
-                return res.status(400).json(BaseResponseDTO.error(`Category "${category}" not found`));
+            if (!isStored && !await exists(name)) {
+                return res.status(400).json(BaseResponseDTO.error(`Category "${name}" not found`));
             }
-            update.category = category.trim().toLowerCase();
+            update.category = name.toLowerCase();
         }
 
         if (amount !== undefined) {
-            const nextAmount = Number(amount);
+            const nextAmount = typeof amount === 'number' || typeof amount === 'string' ? Number(amount) : NaN;
             if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
                 return res.status(400).json(BaseResponseDTO.error('amount must be a positive number'));
             }
@@ -463,10 +461,10 @@ const patchTransaction = async (req, res) => {
 
         const nextTz = transaction_timezone || existing.transaction_timezone || 'UTC';
         if (time !== undefined) {
-            if (transaction_timezone !== undefined && !moment.tz.zone(nextTz)) {
+            if (transaction_timezone !== undefined && (typeof nextTz !== 'string' || !moment.tz.zone(nextTz))) {
                 return res.status(400).json(BaseResponseDTO.error('Invalid transaction_timezone'));
             }
-            const parsed = parseTransactionTime(time, nextTz);
+            const parsed = typeof time === 'string' ? parseTransactionTime(time, nextTz) : null;
             if (!parsed) {
                 return res.status(400).json(BaseResponseDTO.error('Invalid time format'));
             }
@@ -516,8 +514,7 @@ const patchTransaction = async (req, res) => {
         res.status(200).json(BaseResponseDTO.success('Transaction updated', { transaction: txn }));
     } catch (e) {
         if (e.statusCode === 404) return res.status(404).json(BaseResponseDTO.error(e.message));
-        logger.error(`Patch transaction error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update transaction', e.message));
+        return fail(res, e, 'Failed to update transaction');
     }
 };
 
@@ -558,28 +555,30 @@ const getRecommendation = async (req, res, next) => {
             .filter(t => !savingsNames.has((t.category || '').toLowerCase()))
             .reduce((sum, t) => sum + t.amount, 0);
         const dailyBurnRate = actualSpend / daysElapsed;
-        const projectedTotal = Math.round(actualSpend + dailyBurnRate * daysRemaining);
-        const budgetRemaining = Math.round(monthlyBudget - projectedTotal);
+        const projectedTotal = toCents(actualSpend + dailyBurnRate * daysRemaining);
+        const budgetRemaining = toCents(monthlyBudget - projectedTotal);
         const fitsBudget = budgetRemaining >= desiredSpend;
 
         // A net worth cash row is seeded from Balance, so the two are alternatives and never summed.
         const assets = netWorth?.assets || [];
         const cashRows = assets.filter(a => a.type === 'cash');
-        const cashOnHand = cashRows.length
-            ? cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)
-            : Math.max(Math.round(balanceDoc?.amount ?? 0), 0);
+        const liveBalance = toCents(balanceDoc?.amount ?? 0);
+        const cashSource = cashRows.length
+            ? { from: 'networth', amount: toCents(cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)), savedAt: netWorth.updatedAt }
+            : { from: 'balance', amount: Math.max(liveBalance, 0), savedAt: null };
+        const cashOnHand = cashSource.amount;
         // Property, vehicle and receivable rows stay out: none turns into money on the timescale of a purchase decision.
-        const investments = assets
+        const investments = toCents(assets
             .filter(a => a.type === 'investment')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
-        const emergencyFund = assets
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
+        const emergencyFund = toCents(assets
             .filter(a => a.type === 'emergency_fund')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
 
         const coveredByCash = desiredSpend <= cashOnHand;
-        const coveredByInvestments = !coveredByCash && desiredSpend <= cashOnHand + investments;
+        const coveredByInvestments = !coveredByCash && desiredSpend <= toCents(cashOnHand + investments);
         const coveredWithEmergency = !coveredByCash && !coveredByInvestments
-            && desiredSpend <= cashOnHand + investments + emergencyFund;
+            && desiredSpend <= toCents(cashOnHand + investments + emergencyFund);
         const knowsBalances = cashOnHand > 0 || investments > 0 || emergencyFund > 0;
 
         // Only the first verdict is about the budget. The rest ask whether the money exists.
@@ -623,6 +622,8 @@ const getRecommendation = async (req, res, next) => {
             canAfford,
             verdict,
             cashOnHand,
+            cashSource,
+            liveBalance,
             investments,
             emergencyFund,
             knowsBalances,
@@ -632,8 +633,7 @@ const getRecommendation = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Budget recommendation', responseDTO));
 
     } catch (error) {
-        logger.error(`Get recommendation error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -644,12 +644,12 @@ const seedCategory = async (req, res, next) => {
         const responseDTO = new SeedCategoryResponseDTO(categories);
         res.status(200).json(BaseResponseDTO.success('Categories seeded successfully', responseDTO));
     } catch (error) {
-        logger.error("Seed category error", error);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
 const RECENT_WINDOW_DAYS = 90;
+const SUGGESTION_WINDOW_DAYS = 180;
 const RECENT_HALF_LIFE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -721,8 +721,7 @@ const getCategory = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Categories retrieved', responseDTO));
 
     } catch (error) {
-        logger.error(`Error fetching categories: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -742,7 +741,10 @@ const getSuggestedCategories = async (req, res, next) => {
             hour >= 11 && hour < 16 ? 'afternoon'  :
             hour >= 16 && hour < 21 ? 'evening'    : 'night';
 
-        const matchFilter = { user: Transaction.base.Types.ObjectId.createFromHexString(userId) };
+        const matchFilter = {
+            user: Transaction.base.Types.ObjectId.createFromHexString(userId),
+            time: { $gte: new Date(Date.now() - SUGGESTION_WINDOW_DAYS * DAY_MS) },
+        };
         if (type) matchFilter.type = type;
 
         // Aggregate user transactions for the given type grouped by category.
@@ -778,8 +780,7 @@ const getSuggestedCategories = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Suggested categories', { suggestions, bucket }));
 
     } catch (error) {
-        logger.error(`Get suggested categories error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -815,8 +816,7 @@ const getPastDescriptions = async (req, res, next) => {
         ]);
         res.status(200).json(BaseResponseDTO.success('Past descriptions', { descriptions: [...income, ...expense] }));
     } catch (error) {
-        logger.error(`Get past descriptions error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -824,13 +824,21 @@ const getPastDescriptions = async (req, res, next) => {
 // so the real header has to be found before parsing or every column key is wrong.
 const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
 
+const MAX_IMPORT_ROWS = 20_000;
+const MAX_ROW_BYTES = 64 * 1024;
+// Larger pieces were no faster and doubled peak memory on a file of blank lines.
+const PIECE_LENGTH = 4 * 1024;
+
 const stripPreamble = (text) => {
-    const lines = text.split(/\r?\n/);
-    const headerAt = lines.findIndex((line) => {
+    // Lines and their line breaks take turns, so what comes before the header can be measured.
+    const parts = text.split(/(\r?\n)/, 2 * MAX_IMPORT_ROWS);
+    const headerAt = parts.findIndex((line) => {
+        if (line.length > MAX_ROW_BYTES) return false;
         const cells = line.toLowerCase().split(',').map((c) => c.replace(/"/g, '').trim());
         return HEADER_HINTS.filter((h) => cells.includes(h)).length >= 2;
     });
-    return headerAt > 0 ? lines.slice(headerAt).join('\n') : text;
+    if (headerAt <= 0) return text;
+    return text.slice(parts.slice(0, headerAt).join('').length).replace(/\r\n/g, '\n');
 };
 
 // A failed row costs one message, so an all-invalid file would otherwise return one per row.
@@ -842,15 +850,45 @@ const pushError = (results, message) => {
     else results.errorsOmitted = (results.errorsOmitted || 0) + 1;
 };
 
-const parseCsvBuffer = (buffer) => {
-    return new Promise((resolve, reject) => {
-        const rows = [];
-        Readable.from(stripPreamble(buffer.toString('utf8')))
-            .pipe(csv())
-            .on('data', (row) => rows.push(row))
-            .on('end', () => resolve(rows))
-            .on('error', reject);
-    });
+// Cuts only at line breaks: csv-parser misreads a doubled quote that falls across two pieces.
+const inPieces = function* (text) {
+    const lineBreak = /\n|\r(?!\n)/g;
+    let start = 0;
+    while (start < text.length) {
+        lineBreak.lastIndex = start + PIECE_LENGTH;
+        const end = lineBreak.exec(text) ? lineBreak.lastIndex : text.length;
+        yield text.slice(start, end);
+        start = end;
+    }
+};
+
+const refuseFile = (file, problem) =>
+    Object.assign(new Error(`"${file.originalname}" ${problem} Nothing was imported.`), { statusCode: 400 });
+
+const isBlank = (row) => Object.values(row).every((cell) => !cell.trim());
+
+// Yields each row with its number in the file. Blank rows are left out but still numbered.
+const readCsvRows = async function* (file) {
+    // csv-parser turns a whole piece into rows before handing over the first, so pieces keep the row limit effective.
+    const parser = Readable.from(inPieces(stripPreamble(file.buffer.toString('utf8')))).pipe(csv({ maxRowBytes: MAX_ROW_BYTES }));
+    let count = 0;
+    let rowNum = 1; // the header
+    try {
+        for await (const row of parser) {
+            rowNum++;
+            // A file of blank lines has millions, so other requests get a turn.
+            if (rowNum % MAX_IMPORT_ROWS === 0) await new Promise(resolve => setImmediate(resolve));
+            if (isBlank(row)) continue;
+            if (++count > MAX_IMPORT_ROWS) break;
+            yield { row, rowNum };
+        }
+    } catch (err) {
+        logger.warn(`Import CSV: could not read a file: ${err.message}`);
+        throw refuseFile(file, `has a row over ${MAX_ROW_BYTES / 1024} KB, which is too long to read. A missing closing quote can cause this.`);
+    }
+    if (count > MAX_IMPORT_ROWS) {
+        throw refuseFile(file, `has more than ${MAX_IMPORT_ROWS.toLocaleString('en-US')} rows. Split it into smaller files.`);
+    }
 };
 
 const TIME_FORMATS_IMPORT = [
@@ -899,9 +937,11 @@ const importedType = (raw) => {
 const shortCell = (text) => text.slice(0, 40);
 
 // Returns the fields to save, or { rowNum, error } for a row that cannot be used.
-const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
-    const description = (row['Title'] || row['Description'] || row['title'] || row['description'] || '').trim();
-    const category = (row['Category'] || row['category'] || '').trim().toLowerCase();
+const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency, storedCategories }) => {
+    const description = sanitizeText(row['Title'] || row['Description'] || row['title'] || row['description'] || '');
+    const categoryRaw = (row['Category'] || row['category'] || '').trim().toLowerCase();
+    // As written first: a name stored before names were cleaned can hold a tag.
+    const category = storedCategories.has(categoryRaw) ? categoryRaw : sanitizeText(categoryRaw);
     const amountRaw = row['Amount'] || row['amount'] || '0';
     const typeRaw = (row['Type'] || row['type'] || '').trim();
     const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
@@ -949,7 +989,8 @@ const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
 // The export writes whole seconds and quotes a leading = + - or @, and the import joins lines with \n, so none of these count.
 const wholeSecond = (time) => Math.floor(time.getTime() / 1000);
 const entryKey = ({ time, amount, currency, type, description }) => {
-    const text = description.trim().replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
+    // Cleaned here as well, because entries saved by older imports were not.
+    const text = sanitizeText(description).replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
     return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
 };
 
@@ -1051,6 +1092,7 @@ const importCsv = async (req, res, next) => {
         const fallbacks = {
             fallbackTz: validTz(req.body.userTimezone),
             fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
+            storedCategories: new Set(await Category.distinct('name', { user: user.id })),
         };
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
@@ -1128,20 +1170,23 @@ const importCsv = async (req, res, next) => {
         };
 
         try {
+            // Read once without keeping anything, so a file that is refused leaves the others unsaved too.
             for (const file of files) {
-                const rows = await parseCsvBuffer(file.buffer);
-                const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
+                for await (const _row of readCsvRows(file));
+            }
 
-                for (let i = 0; i < rows.length; i++) {
+            for (const file of files) {
+                const rows = [];
+                for await (const { row, rowNum } of readCsvRows(file)) {
                     // Reading dates is slow, so other requests get a turn between batches.
-                    if (i % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
-                    const rowNum = i + 2; // 1-indexed + header row
+                    if (rows.length % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
                     try {
-                        rows[i] = readImportRow(rows[i], rowNum, fallbacks);
+                        rows.push(readImportRow(row, rowNum, fallbacks));
                     } catch (rowErr) {
-                        rows[i] = { rowNum, error: rowErr.message };
+                        rows.push({ rowNum, error: rowErr.message });
                     }
                 }
+                const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
                 const inLedger = await countLedgerEntries(user.id, rows);
                 while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, results);
@@ -1169,8 +1214,8 @@ const importCsv = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('CSV import completed', { files: fileResults, ...totals }));
 
     } catch (error) {
-        logger.error(`Import CSV error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        if (error.statusCode === 400) return res.status(400).json(BaseResponseDTO.error(error.message));
+        fail(res, error);
     } finally {
         importsRunning.delete(user.id);
     }

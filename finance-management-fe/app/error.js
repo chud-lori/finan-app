@@ -1,8 +1,12 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
+import { reportError } from '@/lib/reportError';
 
-export default function GlobalError({ reset }) {
+export default function GlobalError({ error, reset }) {
+  useEffect(() => { reportError(error); }, [error]);
+
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
       <div className="text-center max-w-sm">

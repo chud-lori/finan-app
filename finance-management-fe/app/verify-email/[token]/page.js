@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { verifyEmail } from '@/lib/api';
@@ -8,20 +8,23 @@ import { useTheme } from '@/components/ThemeContext';
 
 export default function VerifyEmailPage() {
   const { token } = useParams();
-  const router = useRouter();
   const { dark } = useTheme();
-  const [status, setStatus] = useState('loading'); // 'loading' | 'success' | 'error'
+  const [status, setStatus] = useState('ready'); // 'ready' | 'loading' | 'success' | 'error'
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    if (!token) { setStatus('error'); setMessage('Invalid verification link.'); return; }
-    verifyEmail(token)
-      .then(() => setStatus('success'))
-      .catch((err) => {
-        setStatus('error');
-        setMessage(err.message || 'Verification failed.');
-      });
-  }, [token]);
+  // Needs a press: a mail scanner or a curious click opens the link too, and neither should confirm the address.
+  const confirm = async () => {
+    setStatus('loading');
+    setMessage('');
+    try {
+      await verifyEmail(token);
+      setStatus('success');
+    } catch (err) {
+      // Only a 400 means the link is no good. After anything else the same link can still work.
+      setStatus(err.status === 400 ? 'error' : 'ready');
+      setMessage(err.status === 400 ? err.message : 'Could not reach the server. Check your connection and try again.');
+    }
+  };
 
   return (
     <div className={`min-h-screen flex flex-col items-center justify-center px-4 ${dark ? 'bg-gray-900' : 'bg-gradient-to-br from-teal-50 via-white to-teal-50'}`}>
@@ -33,10 +36,20 @@ export default function VerifyEmailPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 text-center">
-          {status === 'loading' && (
+          {(status === 'ready' || status === 'loading') && (
             <>
-              <div className="w-12 h-12 rounded-full border-4 border-teal-200 border-t-teal-600 animate-spin mx-auto mb-4" />
-              <p className="text-sm text-gray-500">Verifying your email…</p>
+              <h1 className="text-lg font-bold text-gray-900 mb-2">Confirm your email</h1>
+              <p className="text-sm text-gray-500 mb-6">
+                Only confirm if you created this Finan App account yourself. If you did not, close this page.
+              </p>
+              <button
+                onClick={confirm}
+                disabled={status === 'loading'}
+                className="w-full px-6 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors disabled:opacity-60"
+              >
+                {status === 'loading' ? 'Confirming…' : 'Confirm email'}
+              </button>
+              {message && <p role="alert" className="text-sm text-red-600 mt-4">{message}</p>}
             </>
           )}
 

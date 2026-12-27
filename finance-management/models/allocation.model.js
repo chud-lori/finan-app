@@ -7,7 +7,6 @@ const AllocationSchema = new Schema({
         type: Schema.Types.ObjectId,
         ref: 'User',
         required: true,
-        index: true,
     },
     source: {
         type: String,

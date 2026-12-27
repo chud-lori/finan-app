@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getMerchants } from '@/lib/api';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
+import { formatDay } from '@/lib/format';
 
 // Top merchants for a period. A "merchant" is the same normalized description
 // key recurring detection groups by — derived on read from what the user typed,
@@ -16,7 +17,7 @@ const dayLabel = (isoDate) => {
   const d = new Date(`${isoDate}T00:00:00`);
   return Number.isNaN(d.getTime())
     ? null
-    : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    : formatDay(d);
 };
 
 export default function TopMerchants({ year, month, onMerchantClick }) {

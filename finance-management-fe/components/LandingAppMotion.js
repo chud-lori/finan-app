@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 // A replica of the real dashboard replaying one workflow: add a transaction,
-// watch the category get detected, then read what the app concluded from it.
+// watch the category get filled in, then read what the app concluded from it.
 const STEPS = [
   { name: 'idle',     ms: 1000 },
   { name: 'reachAdd', ms: 700 },
@@ -43,7 +43,7 @@ const CURSOR = {
 const INSIGHTS = [
   { title: 'Food is 34% of your spending', detail: 'Up from 22% last month, on $62 more.' },
   { title: 'Bills arrive around the 9th',  detail: 'Next one due in 6 days, about $40.' },
-  { title: 'Safe to spend $46 a day',      detail: 'Until your next income, after the bills still due.' },
+  { title: '$460 left at payday',          detail: 'After the bills still due and your everyday spending.' },
 ];
 
 const stepIndex = name => STEPS.findIndex(s => s.name === name);
@@ -117,7 +117,7 @@ export default function LandingAppMotion() {
   return (
     <figure className="relative mx-auto mt-14 max-w-4xl px-4 sm:px-6">
       <figcaption className="sr-only">
-        The dashboard with a transaction being added, its category detected automatically, and the
+        The dashboard with a transaction being added, its category remembered from the last entry, and the
         resulting insights.
       </figcaption>
 
@@ -229,7 +229,7 @@ export default function LandingAppMotion() {
                     className="text-[10px] text-gray-400"
                     style={{ opacity: after('detect') ? 1 : 0, transition: 'opacity 300ms ease 120ms' }}
                   >
-                    detected from the description
+                    remembered from your last entry
                   </span>
                 </div>
               </div>
@@ -273,7 +273,7 @@ export default function LandingAppMotion() {
               className="mt-3 text-[11px] leading-relaxed text-gray-400"
               style={{ opacity: onInsights ? 1 : 0, transition: 'opacity 400ms ease 700ms' }}
             >
-              Every figure here comes from your own entries. Nothing is estimated for you.
+              Every figure here is worked out from your own entries.
             </p>
           </div>
 

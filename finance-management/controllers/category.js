@@ -3,9 +3,13 @@ const mongoose  = require('mongoose');
 const Category  = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
 const Snapshot = require('../models/snapshot.model');
+const MLInsight = require('../models/mlinsight.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
+const { fail } = require('../helpers/requestErrors');
 const validTz = require('../helpers/validTz');
+const { sanitizeText } = require('../dtos/transaction.dto');
+const { toCents } = require('../helpers/toCents');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -31,12 +35,16 @@ const classifyAll = async (req, res) => {
                 },
             }));
 
-        if (ops.length) await Category.bulkWrite(ops);
+        if (ops.length) {
+            await Category.bulkWrite(ops);
+            // The cached forecast leaves out savings categories, so a new group changes it.
+            await MLInsight.deleteMany({ user: userId });
+        }
 
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { classified: ops.length, total: names.length } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Classification failed' });
+        return fail(res, err, 'Classification failed');
     }
 };
 
@@ -78,7 +86,7 @@ const getGroupSummary = async (req, res) => {
             const meta = catMeta[name];
             const g    = meta?.group || 'other';
             groupTotals[g] += amount;
-            groupCats[g].push({ _id: meta?._id, name, total: Math.round(amount) });
+            groupCats[g].push({ _id: meta?._id, name, total: toCents(amount) });
         }
 
         const total = Object.values(groupTotals).reduce((s, v) => s + v, 0);
@@ -87,7 +95,7 @@ const getGroupSummary = async (req, res) => {
             .filter(g => groupTotals[g] > 0)
             .map(g => ({
                 group:      g,
-                total:      Math.round(groupTotals[g]),
+                total:      toCents(groupTotals[g]),
                 pct:        total > 0 ? Math.round((groupTotals[g] / total) * 100) : 0,
                 categories: groupCats[g].sort((a, b) => b.total - a.total),
             }))
@@ -97,13 +105,13 @@ const getGroupSummary = async (req, res) => {
             status: 1,
             data: {
                 month: monthParam || moment.tz(tz).format('YYYY-MM'),
-                total: Math.round(total),
+                total: toCents(total),
                 groups,
-                ...Object.fromEntries(GROUP_KEYS.map(g => [g, Math.round(groupTotals[g])])),
+                ...Object.fromEntries(GROUP_KEYS.map(g => [g, toCents(groupTotals[g])])),
             },
         });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to compute group summary' });
+        return fail(res, err, 'Failed to compute group summary');
     }
 };
 
@@ -129,10 +137,12 @@ const setCategoryGroup = async (req, res) => {
 
         if (!updated) return res.status(404).json({ status: 0, message: 'Category not found' });
 
+        await MLInsight.deleteMany({ user: userId });
+
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: updated._id, name: updated.name, group: updated.group } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to update category group' });
+        return fail(res, err, 'Failed to update category group');
     }
 };
 
@@ -145,7 +155,7 @@ const listCategories = async (req, res) => {
             .lean();
         return res.json({ status: 1, data: { categories: cats } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to fetch categories' });
+        return fail(res, err, 'Failed to fetch categories');
     }
 };
 
@@ -172,7 +182,7 @@ const deleteCategory = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, name: cat.name } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to delete category' });
+        return fail(res, err, 'Failed to delete category');
     }
 };
 
@@ -180,7 +190,7 @@ const renameCategory = async (req, res) => {
     const userId  = req.user.id;
     const { id }  = req.params;
     // Names are stored lowercase everywhere; a mixed-case one here upserts a duplicate and splits the totals.
-    const newName = typeof req.body.name === 'string' ? req.body.name.trim().toLowerCase() : '';
+    const newName = typeof req.body.name === 'string' ? sanitizeText(req.body.name).toLowerCase() : '';
 
     if (!isValidId(id))    return res.status(400).json({ status: 0, message: 'Invalid category id' });
     if (!newName)          return res.status(400).json({ status: 0, message: 'New name is required' });
@@ -215,7 +225,7 @@ const renameCategory = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, oldName: cat.name, name: newName } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to rename category' });
+        return fail(res, err, 'Failed to rename category');
     }
 };
 
@@ -256,7 +266,7 @@ const repairTypes = async (req, res) => {
 
         return res.json({ status: 1, data: { updated } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to repair category types' });
+        return fail(res, err, 'Failed to repair category types');
     }
 };
 

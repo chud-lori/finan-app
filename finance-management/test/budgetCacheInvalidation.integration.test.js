@@ -5,6 +5,10 @@ const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const moment = require('moment-timezone');
 const server = require('./server');
+const cache = require('../helpers/cache');
+const User = require('../models/user.model');
+const Category = require('../models/category.model');
+const MLInsight = require('../models/mlinsight.model');
 
 chai.use(chaiHttp);
 
@@ -71,5 +75,57 @@ describe('Budget change invalidates the cached ML forecast', () => {
         const second = await getInsights();
         expect(second).to.have.status(200);
         expect(second.body.data.forecast.budget).to.equal(changed);
+    });
+
+    it('drops the cached forecast when a category moves into savings', async () => {
+        await seedSpend();
+        expect((await getInsights()).body.data.forecast.spent_so_far).to.equal(100);
+
+        const { categories } = (await chai.request(server).get('/api/category').set('Cookie', authCookie)).body.data;
+        const food = categories.find(c => c.name === 'food');
+        const moved = await chai.request(server).patch(`/api/category/${food._id}/group`)
+            .set('Cookie', authCookie).send({ group: 'savings' });
+        expect(moved).to.have.status(200);
+
+        expect((await getInsights()).body.data.forecast?.spent_so_far ?? 0).to.equal(0);
+    });
+
+    it('drops the cached forecast when categories are classified', async () => {
+        const user = await User.findOne({ username: 'budgetcache' }).lean();
+        await Category.create({ user: user._id, name: 'index fund', group: 'other' });
+        await MLInsight.create({ user: user._id, yearMonth: '2026-03', generatedAt: new Date(), txCountSnapshot: 0 });
+
+        const res = await chai.request(server).post('/api/category/classify-all').set('Cookie', authCookie);
+        expect(res.body.data.classified).to.be.above(0);
+        expect(await MLInsight.countDocuments({ user: user._id })).to.equal(0);
+    });
+
+    it('judges against a new default budget', async () => {
+        await seedSpend();
+        const setDefault = (monthlyBudget) => chai.request(server).patch('/api/profile/preferences')
+            .set('Cookie', authCookie).send({ monthlyBudget });
+
+        expect(await setDefault(500)).to.have.status(200);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(500);
+        expect(await setDefault(900)).to.have.status(200);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(900);
+    });
+
+    it('clears the other cached answers when preferences change', async () => {
+        const user = await User.findOne({ username: 'budgetcache' }).lean();
+        cache.set(String(user._id), 'recap', 'any', { stale: true }, cache.version(String(user._id)));
+        await chai.request(server).patch('/api/profile/preferences').set('Cookie', authCookie).send({ monthlyBudget: 700 });
+        expect(cache.get(String(user._id), 'recap', 'any')).to.not.be.ok;
+    });
+
+    it('judges this month against a new default set from another month', async () => {
+        await seedSpend();
+        const setFor = (yearMonth, amount, updateDefault) => chai.request(server)
+            .put(`/api/transaction/budget/${yearMonth}`).set('Cookie', authCookie).send({ amount, updateDefault });
+
+        await setFor('2026-02', 500, true);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(500);
+        await setFor('2026-02', 900, true);
+        expect((await getInsights()).body.data.forecast.budget).to.equal(900);
     });
 });

@@ -85,15 +85,19 @@ export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') =
 export const formatCount = (count, currency = 'IDR', numberFormat = 'dot') =>
   new Intl.NumberFormat(numberFormat === 'comma' ? 'en-US' : CURRENCY_LOCALE[currency] ?? 'en-US').format(count);
 
-// Prefer formatCurrency via the CurrencyContext hook.
-export const formatIDR = (amount) => formatCurrency(amount, 'IDR');
-
 // The bare symbol, for prefixing an input the user is still typing into.
 export const currencySymbol = (currency = 'IDR') => {
   const locale = CURRENCY_LOCALE[currency] ?? 'en-US';
   const parts = new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).formatToParts(0);
   return parts.find(part => part.type === 'currency')?.value ?? currency;
 };
+
+// One English format everywhere, day before month, whatever the browser's language is.
+const DATE_LOCALE = 'en-GB';
+
+/** 27 Dec, or 27 Dec 2026 */
+export const formatDay = (date, { year = false } = {}) =>
+  new Date(date).toLocaleDateString(DATE_LOCALE, { day: 'numeric', month: 'short', ...(year && { year: 'numeric' }) });
 
 export const formatDate = (dateStr, timezone) => {
   const opts = {
@@ -104,7 +108,7 @@ export const formatDate = (dateStr, timezone) => {
   if (timezone) {
     try { opts.timeZone = timezone; } catch (_) {}
   }
-  return new Intl.DateTimeFormat('id-ID', opts).format(new Date(dateStr));
+  return new Intl.DateTimeFormat(DATE_LOCALE, opts).format(new Date(dateStr));
 };
 
 // Falls back to "Mon YYYY" past 30 days — an exact day count reads as noise beyond that.
@@ -130,6 +134,17 @@ const CADENCE_PHRASE = { biweekly: 'every 2 weeks', bimonthly: 'every 2 months' 
 // Given the measured gap, state it — a cadence bucket claims a schedule the spend may not keep.
 export const cadenceLabel = (cadence, intervalDays) =>
   intervalDays > 0 ? `every ~${intervalDays} days` : (CADENCE_PHRASE[cadence] ?? cadence);
+
+/** When a bill is due, counted in calendar days so that today stays today until midnight. `day` is YYYY-MM-DD. */
+export const dueLabel = (day, now = new Date()) => {
+  const [y, m, d] = day.split('-').map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  if (days < 0)   return 'overdue';
+  if (days === 0) return 'due today';
+  if (days === 1) return 'due tomorrow';
+  if (days <= 31) return `due in ${days}d`;
+  return `due ${formatDay(new Date(y, m - 1, d))}`;
+};
 
 // A bill keeps its bucket name, which for a schedule it really holds reads better than a day
 // count. The detector sends no name for a gap between two buckets, and then days are all there is.

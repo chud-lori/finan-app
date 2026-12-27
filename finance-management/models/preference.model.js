@@ -11,6 +11,7 @@ const PreferenceSchema = new Schema({
     monthlyBudget: { type: Number, default: 0, min: 0 },
     monthlyEmailReport: { type: Boolean, default: false },
     announcementEmails: { type: Boolean, default: true },
+    seasonalTips: { type: Boolean, default: false },
 }, { timestamps: true });
 
 const Preference = mongoose.model('Preference', PreferenceSchema);

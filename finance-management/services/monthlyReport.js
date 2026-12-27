@@ -3,7 +3,6 @@ const Preference = require('../models/preference.model');
 const EmailReport = require('../models/emailReport.model');
 const Snapshot = require('../models/snapshot.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
-const MLInsight = require('../models/mlinsight.model');
 const User = require('../models/user.model');
 const { sendMonthlyReportEmail, sendNothingRecordedEmail } = require('../helpers/mailer');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
@@ -198,7 +197,7 @@ const buildComparison = (snapshot, prior, savingsNames, formatAmount, priorLabel
   return lines;
 };
 
-const buildGlance = ({ snapshot, netWorth, streak, anomalyCount, formatAmount }) => {
+const buildGlance = ({ snapshot, netWorth, streak, formatAmount }) => {
   const cells = [];
   const txCount = snapshot.txCount || 0;
   if (txCount > 0) {
@@ -220,14 +219,6 @@ const buildGlance = ({ snapshot, netWorth, streak, anomalyCount, formatAmount })
       label: 'Longest logging streak',
       value: `${streak.longest} day${streak.longest === 1 ? '' : 's'}`,
       hint: streak.current > 1 ? `${streak.current} days running right now` : null,
-    });
-  }
-
-  if (anomalyCount != null && anomalyCount > 0) {
-    cells.push({
-      label: 'Flagged as unusual',
-      value: `${anomalyCount} purchase${anomalyCount === 1 ? '' : 's'}`,
-      hint: 'Measured against your own history',
     });
   }
 
@@ -268,12 +259,11 @@ const dueRecipients = async (now, { force = false, onlyUser = null } = {}) => {
 
 const buildReportPayload = async (userId, yearMonth, preference, snapshot) => {
   const priorYm = moment(yearMonth, 'YYYY-MM').subtract(1, 'month').format('YYYY-MM');
-  const [prior, nwCurrent, nwPrior, user, mlDoc, savingsNames] = await Promise.all([
+  const [prior, nwCurrent, nwPrior, user, savingsNames] = await Promise.all([
     Snapshot.findOne({ user: userId, yearMonth: priorYm }).lean(),
     NetWorthSnapshot.findOne({ user: userId, yearMonth }).select('netWorth').lean(),
     NetWorthSnapshot.findOne({ user: userId, yearMonth: priorYm }).select('netWorth').lean(),
     User.findById(userId).select('streakDays longestStreak').lean(),
-    MLInsight.findOne({ user: userId, yearMonth }).select('anomalyCount').lean(),
     getSavingsCategoryNames(userId),
   ]);
 
@@ -295,7 +285,6 @@ const buildReportPayload = async (userId, yearMonth, preference, snapshot) => {
       snapshot,
       netWorth: { current: nwCurrent ? nwCurrent.netWorth : null, prior: nwPrior ? nwPrior.netWorth : null },
       streak: { current: user?.streakDays || 0, longest: user?.longestStreak || 0 },
-      anomalyCount: mlDoc ? (mlDoc.anomalyCount ?? null) : null,
       formatAmount,
     }),
     appUrl: FE_URL,

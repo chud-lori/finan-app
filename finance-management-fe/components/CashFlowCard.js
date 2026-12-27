@@ -1,11 +1,12 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
 import { chartFailed } from '@/components/charts/chartFailed';
 import { runwayBreakdown, forecastBreakdown, budgetStatus, billSchedule } from '@/lib/cashFlow';
-import { cadenceLabel } from '@/lib/format';
+import { cadenceLabel, formatDay } from '@/lib/format';
 
 const BalanceProjectionChart = dynamic(() => import('@/components/charts/BalanceProjectionChart').catch(chartFailed), {
   ssr: false,
@@ -25,7 +26,7 @@ const TREND = {
   early:        { label: 'Too early',     cls: 'bg-gray-100 text-gray-500 dark:bg-slate-800 dark:text-slate-400', icon: '·' },
 };
 
-const fmtDate = (iso) => iso ? new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : null;
+const fmtDate = (iso) => iso ? formatDay(iso + 'T00:00:00') : null;
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -185,7 +186,8 @@ function MonthEnd({ forecast, mlLoading, mlAvailable, formatAmount }) {
   );
 }
 
-export default function CashFlowCard({ runway: data, loading, forecast, mlLoading, mlAvailable, headerRight }) {
+/** `budget` is null while it is not known, and `empty` is for a user with no entries at all. */
+export default function CashFlowCard({ runway: data, loading, empty, budget, forecast, mlLoading, mlAvailable, headerRight }) {
   const formatAmount = useFormatAmount();
 
   if (loading) {
@@ -193,6 +195,17 @@ export default function CashFlowCard({ runway: data, loading, forecast, mlLoadin
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm p-5 mb-6 animate-pulse">
         <div className="h-4 w-40 bg-gray-100 dark:bg-slate-800 rounded mb-4" />
         <div className="h-40 bg-gray-100 dark:bg-slate-800 rounded-xl" />
+      </div>
+    );
+  }
+
+  // The server sends a null status when there are no entries to judge.
+  if (empty || data?.status === null) {
+    return (
+      <div id="runway" className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm p-5 mb-6">
+        <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">Cash Flow</h2>
+        <p className="mt-1 text-sm text-gray-600 dark:text-slate-300">Set your balance on the dashboard and add a few entries to see this.</p>
+        <Link href="/add" className="inline-block mt-3 text-sm font-semibold text-teal-700 dark:text-teal-400 hover:underline">Add an entry</Link>
       </div>
     );
   }
@@ -209,7 +222,7 @@ export default function CashFlowCard({ runway: data, loading, forecast, mlLoadin
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="text-base font-bold text-gray-900 dark:text-slate-100 whitespace-nowrap">💸 Cash Flow</h2>
           <Tooltip
-            text="What you can spend before your next expected income, after the bills due before it and your everyday pace, then where this month's spending is heading. Income timing is inferred from your history, so it is a guide, not a guarantee."
+            text="What is left of your balance when your next income is expected, after the bills due before it and your everyday spending, then where this month's spending is heading. Income timing is inferred from your history, so it is a guide, not a guarantee."
             align="left"
             fixed
           />
@@ -225,11 +238,11 @@ export default function CashFlowCard({ runway: data, loading, forecast, mlLoadin
               <h3 className={`text-xs font-semibold uppercase tracking-wide ${cfg.text}`}>{cfg.label}</h3>
             </div>
 
-            <p className="text-xs text-gray-500 dark:text-slate-400 mb-0.5">Safe to spend {isPayday ? 'before next income' : 'right now'}</p>
+            <p className="text-xs text-gray-500 dark:text-slate-400 mb-0.5">{isPayday ? 'Left at payday, after bills and everyday spending' : 'Left after upcoming bills'}</p>
             <p className={`text-3xl sm:text-4xl font-black mb-1 tabular-nums ${data.safeToSpend < 0 ? 'text-rose-600 dark:text-rose-400' : cfg.text}`}>
               {formatAmount(data.safeToSpend)}
             </p>
-            {isPayday && data.safeToSpendPerDay != null && (
+            {isPayday && budget === 0 && data.safeToSpendPerDay != null && (
               <p className="text-xs text-gray-500 dark:text-slate-400">
                 ≈ {formatAmount(data.safeToSpendPerDay)}/day for the next {plural(data.daysUntilIncome, 'day')}
               </p>
@@ -242,7 +255,7 @@ export default function CashFlowCard({ runway: data, loading, forecast, mlLoadin
 
             {breakdown && (
               <div className="mt-4 pt-3 border-t border-black/5 dark:border-white/5">
-                <Ledger rows={breakdown.rows} totalLabel="Safe to spend" total={breakdown.total} formatAmount={formatAmount} />
+                <Ledger rows={breakdown.rows} totalLabel={isPayday ? 'Left at payday' : 'Left after bills'} total={breakdown.total} formatAmount={formatAmount} />
               </div>
             )}
           </div>

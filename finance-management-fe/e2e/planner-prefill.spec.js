@@ -33,6 +33,14 @@ const serve = async (page, recommendations) => {
   return calls;
 };
 
+/** The planner lists its tools in a menu on a phone and in a sidebar on a wide screen. @param {import('@playwright/test').Page} page @param {string} name */
+const openTool = async (page, name) => {
+  const menu = page.getByLabel('Planner tool');
+  await expect(page.getByRole('heading', { name: 'Planner' })).toBeVisible();
+  if (await menu.isVisible()) await menu.selectOption({ label: name });
+  else await page.getByRole('button', { name }).filter({ visible: true }).first().click();
+};
+
 test('the emergency fund tip fills the tool without amounts in the address', async ({ page }) => {
   await serve(page, [nudge('emergency_fund', { href: '/recommendation?tool=emergency', prefill: { monthly: 2345, saved: 678 } })]);
   await page.goto('/dashboard');
@@ -56,7 +64,7 @@ test('opening a tip in a new tab leaves nothing behind in this one', async ({ pa
 
   await page.getByRole('link', { name: /Plan/ }).filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/recommendation/);
-  await page.getByRole('button', { name: /Emergency Fund/ }).filter({ visible: true }).first().click();
+  await openTool(page, 'Emergency Fund');
   await expect(page.getByRole('heading', { name: 'Emergency Fund' }).first()).toBeVisible();
   expect(await page.locator('main input').evaluateAll(els => els.map(el => /** @type {HTMLInputElement} */ (el).value).join())).not.toMatch(/2.?345/);
 });
@@ -79,9 +87,9 @@ test('the surplus tip still offers the surplus', async ({ page }) => {
   await expect(page).toHaveURL(/sweep=2026-05$/);
   await expect(page.getByText(/321/).first()).toBeVisible();
 
-  await page.getByRole('button', { name: /Emergency Fund/ }).filter({ visible: true }).first().click();
+  await openTool(page, 'Emergency Fund');
   await expect(page.getByText(/321/)).toHaveCount(0);
-  await page.getByRole('button', { name: /Savings Goal/ }).filter({ visible: true }).first().click();
+  await openTool(page, 'Savings Goal');
   await expect(page.getByText(/321/).first()).toBeVisible();
 });
 

@@ -1,6 +1,7 @@
 'use client';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine, ReferenceDot, ResponsiveContainer } from 'recharts';
 import { useFormatAmount } from '@/components/CurrencyContext';
+import { formatDay } from '@/lib/format';
 
 const formatK = (v) => {
   const sign = v < 0 ? '−' : '';
@@ -11,7 +12,7 @@ const formatK = (v) => {
   return `${sign}${abs}`;
 };
 
-const shortDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const shortDate = (iso) => formatDay(iso + 'T00:00:00');
 
 const ProjectionTooltip = ({ active, payload }) => {
   const formatAmount = useFormatAmount();

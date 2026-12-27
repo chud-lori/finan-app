@@ -56,6 +56,14 @@ const paste = async (field, text) => {
 
 const USD = { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 1800.5 };
 
+/** The planner lists its tools in a menu on a phone and in a sidebar on a wide screen. @param {import('@playwright/test').Page} page @param {string} name */
+const openTool = async (page, name) => {
+  const menu = page.getByLabel('Planner tool');
+  await expect(page.getByRole('heading', { name: 'Planner' })).toBeVisible();
+  if (await menu.isVisible()) await menu.selectOption({ label: name });
+  else await page.getByRole('button', { name }).filter({ visible: true }).first().click();
+};
+
 test('a goal keeps the cents that were typed', async ({ page }) => {
   const api = await serve(page, USD);
   await page.goto('/recommendation?tool=goal');
@@ -71,7 +79,7 @@ test('a goal keeps the cents that were typed', async ({ page }) => {
   await page.getByTitle('Add savings').click();
   await page.getByLabel('Amount to add to Laptop').fill('0.10');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(api.last).toEqual({ savedAmount: 0.8 });
+  await expect.poll(api.last).toEqual({ addSavings: 0.1 });
 });
 
 test('planner tools read cents, and years and percentages still work', async ({ page }) => {
@@ -83,7 +91,7 @@ test('planner tools read cents, and years and percentages still work', async ({ 
   await page.getByRole('button', { name: 'Analyse' }).click();
   await expect.poll(api.last).toEqual({ monthly: 1800.5, spend: 12.5 });
 
-  await page.getByRole('button', { name: /FIRE/ }).filter({ visible: true }).first().click();
+  await openTool(page, 'FIRE Calculator');
   await page.getByLabel(/Annual living expenses/).fill('1200.60');
   await page.getByLabel('Expected return (%/yr)').fill('6.5');
   await page.getByLabel('Withdrawal rate (%)').fill('3.5');
@@ -91,7 +99,7 @@ test('planner tools read cents, and years and percentages still work', async ({ 
   await expect(page.getByText('6.5% / yr')).toBeVisible();
   await expect(page.getByText('$1,200.60', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: /Debt/ }).filter({ visible: true }).first().click();
+  await openTool(page, 'Debt Payoff');
   await page.getByLabel('Balance').first().fill('250.75');
   await page.getByLabel('Rate (%/yr)').first().fill('18.5');
   await page.getByLabel('Min pay').first().fill('25.50');

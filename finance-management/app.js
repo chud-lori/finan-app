@@ -32,6 +32,38 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         }
         return redacted ? params.toString() : qs;
     };
+    const cleanReport = (event) => {
+        const { request } = event;
+        if (request) {
+            if (request.url) {
+                const [path, qs] = redactUrl(request.url).split('?');
+                request.url = qs ? `${path}?${scrubQueryString(qs)}` : path;
+            }
+            if (request.headers) {
+                delete request.headers.authorization;
+                delete request.headers.cookie;
+                delete request.headers['set-cookie'];
+                // The reset page keeps its token in the address, which the browser sends along here.
+                delete request.headers.referer;
+            }
+            delete request.cookies;
+            if (request.data) scrub(request.data);
+            if (request.query_string) {
+                request.query_string = typeof request.query_string === 'string'
+                    ? scrubQueryString(request.query_string)
+                    : scrub(request.query_string);
+            }
+        }
+        if (event.user) {
+            delete event.user.email;
+            delete event.user.ip_address;
+        }
+        // A database or mail error can quote the address it was given.
+        for (const reason of event.exception?.values || []) {
+            reason.value = reason.value?.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '[email]');
+        }
+        return event;
+    };
     Sentry.init({
         dsn: process.env.SENTRY_DSN,
         tracesSampleRate: 0.2,
@@ -39,41 +71,20 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
             Sentry.expressIntegration(),
             Sentry.mongooseIntegration(),
         ],
-        beforeSend(event) {
-            if (event.request) {
-                if (event.request.url) event.request.url = redactUrl(event.request.url);
-                if (event.request.headers) {
-                    delete event.request.headers.authorization;
-                    delete event.request.headers.cookie;
-                    delete event.request.headers['set-cookie'];
-                }
-                if (event.request.data) scrub(event.request.data);
-                if (event.request.query_string) {
-                    event.request.query_string = typeof event.request.query_string === 'string'
-                        ? scrubQueryString(event.request.query_string)
-                        : scrub(event.request.query_string);
-                }
-            }
-            if (event.user) {
-                delete event.user.email;
-                delete event.user.ip_address;
-            }
-            return event;
-        },
+        beforeSend: cleanReport,
+        beforeSendTransaction: cleanReport,
     });
 }
 
 const express = require('express');
 const morgan = require('morgan');
-require('winston-daily-rotate-file');
 const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const connectDB = require("./config/db");
-const logMiddleware = require('./middleware/log');
 const csrfGuard = require('./middleware/csrfGuard');
-const { handleRequestError } = require('./helpers/requestErrors');
-const {PORT: port, HOST: host, FE_URL} = require("./config/keys");
+const { handleRequestError, reportAndExit } = require('./helpers/requestErrors');
+const {PORT: port, HOST: host, FE_URL, PUBLIC_URL} = require("./config/keys");
 const logger = require("./helpers/logger");
 const { verifyMailer } = require('./helpers/mailer');
 const { startMonthlyReportSweeper } = require('./services/monthlyReport');
@@ -81,8 +92,21 @@ const mongoose = require('mongoose');
 
 const app = express();
 
+// Sentry forks a scope per request from a Node signal that Bun never sends, and otherwise keeps the first request for good.
+// Wrapped here, not in a middleware, because Sentry already writes to the scope when the first one runs.
+const handle = app.handle;
+app.handle = (req, res, next) => Sentry.withIsolationScope((scope) => {
+    const [, query] = req.url.split('?');
+    scope.setSDKProcessingMetadata({ normalizedRequest: {
+        method: req.method, url: `${PUBLIC_URL}${req.url}`, query_string: query,
+    } });
+    handle.call(app, req, res, next);
+});
+
 // Without this req.ip is nginx's address and the per-IP rate limiter buckets everyone under one key.
 app.set('trust proxy', 1);
+// Every query value is then a string or a list of strings, never an object.
+app.set('query parser', 'simple');
 
 logger.stream = {
     write: function(message, encoding){
@@ -109,6 +133,7 @@ app.use(cors({
     methods:     ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type'],
 }));
+app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 app.use(cookieParser());
 app.use(csrfGuard);
 app.use(helmet({
@@ -129,7 +154,6 @@ if (process.env.NODE_ENV !== 'production') {
     const swaggerSpec = require('./config/swagger');
     app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 }
-app.use(logMiddleware);
 const authRoutes = require('./routers/auth');
 const transactionRoutes = require('./routers/transaction');
 const goalRoutes = require('./routers/goal');
@@ -188,19 +212,11 @@ app.use('/mcp', mcpRoutes);
 Sentry.setupExpressErrorHandler(app);
 app.use(handleRequestError);
 
-process.on('uncaughtException', (e) => {
-    Sentry.captureException(e);
-    console.error(e);
-    process.exit(10);
-});
+process.on('uncaughtException', (error) => reportAndExit(error, 10));
 
 // Bun exits on an unhandled rejection without running the uncaughtException handler,
 // so without this the container restarts and Sentry never sees why.
-process.on('unhandledRejection', (reason) => {
-    Sentry.captureException(reason);
-    console.error(reason);
-    process.exit(11);
-});
+process.on('unhandledRejection', (reason) => reportAndExit(reason, 11));
 
 const start = async () => {
     if (process.env.NODE_ENV !== 'test') {

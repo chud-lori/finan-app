@@ -34,64 +34,6 @@ const PIE_COLORS    = [
   '#ef4444','#22d3ee','#d946ef',
 ];
 
-// ─── "So What?" insight ───────────────────────────────────────────────────────
-function SoWhatInsight({ categories, onCategoryClick }) {
-  const formatAmount = useFormatAmount();
-  if (!categories?.length) return null;
-  const grandTotal = categories.reduce((s, c) => s + c.total, 0);
-  if (!grandTotal) return null;
-
-  // Find category with highest combined spend-share + frequency score
-  const maxCount   = Math.max(...categories.map(c => c.count));
-  const topProblem = categories.reduce((best, c) => {
-    const share    = c.total / grandTotal;
-    const freqNorm = maxCount > 0 ? c.count / maxCount : 0;
-    const score    = share * 0.6 + freqNorm * 0.4;
-    return !best || score > best.score
-      ? { ...c, score, sharePct: Math.round(share * 100) }
-      : best;
-  }, null);
-
-  if (!topProblem) return null;
-
-  const savingIfReduce20 = Math.round(topProblem.total * 0.2);
-  const isFrequent       = topProblem.count >= 8;
-
-  return (
-    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex gap-4">
-      <div className="shrink-0 w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center text-base">
-        💡
-      </div>
-      <div className="flex-1 space-y-2.5">
-        <p className="text-xs font-semibold text-amber-700 uppercase tracking-wide">Insight</p>
-        <div>
-          <p className="text-xs text-amber-600 font-medium mb-0.5">Top concern</p>
-          <p className="text-sm text-gray-800 leading-relaxed">
-            <span className="font-semibold capitalize">{topProblem.category}</span> is{' '}
-            <span className="font-semibold">{topProblem.sharePct}%</span> of your spending
-            {isFrequent
-              ? <> and <span className="font-semibold">very frequent</span> ({topProblem.count} transactions)</>
-              : <> ({topProblem.count} transactions)</>
-            }
-          </p>
-        </div>
-        <div className="border-t border-amber-200 pt-2.5">
-          <p className="text-xs text-amber-600 font-medium mb-0.5">Suggestion</p>
-          <p className="text-sm text-gray-800">
-            Cut{' '}
-            <button
-              onClick={() => onCategoryClick?.(topProblem.category)}
-              className="font-semibold capitalize underline decoration-dotted hover:text-teal-700 transition-colors"
-            >{topProblem.category}</button>{' '}by 20%
-            {' → '}
-            save <span className="font-semibold text-emerald-700">{formatAmount(savingIfReduce20)}</span>/month
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Delta badge ──────────────────────────────────────────────────────────────
 function DeltaBadge({ delta }) {
   if (delta == null) return <span className="text-xs text-gray-300">—</span>;
@@ -489,7 +431,7 @@ function AnalyticsPageInner() {
     } finally {
       if (thisLoad === latestLoad.current) setLoading(false);
     }
-  }, [tab, year, month]);
+  }, [tab, year, month, setError, setLoading, setData, setAvailableYears]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -555,6 +497,8 @@ function AnalyticsPageInner() {
 
   const ms          = viewStats;
   const savingsRate = savingsRateOf(ms, filters);
+  // Months with no entries have not happened yet or were never tracked, so they are left out of the average.
+  const monthsWithEntries = data?.monthly?.filter(m => m.income > 0 || m.expense > 0).length ?? 0;
   const yearTotals  = {
     income:  viewMonthly?.reduce((s, m) => s + m.income,  0) ?? 0,
     expense: viewMonthly?.reduce((s, m) => s + m.expense, 0) ?? 0,
@@ -667,14 +611,13 @@ function AnalyticsPageInner() {
     setLoadingDrilldown(false);
   };
 
-  const clearFilters = useCallback(() => setFilters({ ...EMPTY_FILTERS }), []);
+  const clearFilters = useCallback(() => setFilters({ ...EMPTY_FILTERS }), [setFilters]);
   const noResults    = !!filteredTxns && isFilteredEmpty(filters, filteredTxns);
 
-  const drilldownDashboardHref = drilldown?.category
-    ? `/dashboard?category=${encodeURIComponent(drilldown.category)}&month=${
-        tab === 'Monthly'
-          ? `${year}-${String(month).padStart(2, '0')}`
-          : `${year}-${String(now.getMonth() + 1).padStart(2, '0')}`}`
+  // The dashboard shows one month, so a yearly list opens the month of its newest entry.
+  const drilldownMonth = tab === 'Monthly' ? month : drilldownTxns.length ? monthIndex(drilldownTxns[0]) + 1 : null;
+  const drilldownDashboardHref = drilldown?.category && drilldownMonth
+    ? `/dashboard?category=${encodeURIComponent(drilldown.category)}&month=${year}-${String(drilldownMonth).padStart(2, '0')}`
     : null;
 
   return (
@@ -808,11 +751,6 @@ function AnalyticsPageInner() {
                     />
                   </div>
 
-                  {/* "So What?" insight — only when there's expense data */}
-                  {viewCategories?.length > 0 && kind === 'expense' && (
-                    <SoWhatInsight categories={viewCategories} onCategoryClick={handleCategoryClick} />
-                  )}
-
                   {/* Whole-period only: over a filtered subset the surplus is
                        whatever the filter left behind, not what you kept. Same
                        reason the savings rate is suppressed. */}
@@ -916,7 +854,7 @@ function AnalyticsPageInner() {
                     />
                     <SummaryCard
                       label={flabel('Avg monthly expense')}
-                      value={formatAmount(Math.round(yearTotals.expense / 12))}
+                      value={formatAmount(Math.round(yearTotals.expense / (monthsWithEntries || 1)))}
                       color="teal"
                     />
                   </div>
@@ -1078,7 +1016,7 @@ const SUMMARY_TIPS = {
   'Savings rate':        'Percentage of income you kept. Formula: (Income − Expense) ÷ Income × 100. Aim for 20%+.',
   'Total Income':        'Sum of all income transactions across every month of this year.',
   'Total Expense':       'Sum of all expense transactions across every month of this year.',
-  'Avg monthly expense': 'Your total expenses divided by 12 — a rough benchmark for how much you spend each month.',
+  'Avg monthly expense': 'Your total expenses divided by the months of this year that have entries.',
 };
 
 const FILTERED_NOTE = ' Counts only the transactions matching the active filters, not the whole period.';

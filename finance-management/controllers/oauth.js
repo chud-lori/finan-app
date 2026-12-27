@@ -6,10 +6,10 @@ const OAuthGrant = require('../models/oauthGrant.model');
 const OAuthToken = require('../models/oauthToken.model');
 const Session = require('../models/session.model');
 const User = require('../models/user.model');
-const logger = require('../helpers/logger');
+const { reportError } = require('../helpers/requestErrors');
 const { SECRET_TOKEN, FE_URL } = require('../config/keys');
 const {
-  CODE_TTL_MS, ISSUER, MCP_RESOURCE, SCOPES,
+  CLIENT_IDLE_MS, CODE_TTL_MS, ISSUER, MCP_RESOURCE, SCOPES,
   randomToken, hashToken, parseScope, verifyPkce,
   issueTokenPair, protectedResourceMetadata, authorizationServerMetadata,
   consentToken, verifyConsentToken,
@@ -174,7 +174,7 @@ const getAuthorize = async (req, res) => {
     res.set('Cache-Control', 'no-store');
     return res.type('html').send(consentPage({ user, client, scope, params: params_with_consent }));
   } catch (error) {
-    logger.error(`OAuth authorize error: ${error.message}`);
+    reportError(error, 'OAuth authorize');
     return errorPage(res, 500, 'Something went wrong', 'Please try connecting again.');
   }
 };
@@ -232,7 +232,7 @@ const postAuthorize = async (req, res) => {
     if (params.state) url.searchParams.set('state', params.state);
     return res.redirect(url.toString());
   } catch (error) {
-    logger.error(`OAuth approve error: ${error.message}`);
+    reportError(error, 'OAuth approve');
     return errorPage(res, 500, 'Something went wrong', 'Please try connecting again.');
   }
 };
@@ -355,17 +355,22 @@ const postToken = async (req, res) => {
     if (req.body.grant_type === 'refresh_token') return await refresh(req, res, client);
     return tokenError(res, 400, 'unsupported_grant_type', 'Supported: authorization_code, refresh_token');
   } catch (error) {
-    logger.error(`OAuth token error: ${error.message}`);
+    reportError(error, 'OAuth token');
     return tokenError(res, 500, 'server_error', 'Token request failed');
   }
 };
 
+const MAX_REDIRECT_URIS = 10;
+const MAX_REDIRECT_URI_LENGTH = 2000;
 const HTTPS_OR_LOCALHOST = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)([:/]|$))/;
 
 const postRegister = async (req, res) => {
   try {
     const redirectUris = Array.isArray(req.body.redirect_uris) ? req.body.redirect_uris : [];
     if (!redirectUris.length) return tokenError(res, 400, 'invalid_redirect_uri', 'redirect_uris is required');
+    if (redirectUris.length > MAX_REDIRECT_URIS || redirectUris.some(uri => uri?.length > MAX_REDIRECT_URI_LENGTH)) {
+      return tokenError(res, 400, 'invalid_redirect_uri', `At most ${MAX_REDIRECT_URIS} redirect URIs of ${MAX_REDIRECT_URI_LENGTH} characters each`);
+    }
     if (!redirectUris.every(uri => typeof uri === 'string' && HTTPS_OR_LOCALHOST.test(uri))) {
       return tokenError(res, 400, 'invalid_redirect_uri', 'Redirect URIs must be https, or localhost for development');
     }
@@ -381,6 +386,7 @@ const postRegister = async (req, res) => {
       redirectUris,
       scopes: parseScope(req.body.scope),
       registered: 'dynamic',
+      expiresAt: new Date(Date.now() + CLIENT_IDLE_MS),
     });
 
     return res.status(201).json({
@@ -393,7 +399,7 @@ const postRegister = async (req, res) => {
       token_endpoint_auth_method: isPublic ? 'none' : 'client_secret_post',
     });
   } catch (error) {
-    logger.error(`OAuth register error: ${error.message}`);
+    reportError(error, 'OAuth register');
     return tokenError(res, 500, 'server_error', 'Registration failed');
   }
 };
@@ -408,7 +414,7 @@ const postRevoke = async (req, res) => {
     }
     return res.status(200).json({});
   } catch (error) {
-    logger.error(`OAuth revoke error: ${error.message}`);
+    reportError(error, 'OAuth revoke');
     return res.status(200).json({});
   }
 };

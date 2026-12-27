@@ -4,15 +4,17 @@ import { useState, useEffect, useCallback } from 'react';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
-import { getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
+import { getTransactions, getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { useFormatAmount } from '@/components/CurrencyContext';
-import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel } from '@/lib/format';
+import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel, dueLabel } from '@/lib/format';
 import { buildInsights, MATERIALITY_FLOOR, selectTopInsights } from '@/lib/insightFeed';
+import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { SkeletonLine, SkeletonBox } from '@/components/Skeleton';
 import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
+import { useToast } from '@/components/ToastContext';
 import CashFlowCard from '@/components/CashFlowCard';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
 import CategorySpendRow from '@/components/CategorySpendRow';
@@ -194,8 +196,8 @@ function MLAnomalyList({ data }) {
     return (
       <div className="p-8 text-center">
         <p className="text-3xl mb-3">✅</p>
-        <p className="text-sm font-semibold text-gray-700 dark:text-slate-300">No unusual spending detected</p>
-        <p className="text-xs text-gray-400 mt-1">All transactions fit your normal spending pattern this month</p>
+        <p className="text-sm font-semibold text-gray-700 dark:text-slate-300">Nothing stands out this month</p>
+        <p className="text-xs text-gray-400 mt-1">Compared with your past spending in each category. New categories have nothing to compare with yet.</p>
       </div>
     );
   }
@@ -247,8 +249,8 @@ function RuleBasedAnomalyList({ data }) {
     return (
       <div className="p-8 text-center">
         <p className="text-3xl mb-3">✅</p>
-        <p className="text-sm font-semibold text-gray-700 dark:text-slate-300">No anomalies this month</p>
-        <p className="text-xs text-gray-400 mt-1">All transactions look normal compared to your history</p>
+        <p className="text-sm font-semibold text-gray-700 dark:text-slate-300">Nothing stands out this month</p>
+        <p className="text-xs text-gray-400 mt-1">Compared with your average in each category</p>
       </div>
     );
   }
@@ -277,22 +279,13 @@ function RuleBasedAnomalyList({ data }) {
 
 
 const GROUP_META = {
-  essential:     { label: 'Essential',     icon: '🏠', bar: 'bg-teal-500',    badge: 'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-400',    desc: 'Rent, food, utilities, transport, health' },
-  discretionary: { label: 'Discretionary', icon: '🎯', bar: 'bg-violet-500',  badge: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-400', desc: 'Dining out, shopping, travel, entertainment' },
-  savings:       { label: 'Savings',       icon: '💰', bar: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400', desc: 'Investments, emergency fund, deposits' },
-  social:        { label: 'Social',        icon: '🤝', bar: 'bg-amber-500',   badge: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400',   desc: 'Gifts, donations, sharing, family' },
-  income:        { label: 'Income',        icon: '📥', bar: 'bg-blue-500',    badge: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400',    desc: 'Salary, freelance, dividends' },
-  other:         { label: 'Other',         icon: '📦', bar: 'bg-gray-400',    badge: 'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400',    desc: 'Unclassified categories' },
+  essential:     { ...SPENDING_GROUPS.essential,     icon: '🏠', desc: 'Rent, food, utilities, transport, health' },
+  discretionary: { ...SPENDING_GROUPS.discretionary, icon: '🎯', desc: 'Dining out, shopping, travel, entertainment' },
+  savings:       { ...SPENDING_GROUPS.savings,       icon: '💰', desc: 'Investments, emergency fund, deposits' },
+  social:        { ...SPENDING_GROUPS.social,        icon: '🤝', desc: 'Gifts, donations, sharing, family' },
+  income:        { ...SPENDING_GROUPS.income,        icon: '📥', desc: 'Salary, freelance, dividends' },
+  other:         { ...SPENDING_GROUPS.other,         icon: '📦', desc: 'Unclassified categories' },
 };
-
-const GROUP_OPTIONS = [
-  { value: 'essential',     label: 'Essential',     icon: '🏠' },
-  { value: 'discretionary', label: 'Discretionary', icon: '🎯' },
-  { value: 'savings',       label: 'Savings',       icon: '💰' },
-  { value: 'social',        label: 'Social',        icon: '🤝' },
-  { value: 'income',        label: 'Income',        icon: '📥' },
-  { value: 'other',         label: 'Other',         icon: '📦' },
-];
 
 function GroupBreakdown({ data, onReclassify, reclassifying, onMoveCategory, movingCategory }) {
   const formatAmount = useFormatAmount();
@@ -315,8 +308,8 @@ function GroupBreakdown({ data, onReclassify, reclassifying, onMoveCategory, mov
           return (
             <div
               key={g.group}
-              className={`${meta.bar} transition-all duration-700 cursor-pointer hover:opacity-80`}
-              style={{ width: `${g.pct}%`, minWidth: 3 }}
+              className="transition-all duration-700 cursor-pointer hover:opacity-80"
+              style={{ width: `${g.pct}%`, minWidth: 3, background: meta.color }}
               title={`${meta.label}: ${g.pct}%`}
               onClick={() => setExpanded(expanded === g.group ? null : g.group)}
             />
@@ -342,7 +335,7 @@ function GroupBreakdown({ data, onReclassify, reclassifying, onMoveCategory, mov
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${meta.badge}`}>{g.pct}%</span>
                   </div>
                   <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                    <div className={`h-1.5 rounded-full ${meta.bar} transition-all duration-700`} style={{ width: `${(g.pct / maxPct) * 100}%` }} />
+                    <div className="h-1.5 rounded-full transition-all duration-700" style={{ width: `${(g.pct / maxPct) * 100}%`, background: meta.color }} />
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -375,8 +368,8 @@ function GroupBreakdown({ data, onReclassify, reclassifying, onMoveCategory, mov
                             title="Move to group"
                             className="text-base sm:text-[10px] sm:leading-none max-w-[6.5rem] sm:max-w-none border border-gray-200 dark:border-slate-700 rounded-md px-1 py-0.5 bg-white dark:bg-slate-900 text-gray-500 dark:text-slate-400 cursor-pointer hover:border-teal-400 focus:outline-none focus:ring-1 focus:ring-teal-500 disabled:opacity-40 shrink-0"
                           >
-                            {GROUP_OPTIONS.map(opt => (
-                              <option key={opt.value} value={opt.value}>{opt.icon} {opt.label}</option>
+                            {Object.entries(GROUP_META).map(([value, option]) => (
+                              <option key={value} value={value}>{option.icon} {option.label}</option>
                             ))}
                           </select>
                         )}
@@ -487,7 +480,7 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
 
   const commit = async (group) => {
     if (!(group in drafts)) return;
-    await onSave(group, drafts[group]);
+    if (!await onSave(group, drafts[group])) return;
     setDrafts(({ [group]: _saved, ...rest }) => rest);
   };
 
@@ -568,8 +561,8 @@ function GroupBudgetCaps({ data, onSave, savingGroup }) {
               {row.cap != null ? (
                 <div className="w-full bg-gray-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
                   <div
-                    className={`h-2 rounded-full transition-all duration-700 ${over ? 'bg-rose-500' : meta.bar}`}
-                    style={{ width: `${pct}%` }}
+                    className={`h-2 rounded-full transition-all duration-700 ${over ? 'bg-rose-500' : ''}`}
+                    style={{ width: `${pct}%`, background: over ? undefined : meta.color }}
                   />
                 </div>
               ) : (
@@ -689,15 +682,6 @@ function RecurringCard({ data }) {
   const formatAmount = useFormatAmount();
   const frequent = data?.frequent || [];
   if (!data || !(data.count > 0 || frequent.length > 0)) return null;
-
-  const dueLabel = (iso) => {
-    const days = Math.round((new Date(iso) - new Date()) / 86400000);
-    if (days < 0)  return 'overdue';
-    if (days === 0) return 'due today';
-    if (days === 1) return 'due tomorrow';
-    if (days <= 31) return `due in ${days}d`;
-    return `due ${new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
-  };
 
   return (
     <div id="recurring" className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-sm overflow-hidden mb-6">
@@ -881,8 +865,13 @@ function Section({ id, title, subtitle, tooltip, tag, headerRight, children, loa
 }
 
 
+const getLedgerSummary = () =>
+  getTransactions({ month: new Date().toLocaleDateString('sv').slice(0, 7), scope: 'all', limit: 1 });
+
 export default function InsightsPage() {
+  const toast = useToast();
   const [runway,     setRunway]     = useState(null);
+  const [ledger,     setLedger]     = useState(null); // { total, monthlyBudget }: every entry counted, and this month's budget
   const [explain,    setExplain]    = useState(null);
   const [health,     setHealth]     = useState(null);
   const [recurring,  setRecurring]  = useState(null);
@@ -897,7 +886,7 @@ export default function InsightsPage() {
   const [movingCategory, setMovingCategory] = useState(null); // category name being moved
   const [groupBudgets, setGroupBudgets] = useState(null);
   const [savingGroupBudget, setSavingGroupBudget] = useState(null);
-  const [loading,      setLoading]      = useState({ runway: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true, groups: true });
+  const [loading,      setLoading]      = useState({ runway: true, ledger: true, explain: true, recurring: true, anomaly: true, yoy: true, ml: true, groups: true });
   const [refreshing,   setRefreshing]   = useState(false);
   const [failed,       setFailed]       = useState({}); // loader key → true
   const [mixDrill,     setMixDrill]     = useState(null);   // { label, categories }
@@ -938,6 +927,7 @@ export default function InsightsPage() {
   const load = useCallback((keys) => {
     const loaders = {
       runway:     [getRunway,         setRunway],
+      ledger:     [getLedgerSummary,  setLedger],
       explain:    [getExplainability, setExplain],
       recurring:  [getRecurring,      setRecurring],
       yoy:        [getYearOverYear,   setYoy],
@@ -968,15 +958,21 @@ export default function InsightsPage() {
     classifyAllCategories().catch(() => {});
   }, [load]);
 
+  // The save already worked by now, so a failure here is a failed load, not a failed save.
+  const reloadAfterSave = async (key, fetchData, apply) => {
+    let ok = true;
+    try { apply((await fetchData()).data); } catch { ok = false; }
+    setFailed(prev => ({ ...prev, [key]: !ok }));
+  };
+
   const handleReclassify = async () => {
     setReclassifying(true);
     try {
       await classifyAllCategories();
       invalidateSavingsCategories();
-      const res = await getGroupSummary();
-      setGroups(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('groups', getGroupSummary, setGroups);
+    } catch (err) {
+      toast(err.message || 'Could not re-classify your categories', 'error');
     } finally {
       setReclassifying(false);
     }
@@ -987,10 +983,9 @@ export default function InsightsPage() {
     try {
       await setCategoryGroup(categoryId, newGroup);
       invalidateSavingsCategories();
-      const res = await getGroupSummary();
-      setGroups(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('groups', getGroupSummary, setGroups);
+    } catch (err) {
+      toast(err.message || 'Could not move the category', 'error');
     } finally {
       setMovingCategory(null);
     }
@@ -1000,10 +995,11 @@ export default function InsightsPage() {
     setSavingGroupBudget(group);
     try {
       await setGroupBudget(group, amount);
-      const res = await getGroupBudgets();
-      setGroupBudgets(res.data);
-    } catch {
-      // silent
+      await reloadAfterSave('budgets', getGroupBudgets, setGroupBudgets);
+      return true;
+    } catch (err) {
+      toast(err.message || 'Could not save the cap', 'error');
+      return false;
     } finally {
       setSavingGroupBudget(null);
     }
@@ -1073,7 +1069,9 @@ export default function InsightsPage() {
 
           <CashFlowCard
             runway={runway}
-            loading={loading.runway}
+            loading={loading.runway || loading.ledger}
+            empty={ledger?.total === 0}
+            budget={ledger?.monthlyBudget ?? null}
             forecast={ml?.forecast}
             mlLoading={loading.ml}
             mlAvailable={mlAvailable}

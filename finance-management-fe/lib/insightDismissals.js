@@ -1,3 +1,4 @@
+import { formatDay } from './format';
 import { insightKey } from './insightFeed';
 
 export const DISMISSIBLE_KINDS = new Set([
@@ -58,5 +59,5 @@ export const hiddenUntil = (d) => {
   if (!d?.expiresAt) return '';
   const when = new Date(d.expiresAt);
   if (Number.isNaN(when.getTime())) return '';
-  return when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDay(when, { year: true });
 };

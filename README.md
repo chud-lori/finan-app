@@ -12,7 +12,7 @@ Sign up in 30 seconds. No credit card required. Google OAuth supported.
 
 ## The problem it solves
 
-Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and 11 planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
+Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
 
 ---
 
@@ -24,12 +24,12 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Smart category suggestions** — predicts your most likely category based on time of day and past habits
 - **Past entries as you type**: start typing a description and pick one you used before to fill in its usual category too
 - **Inline editing** — fix transaction description or category directly in the dashboard table
-- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once. Rows you already have are skipped, so importing a file twice adds nothing
-- **CSV export** — download your full transaction history at any time
+- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once, up to 20,000 rows and 5 MB per file and 15 MB together. Rows you already have are skipped, so importing a file twice adds nothing
+- **CSV export**: download your full transaction history at any time. The file holds transactions only, not goals, projects, net worth or budgets
 - **Full timezone support** — records each transaction in the timezone it was made
 
 ### Understand
-- **Analytics** — monthly and yearly charts, category breakdown, savings rate, and "So What?" plain-language insight; year selector bounded to years with actual transactions; filter the charts by category / group / type / amount range (filters and period live in the URL, so a view can be bookmarked); click any chart element — month bar, donut slice, category bar, calendar day — to see the transactions behind it
+- **Analytics** — monthly and yearly charts, category breakdown, and savings rate; year selector bounded to years with actual transactions; filter the charts by category / group / type / amount range (filters and period live in the URL, so a view can be bookmarked); click any chart element — month bar, donut slice, category bar, calendar day — to see the transactions behind it
 - **Money flow** — where the month's money actually went: income splits across spending groups and lands in categories, with savings and leftover surplus shown as money you kept rather than money you spent; tap any branch for the transactions behind it
 - **Spending calendar** — a day-by-day heatmap of the selected month: shade is relative to your own busiest day, savings transfers are not counted as spend, tap a day to see its transactions
 - **Top merchants** — where the money actually went in the selected period: total, visit count and share per place, derived from your own transaction descriptions (no bank feed, no third-party lookup); savings transfers are not counted as spending, one-off purchases are rolled up so repeat spend stands out, and tapping a merchant shows its transactions
@@ -38,34 +38,34 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Spending explainability** — shows which categories drive your spending the most, with month-over-month changes stated in money rather than percentages, and one-off purchases marked as such
 - **Money Recap** — a monthly "wrapped" on the dashboard for the first week of each month (and in the monthly email): a plain-language narrative plus stat tiles (net saved, spend vs last month, top category, streak, net-worth change) stitched entirely from your own numbers, no AI
 - **Year in review**: your year played back as a full-screen story with music, about a minute long. It covers what came in and where it went, the month that stood out, projects, net worth, goals and how the year compares with the one before. Skip, pause, or read it all as text, then save a picture or a video. The video is made on your device, with or without amounts. Open it from Profile at any time, or from the dashboard in December and January
-- **Cash Flow** — one Insights card for "will I make it to payday": safe-to-spend before your next expected income (detects your income cadence, subtracts the bills due before it and your everyday pace, and shows that arithmetic on the card), the day the balance would run out, this month's projected spend against your budget, and the balance projected 30, 60 and 90 days out from your recurring bills, income cadence and everyday pace, with every assumption listed and any overdue bill called out. Degrades to a rolling view for variable income, and lists any recurring bill whose price went up
-- **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 28 default categories pre-loaded for every new account
+- **Cash Flow** — one Insights card for "will I make it to payday": what is left of your balance at your next expected income (detects your income cadence, subtracts the bills due before it and your everyday pace, and shows that arithmetic on the card), the day the balance would run out, this month's projected spend against your budget, and the balance projected 30, 60 and 90 days out from your recurring bills, income cadence and everyday pace, with every assumption listed and any overdue bill called out. Degrades to a rolling view for variable income, and lists any recurring bill whose price went up
+- **Category management** — rename categories (updates all transactions automatically) or delete unused ones; 40 default categories pre-loaded for every new account
 
 ### Plan
 Built-in financial planning tools, no external apps needed:
 
 | Tool | What it answers |
 |------|----------------|
-| Can I Afford This? | Will this purchase break my budget this month? |
+| Can I Afford This? | Will this purchase break my budget this month? Says which cash figure it counted and when you last saved it |
 | 50/30/20 Rule | How should I split my income? |
-| Savings Goal | How long until I reach my target? |
+| Savings Goal | How long until I reach my target? Saved goals can be topped up, edited or marked done |
 | Emergency Fund | How much should I keep in reserve? Saves the 3- or 6-month target as a tracked goal |
 | Debt Payoff | Snowball vs avalanche — which saves more interest? |
 | FIRE Calculator | What's my financial independence number? |
-| Tax Estimator | Estimate Indonesian PPh 21 tax (progressive + TER awareness); auto-fills from your average income |
-| Net Worth | Track assets vs liabilities with a saved monthly trend — one point per month |
+| Indonesian Tax | Estimate Indonesian PPh 21 tax (progressive + TER awareness), always in rupiah; can fill in your average income when your currency is IDR |
+| Net Worth (on the Profile page) | Track assets vs liabilities with a saved monthly trend — one point per month |
 | Windfall Planner | Detects a THR / bonus / large one-off income and splits it into your goals, one tap each |
 | Zakat Estimator | Estimates zakat-maal (2.5% of zakatable assets) and tracks your giving this year — a clearly-labelled estimate, optional for everyone |
 
-**Smart nudges** on the dashboard turn your data into one-tap actions. The **surplus sweep** nudge appears when last month's income beat its spending: one tap earmarks part of that leftover to a savings goal (added to that goal's own balance — nothing leaves any account), and the nudge clears itself once you act.
+**Smart nudges** on the dashboard turn your data into one-tap actions. The **surplus sweep** nudge appears when last month's income beat its spending: one tap adds that leftover to a savings goal (added to that goal's own balance — nothing leaves any account), and the nudge clears itself once you act. Any nudge can be hidden until next month.
 
 ### Preferences
 - **Currency** — IDR and other currencies; affects all formatting throughout the app
 - **Number format** — dot grouping (5.000.000) or comma grouping (5,000,000)
 - **Per-month budget** — set a budget for each month independently; optionally update the global default
-- **Timezone** — transactions recorded and displayed in your local timezone
+- **Timezone**: each transaction is recorded and shown in the timezone it was made in. The one in your preferences is for emails and connected apps
 - **MCP connector** — connect Finan to Claude or ChatGPT as a custom connector and ask about your own money in plain language. OAuth 2.1 with PKCE, scoped and revocable; read-only, and transaction descriptions stay out unless you ask for them
-- **Monthly email report** — off by default; when on, a summary of the month just ended arrives on the 1st: what you kept, money in and out, your top spending categories with bars, what moved against the month before, and net worth / streak / flagged-purchase tiles. A month you recorded nothing in gets a note showing your last tracked month instead of an empty report
+- **Monthly email report**: off by default; when on, a summary of the month just ended arrives on the 1st: what you kept, money in and out, your top spending categories with bars, what moved against the month before, and net worth and streak tiles. A month you recorded nothing in gets a note showing your last tracked month instead of an empty report
 - **News emails**: on by default; an occasional email such as your year in review being ready. Each one has an unsubscribe link, and Profile → Preferences turns them off
 
 ---
@@ -77,10 +77,10 @@ Built-in financial planning tools, no external apps needed:
 | Dashboard | Running balance, monthly income/expense, searchable + sortable transaction list with inline editing and filters by type (income/expense) and category; what is left of this month's budget as an amount per day; one banner at a time at the top: your year in review (December and January), Money Recap for last month (first 7 days of a new month), streaks and milestones, then nudges. Dismissing one shows the next |
 | Add transaction | Income or expense with smart category suggestions, matching past entries as you type a description, a currency check before your first entry, a category list ordered by what you used today and most often lately, plus a savings/investment nudge — log money moved to savings under a savings category so it counts as saved, not spent |
 | Analytics | Monthly/yearly charts, money flow (income → group → category), spending calendar heatmap (day-level density for the month), category breakdown, top merchants for the period, period comparison, chart drill-down + shareable filter bar |
-| Insights | Cash Flow (safe-to-spend before next income plus month-end spend against budget), anomaly detection (seasonal- and lumpy-category aware — an expected Ramadan/Lebaran or social-spending spike isn't flagged), an insight feed ranked by how much money is at stake (changes are measured over two complete 30-day windows rather than a part-finished month, stated in currency rather than as percentages, amounts too small to change your month are left out, and a category you only buy from occasionally is never accused of running above a "pace"), spending explainability, smart category classification, category management (rename / delete), optional envelope-lite group budgets (soft caps per essential / discretionary / savings / social), and dismissable insights — mark a category's insight as expected or unhelpful and it stops repeating, with a "hidden insights" list to bring any of them back. Savings & investment visibility: investing logged as a savings-group expense is treated as saved (not spent) across savings rate, 50/30/20 and anomaly baselines |
-| Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up that pre-warns before your own seasonal spikes with a suggested set-aside |
+| Insights | Cash Flow (what is left at your next income plus month-end spend against budget), anomaly detection (seasonal- and lumpy-category aware — an expected Ramadan/Lebaran or social-spending spike isn't flagged), an insight feed ranked by how much money is at stake (changes are measured over two complete 30-day windows rather than a part-finished month, stated in currency rather than as percentages, amounts too small to change your month are left out, and a category you only buy from occasionally is never accused of running above a "pace"), spending explainability, smart category classification, category management (rename / delete), optional envelope-lite group budgets (soft caps per essential / discretionary / savings / social), and dismissable insights — mark a category's insight as expected or unhelpful and it stops repeating, with a "hidden insights" list to bring any of them back. Savings & investment visibility: investing logged as a savings-group expense is treated as saved (not spent) across savings rate, 50/30/20 and anomaly baselines |
+| Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, Indonesian income tax, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up before a month in which you spent more in the past, with a suggested set-aside. A Ramadan and Lebaran reminder that needs no history is off until you turn it on |
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
-| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, with an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
+| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, list what is tagged, take an entry out of the project without deleting it, and set an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
 | Profile | Financial identity, year in review, currency & format preferences, CSV import/export, danger zone |
 | Year in review | Full-screen story with music, built from your own totals, with a text view, a picture and a video to save. Needs at least 3 complete months |
 | Settings | Theme toggle, change password, logout all devices, delete account |
@@ -96,21 +96,22 @@ Built-in financial planning tools, no external apps needed:
 - **Stateful session store** — every request validated against a live MongoDB Session document; revoke = instant, no waiting for token expiry
 - **All bearer-style tokens hashed in the database** — JWT session, password-reset, and email-verification tokens are stored as SHA-256 hashes. The raw token only lives in your cookie or your inbox, so a database leak cannot be replayed for account takeover
 - **Per-device session management** — see and revoke any active session from the profile page
-- **Logout all devices** — deletes every session and bumps `tokenVersion`; old tokens are dead immediately
+- **Logout all devices**: deletes every session, so old tokens stop working immediately
 - **Authorised connectors** — every app connected over OAuth is listed in Settings with its scopes, when it was authorised and when it was last used, and can be revoked on its own
 - **Password change / reset** — automatically deletes all sessions across all devices
 - **Account deletion revokes all sessions immediately** — no ghost-session window after you delete your account
 - **Google OAuth** — sign in without a password; server-side token verification
-- **Email verification** — new accounts must verify before full access
+- **Email verification** — new accounts must verify before full access, with a button on the page, so opening the link alone confirms nothing
 - **Anti-enumeration** — both login and forgot-password return generic, indistinguishable responses regardless of whether the email/username is registered
 - **Per-address password-reset throttle** — at most one reset email per address every 10 minutes, on top of the per-IP cap, so a single attacker can't spam victim inboxes
 - **CSRF-resistant API** — JSON-only body parser + CORS origin allow-list. Cross-site form posts can't reach the API
 - **CORS** — restricted to the frontend origin with `credentials: true`
 - **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`
-- **Input sanitization** — HTML tags and null bytes stripped from all transaction fields
+- **Input sanitization** — HTML tags and null bytes stripped from descriptions and categories when adding, editing and importing
+- **No caching of API responses**: every `/api` reply is sent with `Cache-Control: no-store`
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy
-- **PII-scrubbed error reporting** — Sentry events are filtered through a `beforeSend` hook that drops passwords, email addresses, identifiers, and auth headers before any payload leaves the process
-- **No PII in login logs** — the user-supplied email/username is never written to log files on failure; only the resolved user id is logged on success
+- **PII-scrubbed error reporting**: Sentry error and timing reports pass through one filter that drops passwords, email addresses, identifiers, cookies and auth headers before any payload leaves the process. The frontend hides link secrets and cookies the same way, and the browser reports errors only, with no session recording
+- **No PII in login logs**: the user-supplied email/username is never logged on failure; only the resolved user id is logged on success
 - **Ownership enforced** — every data query is scoped to the authenticated user; no cross-user data access possible
 - **Authenticated database** — MongoDB runs with access control on plus a replica-set keyfile, so reaching the port is not the same as reading the data. The root credential is an environment reference, never a literal in the repository
 

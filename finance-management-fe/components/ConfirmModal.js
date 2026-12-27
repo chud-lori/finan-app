@@ -1,5 +1,6 @@
 'use client';
-import { useEffect } from 'react';
+import { useId } from 'react';
+import Dialog from '@/components/Dialog';
 
 export default function ConfirmModal({
   title,
@@ -10,22 +11,19 @@ export default function ConfirmModal({
   onCancel,
   onConfirm,
 }) {
-  useEffect(() => {
-    const handler = (e) => { if (e.key === 'Escape') onCancel(); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onCancel]);
+  const id = useId();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={onCancel}>
-      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 p-5 w-full max-w-sm" onClick={e => e.stopPropagation()}>
+    <Dialog onClose={onCancel} busy={loading} closeOnBackdrop aria-labelledby={`${id}-title`} aria-describedby={`${id}-message`}
+      className="my-auto sm:max-w-sm border border-gray-200 backdrop:bg-black/50">
+      <div className="p-5">
         <div className={`w-10 h-10 rounded-full flex items-center justify-center mx-auto mb-3 ${danger ? 'bg-red-100' : 'bg-amber-100'}`}>
           <svg className={`w-5 h-5 ${danger ? 'text-red-600' : 'text-amber-600'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.293 4.293a1 1 0 011.414 0L21 14.586A2 2 0 0119.586 17H4.414A2 2 0 013 14.586L10.293 4.293z" />
           </svg>
         </div>
-        <h3 className="text-base font-bold text-gray-900 text-center">{title}</h3>
-        <p className="text-sm text-gray-500 text-center mt-1 mb-5">{message}</p>
+        <h3 id={`${id}-title`} className="text-base font-bold text-gray-900 text-center">{title}</h3>
+        <p id={`${id}-message`} className="text-sm text-gray-500 text-center mt-1 mb-5">{message}</p>
         <div className="flex gap-2">
           <button onClick={onCancel} disabled={loading}
             className="flex-1 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
@@ -38,6 +36,6 @@ export default function ConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

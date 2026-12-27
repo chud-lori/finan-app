@@ -441,6 +441,67 @@ describe('Projects — spend that spans categories and has a start and an end', 
         });
     });
 
+    describe('GET /api/projects/:id/transactions', () => {
+        const entries = (authCookie, id, query = '') =>
+            chai.request(server).get(`/api/projects/${id}/transactions${query}`).set('Cookie', authCookie);
+        const seed = (project, count, over = {}) => Transaction.insertMany(Array.from({ length: count }, (_, i) => ({
+            user: userId, project, description: `row ${i}`, category: 'food', amount: 10.5, type: 'expense',
+            currency: 'usd', time: new Date('2026-09-02T05:00:00Z'), transaction_timezone: TZ, ...over,
+        })));
+
+        it('lists only the entries tagged to the project, shaped like the ledger list', async () => {
+            const id = await newProject(cookie);
+            await addTx(cookie, { category: 'loose', amount: 5, time: '2026-09-02 09:00:00' });
+            await seed(id, 1);
+
+            const res = await entries(cookie, id);
+            expect(res).to.have.status(200);
+            expect(res.body.data).to.include({ total: 1, page: 1, totalPages: 1 });
+
+            const ledger = await chai.request(server).get('/api/transaction?search=row 0').set('Cookie', cookie);
+            expect(res.body.data.transactions).to.deep.equal(ledger.body.data.transactions);
+        });
+
+        it('goes newest first and never repeats or skips an entry between pages', async () => {
+            const id = await newProject(cookie);
+            const tied = await seed(id, 5);
+            const [newest] = await seed(id, 1, { time: new Date('2026-09-05T05:00:00Z') });
+            const [oldest] = await seed(id, 1, { time: new Date('2026-09-01T05:00:00Z') });
+
+            const seen = [];
+            for (let page = 1; page <= 4; page++) {
+                const { data } = (await entries(cookie, id, `?limit=2&page=${page}`)).body;
+                expect(data).to.include({ total: 7, page, totalPages: 4 });
+                seen.push(...data.transactions.map(t => t.id));
+            }
+            expect(seen).to.deep.equal([newest, ...tied.reverse(), oldest].map(t => String(t._id)));
+            expect((await entries(cookie, id, '?limit=2&page=5')).body.data.transactions).to.deep.equal([]);
+        });
+
+        it('sends 50 unless asked, and never more than 100', async () => {
+            const id = await newProject(cookie);
+            await seed(id, 101);
+            const count = async (query) => (await entries(cookie, id, query)).body.data.transactions.length;
+            expect(await count('')).to.equal(50);
+            expect(await count('?limit=500')).to.equal(100);
+            expect(await count('?limit=-3&page=0')).to.equal(1);
+            expect(await count('?limit=abc&page=99999999999999999999')).to.equal(0);
+        });
+
+        it('answers an empty list for a project with nothing tagged', async () => {
+            const { data } = (await entries(cookie, await newProject(cookie))).body;
+            expect(data).to.deep.equal({ transactions: [], total: 0, page: 1, totalPages: 1 });
+        });
+
+        it('answers 404 for a project of someone else, 400 for a bad id and 401 without a session', async () => {
+            const id = await newProject(cookie);
+            await seed(id, 1);
+            expect(await entries(otherCookie, id)).to.have.status(404);
+            expect(await entries(cookie, 'nope')).to.have.status(400);
+            expect(await chai.request(server).get(`/api/projects/${id}/transactions`)).to.have.status(401);
+        });
+    });
+
     describe('account deletion', () => {
         it('takes the user\'s projects with it', async () => {
             await newProject(cookie);
