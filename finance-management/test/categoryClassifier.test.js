@@ -1,6 +1,8 @@
 const { expect } = require('chai');
 const logger = require('../helpers/logger');
 const { classifyCategories } = require('../helpers/categoryClassifier');
+const Category = require('../models/category.model');
+const mongoose = require('mongoose');
 
 describe('helpers/categoryClassifier — override lookup', () => {
     let warnings;
@@ -24,6 +26,14 @@ describe('helpers/categoryClassifier — override lookup', () => {
         expect(warnings).to.have.length(1);
         expect(warnings[0][0]).to.include('Category override lookup failed');
         expect(warnings[0][0]).to.include('not-an-object-id');
+    });
+
+    it('applies a user choice to whole words only', async () => {
+        const user = new mongoose.Types.ObjectId();
+        await Category.create({ user, name: 'car', type: 'expense', group: 'savings', groupOverridden: true });
+        const result = await classifyCategories(['car wash', 'personal care'], user);
+        expect(result['car wash'].group).to.equal('savings');
+        expect(result['personal care'].group).to.equal('essential');
     });
 
     it('does not log the category names it was asked to classify', async () => {

@@ -375,15 +375,15 @@ categoryClassifier.ts
         │      (learning hints from past manual overrides)
         │
         ├─ 2. Exact match against override names  → confidence 1.0
-        ├─ 3. Substring match against override names → confidence 0.85
+        ├─ 3. Whole-phrase match against override names → confidence 0.85
         ├─ 4. Shared-token match (word overlap >2 chars) → confidence 0.75
         │
         └─ 5. If still unmatched → services/ml.classifyBatch() (in-process)
                     │
                     ├─ services/ml/classifier.ts
                     │    ├─ Exact keyword match     → confidence 1.0
-                    │    ├─ Substring keyword match → confidence 0.9
-                    │    └─ TF-IDF char-ngram cosine similarity → confidence if > 0.25
+                    │    ├─ Whole-word keyword match, longest wins → confidence 0.9
+                    │    └─ TF-IDF char-ngram cosine similarity → confidence if > 0.4 (savings: > 0.75)
                     │    └─ Fallback: 'other', confidence 0.0
                     └─ Returns group + confidence
         │
@@ -956,8 +956,8 @@ Three-pass strategy with confidence rounded to 3 decimals:
 | Pass | Method | Confidence |
 |------|--------|-----------|
 | 1 | Exact keyword match | 1.0 |
-| 2 | Substring / partial match | 0.9 |
-| 3 | TF-IDF char-ngram (2–4, `char_wb`) cosine similarity vs. keyword corpus | score if > 0.25 |
+| 2 | A keyword as whole words, the longest one wins; or the start of a keyword (4+ letters) | 0.9 |
+| 3 | TF-IDF char-ngram (2–4, `char_wb`) cosine similarity vs. keyword corpus | score if > 0.4, or > 0.75 for savings, which is left out of spending. Below that the name stays `other` |
 | fallback | — | `other`, 0.0 |
 
 The TF-IDF corpus + IDF + L2-normalised keyword vectors are precomputed once at module load. Every classify call is O(grams_in_input). No per-request model fitting.
