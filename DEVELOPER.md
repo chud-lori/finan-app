@@ -1752,10 +1752,10 @@ Currently opted in:
 |------|------------------------|
 | `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
-| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
-| `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, all 8 files |
+| `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
+| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management-fe/lib/` | The 14 pure decision modules: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
