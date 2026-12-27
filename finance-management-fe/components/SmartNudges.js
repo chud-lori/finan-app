@@ -3,6 +3,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { getSmartRecommendations } from '@/lib/api';
 import { setPlannerPrefill } from '@/lib/plannerPrefill';
+import { dismissedNudges, dismissNudge } from '@/lib/nudgeDismissals';
 import { useFormatAmount } from '@/components/CurrencyContext';
 
 const TYPE = {
@@ -25,7 +26,7 @@ const TYPE = {
     border: 'border-blue-200',
     badge:  'bg-blue-100 text-blue-700',
     dot:    'bg-blue-400',
-    label:  'AI insight',
+    label:  'Insight',
   },
   tip: {
     bg:     'from-violet-50 to-purple-50',
@@ -75,7 +76,10 @@ export default function SmartNudges() {
 
   useEffect(() => {
     getSmartRecommendations()
-      .then(res => setRecs(res.data?.recommendations ?? []))
+      .then(res => {
+        const hidden = dismissedNudges();
+        setRecs((res.data?.recommendations ?? []).filter(rec => !hidden.includes(rec.id)));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
@@ -106,6 +110,13 @@ export default function SmartNudges() {
   };
   // Keep the ref current so the interval always calls the latest navigate.
   navigateRef.current = navigate;
+
+  const dismiss = () => {
+    const rest = recs.filter(rec => rec !== recs[idx]);
+    dismissNudge(recs[idx].id);
+    setRecs(rest);
+    setIdx(rest.length ? idx % rest.length : 0);
+  };
 
   const goTo = (i) => {
     if (i === idx || leaving) return;
@@ -156,7 +167,7 @@ export default function SmartNudges() {
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${cfg.badge}`}>
                     {cfg.label}
                   </span>
-                  <p className="text-sm font-semibold text-gray-900 truncate">{rec.title}</p>
+                  <p className="text-sm font-semibold text-gray-900 sm:truncate">{rec.title}</p>
                 </div>
                 <p className="text-xs text-gray-500 leading-relaxed">{rec.body}</p>
                 {rec.figures && <NudgeFigures figures={rec.figures} formatAmount={formatAmount} />}
@@ -173,9 +184,9 @@ export default function SmartNudges() {
                 )}
               </div>
 
-              {/* Prev / Next arrows */}
-              {recs.length > 1 && (
-                <div className="flex items-center gap-0.5 shrink-0 self-center">
+              {/* Arrows and dismiss */}
+              <div className="flex items-center gap-0.5 shrink-0 self-center">
+                {recs.length > 1 && (<>
                   <button
                     onClick={() => navigate('prev')}
                     className="p-1.5 rounded-lg hover:bg-white/60 transition-colors text-gray-400 hover:text-gray-700"
@@ -194,8 +205,19 @@ export default function SmartNudges() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
                     </svg>
                   </button>
-                </div>
-              )}
+                </>)}
+                <button
+                  onClick={dismiss}
+                  disabled={leaving}
+                  className="p-1.5 rounded-lg hover:bg-white/60 transition-colors text-gray-400 hover:text-gray-700"
+                  title="Hide until next month"
+                  aria-label="Hide this until next month"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 
