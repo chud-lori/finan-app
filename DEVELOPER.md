@@ -193,6 +193,7 @@ finan-app/                          ← monorepo root
         ├── public-pages.spec.js
         ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
+        ├── project-transactions.spec.js
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         ├── page-weight.spec.js     ← chart code on demand, Google script on login only
@@ -1661,6 +1662,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 |------|---------------|
 | `lib/spendingCalendar.test.js` | Spending-calendar day bucketing (per-transaction timezone), month-boundary fetch window across east/west zones, weekday alignment for both `weekStartsOn` values, savings-group exclusion and its failure path, intensity scaling |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
+| `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
