@@ -64,3 +64,87 @@ test('a refused session still goes to login and comes back afterwards', async ({
   await expect(page).toHaveURL(/\/login\?next=%2Fadd%3Ffrom%3Dhome$/);
   expect(await username(page)).toBeNull();
 });
+
+/** Lists the paths asked for from now on. @param {import('@playwright/test').Page} page */
+const watchRequests = (page) => {
+  /** @type {string[]} */
+  const paths = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) paths.push(pathname);
+  });
+  return paths;
+};
+const checks = (paths) => paths.filter((path) => path === '/api/auth/check').length;
+/** The phone hides the bar's links, so the click goes to the link itself. */
+const follow = (page, path) => page.locator(`header a[href="${path}"]`).first().dispatchEvent('click');
+
+test('a signed-out visit asks for the session and nothing else', async ({ page }) => {
+  await page.evaluate(() => localStorage.clear());
+  answer = json(401);
+  const paths = watchRequests(page);
+  await page.goto('/insights?view=month');
+  await expect(page).toHaveURL(/\/login\?next=%2Finsights%3Fview%3Dmonth$/);
+  await page.waitForLoadState('networkidle');
+  expect(paths).toEqual(['/api/auth/check']);
+});
+
+test('moving between pages checks the session once and keeps the bar', async ({ page }) => {
+  const paths = watchRequests(page);
+  await page.goto('/add');
+  await expect(form(page)).toBeVisible();
+  await page.locator('header').evaluate((bar) => { bar.dataset.kept = 'yes'; });
+  for (const [path, title] of [['/projects', 'Projects'], ['/recommendation', 'Planner']]) {
+    await follow(page, path);
+    await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeVisible();
+  }
+  await expect(page.locator('header[data-kept="yes"]')).toHaveCount(1);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
+  expect(checks(paths)).toBe(1);
+});
+
+test('a server that never answers ends in a retry', async ({ page }) => {
+  await page.clock.install();
+  let release = () => {};
+  answer = () => new Promise((resolve) => { release = () => resolve(undefined); });
+  await page.goto('/add');
+  await expect(page.locator('.animate-pulse').first()).toBeVisible();
+  await page.clock.runFor(16_000);
+  await expect(notice(page)).toBeVisible();
+  release();
+  answer = json(200);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(form(page)).toBeVisible();
+});
+
+test('a new page opens at its top after a short scroll', async ({ page }) => {
+  await page.goto('/add');
+  await expect(form(page)).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 40));
+  await follow(page, '/projects');
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('the bar shows a changed name on the next page', async ({ page }) => {
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  answer = async (route) => {
+    const renamed = route.request().method() === 'PATCH' || route.request().url().endsWith('/auth/check');
+    await route.fulfill({
+      headers: {
+        'access-control-allow-origin': new URL(route.request().frame().url()).origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-headers': 'content-type',
+        'access-control-allow-methods': 'PATCH',
+      },
+      json: { status: 1, message: '', data: renamed ? { name: 'alex', user: { name: 'alex' } } : {} },
+    });
+  };
+  await page.getByRole('button', { name: 'Save' }).first().click();
+  await expect(page.getByText('alex').first()).toBeVisible();
+  await follow(page, '/projects');
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
+  await expect(page.locator('button[aria-label="alex, account menu"]')).toHaveCount(1);
+});

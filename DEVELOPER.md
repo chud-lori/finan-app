@@ -1111,7 +1111,7 @@ Stable sub-monthly repeats (a weekly gym pass, a near-daily coffee) are surfaced
 
 `recurring[]` rows also carry `priceHistory[]`: consecutive charges within 2% collapse into one level, so a steady bill yields nothing and only a real step produces `[{ amount, since, until, count }, …]` (most recent 4 levels). It is empty for a bill whose price never moved, because a one-element list is not history. This is what the `price_up` alert cannot say, that alert compares latest against typical and forgets, while the levels are what decide a cancellation. The newest level also sets `typicalAmount` once it holds two charges, so a bill that went up is listed, projected and logged at its new price. One charge at a new price is not enough, and a usage bill rarely repeats an amount within 2%, so both stay on the median.
 
-**`cadence` is a bucket name, not a schedule — never render it raw.** The label comes from the *median* gap, so "biweekly" means the typical gap was 12–16 days, not that the charge lands every two weeks; half the gaps can sit well outside the bucket. The word is also ambiguous: in English "biweekly" reads as both *every two weeks* and *twice a week*, and "bimonthly" the same. `frequent[]` rows therefore carry `intervalDays` (the rounded median gap, as `recurring[]` already did), and the UI renders it through `lib/format.js#cadenceLabel`, which prints the measured gap (`every ~16 days`) when `intervalDays` is present and otherwise spells out the two ambiguous buckets. Keep `cadence` itself unchanged as the machine-readable value — `app/insights/page.js` branches on `cadence !== 'monthly'` and the detector tests assert the exact strings. `services/ml/runway.ts` has its own `cadenceLabel(gap)` with equivalent ranges; it does **not** import `CADENCES`, so the two drift independently.
+**`cadence` is a bucket name, not a schedule — never render it raw.** The label comes from the *median* gap, so "biweekly" means the typical gap was 12–16 days, not that the charge lands every two weeks; half the gaps can sit well outside the bucket. The word is also ambiguous: in English "biweekly" reads as both *every two weeks* and *twice a week*, and "bimonthly" the same. `frequent[]` rows therefore carry `intervalDays` (the rounded median gap, as `recurring[]` already did), and the UI renders it through `lib/format.js#cadenceLabel`, which prints the measured gap (`every ~16 days`) when `intervalDays` is present and otherwise spells out the two ambiguous buckets. Keep `cadence` itself unchanged as the machine-readable value — `app/(app)/insights/page.js` branches on `cadence !== 'monthly'` and the detector tests assert the exact strings. `services/ml/runway.ts` has its own `cadenceLabel(gap)` with equivalent ranges; it does **not** import `CADENCES`, so the two drift independently.
 
 The buckets are **not contiguous**: 17-25 days sits between `biweekly [12,16]` and `monthly [26,35]`, with five more such gaps. A median landing in one used to be dropped from the card with no explanation, which looked like the spend had stopped. `cadenceFor` now returns a synthetic bucket for those, carrying the measured median as its own canonical length and **`label: null`** — so `monthlyEquivalent` stays mathematically right instead of being normalized against the nearest named bucket. A row with `cadence: null` therefore has only `intervalDays` to display it; `lib/format.js#billCadenceLabel` handles that for bills (bucket name when there is one, measured days when there is not), while `frequent[]` rows keep preferring measured days. Gaps outside 1-380 days are still dropped.
 
@@ -1148,7 +1148,7 @@ Materiality and the low base effect: tiles no longer carry a bare `delta` percen
 
 Graceful degradation: `buildRecap` returns `{ available: false, reason }` when either the target month or its prior month is missing — a recap needs ≥1 full prior month to compare against. The `getRecap` controller reads snapshots O(1), caches per `(month, tz)`, and is invalidated by `cache.invalidateUser` on any transaction mutation. Covered by `test/ml.recap.test.js` (pure) and `test/recap.integration.test.js`. On the frontend it renders only in the dashboard's month-turn slot (`components/MonthTurnRecap.js`), for days 1 to 7 of the month on the viewer's own calendar; `lib/monthTurn.test.js` pins the boundaries in zones ahead of and behind UTC.
 
-### Year in review story (`app/recap/page.js`)
+### Year in review story (`app/(app)/recap/page.js`)
 
 Plays `GET /api/transaction/recap/year` back as up to nine chapters with music, 80 seconds when a year has everything. The page never sends `year`, so the server decides which one to tell; in January that is the year that just ended. If the endpoint is missing or fails, the page offers a retry and the dashboard banner stays away.
 
@@ -2268,9 +2268,15 @@ The session cookie is HttpOnly, so only the server can end the session. `lib/use
 
 Opening `/verify-email/<token>` changes nothing. The address is confirmed by the button on the page, because mail scanners open links too.
 
+### One session check for every signed-in page
+
+Signed-in pages live in the route group `app/(app)/`. Its layout renders `components/AuthGuard.js`, which checks the session once, draws the navigation bar, and mounts the page only after the check passes. Moving between pages does not check again: a session that ends later is caught by the next refused request (`lib/api.js`). Put a new signed-in page in this folder, without a guard or a bar of its own. The folder name is not part of the address.
+
+`components/PageTransition.js` is used in the root layout and in the guard, and restarts on the segment below the layout it sits in. Keying it on the full path would remount the guard on every page.
+
 ### A failed session check is not a logout
 
-`AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
+`AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, no answer within 15 seconds, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
 
 Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden. Add a new public page to that list.
 
@@ -2304,7 +2310,7 @@ The Analytics spending heatmap adds **no backend endpoint**. `SpendingCalendar` 
 - **Intensity** is relative to the month's own maximum (4 quartile levels), never an absolute currency band — the scale has to work for any currency and any income level. A zero-spend day is level 0 and renders empty, not pale-but-coloured.
 - **Savings-group outflow is excluded** from the day totals (see *Savings & investment visibility*) but the drill-down still lists every transaction of the day, income included.
 - **Week alignment** honours `Preference.weekStartsOn`. That preference reaches the component through `CurrencyContext`, which already loads `GET /api/profile` once per session — no extra request and no new settings surface.
-- The day drill-down reuses the same modal component as the yearly-bar → month drill-down (`TxnListModal` in `app/analytics/page.js`); the calendar already holds the day's rows so it opens without a fetch.
+- The day drill-down reuses the same modal component as the yearly-bar → month drill-down (`TxnListModal` in `app/(app)/analytics/page.js`); the calendar already holds the day's rows so it opens without a fetch.
 
 Covered by `lib/spendingCalendar.test.js`.
 
@@ -2324,7 +2330,7 @@ The Analytics *Money flow* card adds **no backend endpoint**. It reuses the payl
 
 ### The insight feed is one pure module (`lib/insightFeed.js`)
 
-"What your data is saying" used to be composed inside `app/insights/page.js`: 21 rules, no export, no tests, ranked by `sort((a,b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level])`. Severity was the only key, so an insight about a rounding error outranked one about a month's rent, and a single furniture purchase reached the screen as "running 7998% above your usual pace". The composer now lives in `lib/insightFeed.js` — pure, exported, and the surface every other insight consumer imports rather than reimplements.
+"What your data is saying" used to be composed inside `app/(app)/insights/page.js`: 21 rules, no export, no tests, ranked by `sort((a,b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level])`. Severity was the only key, so an insight about a rounding error outranked one about a month's rent, and a single furniture purchase reached the screen as "running 7998% above your usual pace". The composer now lives in `lib/insightFeed.js` — pure, exported, and the surface every other insight consumer imports rather than reimplements.
 
 **Exported contract**
 

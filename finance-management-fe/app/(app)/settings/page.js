@@ -1,8 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import { Card } from '@/components/SectionCard';
 import Dialog from '@/components/Dialog';
 import ConfirmModal from '@/components/ConfirmModal';
@@ -230,7 +228,7 @@ export default function SettingsPage() {
   const hasPassword = profile?.account?.hasPassword !== false;
 
   return (
-    <AuthGuard>
+    <>
       {showDeleteModal && (
         <DeleteModal
           username={user.username || ''}
@@ -261,9 +259,7 @@ export default function SettingsPage() {
         />
       )}
 
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
-
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
 
           {/* ── Header ── */}
@@ -495,6 +491,6 @@ export default function SettingsPage() {
           </div>
         </main>
       </div>
-    </AuthGuard>
+    </>
   );
 }

@@ -2,8 +2,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { dailyAllowance } from '@/lib/dailyAllowance';
@@ -419,9 +417,8 @@ export default function DashboardPage() {
   const perDay  = dailyAllowance({ budget, expense, month: data.month, cents: hasCents(currency) });
 
   return (
-    <AuthGuard>
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
+    <>
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="sr-only">Dashboard</h1>
 
@@ -894,7 +891,7 @@ export default function DashboardPage() {
           onConfirm={handleDelete}
         />
       )}
-    </AuthGuard>
+    </>
   );
 }
 

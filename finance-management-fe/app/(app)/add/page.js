@@ -1,8 +1,6 @@
 'use client';
 import { useCallback, useState, useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import useEscape from '@/components/useEscape';
 import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
@@ -521,9 +519,8 @@ export default function AddPage() {
   };
 
   return (
-    <AuthGuard>
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
+    <>
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 mb-6">Add Transaction</h1>
 
@@ -706,7 +703,7 @@ export default function AddPage() {
           </div>
         </main>
       </div>
-    </AuthGuard>
+    </>
   );
 }
 

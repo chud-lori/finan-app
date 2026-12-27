@@ -3,8 +3,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import Navbar from '@/components/Navbar';
-import AuthGuard from '@/components/AuthGuard';
 import {
   getProfile,
   updateIdentity,
@@ -909,6 +907,8 @@ export default function ProfilePage() {
     try {
       const res = await updateIdentity(identityFields);
       setProfile(prev => ({ ...prev, user: { ...prev.user, ...res.data } }));
+      // The bar reads this on the next page.
+      try { localStorage.setItem('username', res.data.name); } catch {}
       setEditingIdentity(false);
     } catch (e) {
       setIdentityError(e.message || 'Failed to update profile');
@@ -945,16 +945,14 @@ export default function ProfilePage() {
   ].filter(t => t.show);
 
   return (
-    <AuthGuard>
+    <>
       {importLoading && <UploadProgress filename={importFiles.length === 1 ? importFiles[0].name : `${importFiles.length} files`} />}
       {importResult  && <ImportSuccessModal result={importResult} onClose={() => setImportResult(null)} />}
       {showCategoryModal && (
         <ManageCategoriesModal onClose={() => setShowCategoryModal(false)} />
       )}
 
-      <div className="min-h-screen bg-gray-50">
-        <Navbar />
-
+      <div>
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
 
           {/* ── Header ── */}
@@ -1450,6 +1448,6 @@ export default function ProfilePage() {
 
         </main>
       </div>
-    </AuthGuard>
+    </>
   );
 }
