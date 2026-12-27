@@ -34,6 +34,7 @@ export class AddGoalRequestDTO extends BaseRequestDTO {
 
 export class UpdateGoalRequestDTO extends BaseRequestDTO {
     declare savedAmount: any;
+    declare addSavings: any;
     declare achieve: any;
     declare description: any;
     declare price: any;
@@ -41,6 +42,7 @@ export class UpdateGoalRequestDTO extends BaseRequestDTO {
     constructor(data: Record<string, any>) {
         super(data);
         this.savedAmount = data.savedAmount;
+        this.addSavings = data.addSavings;
         this.achieve = data.achieve;
         this.description = data.description;
         this.price = data.price;
@@ -51,6 +53,13 @@ export class UpdateGoalRequestDTO extends BaseRequestDTO {
         if (this.savedAmount !== undefined) {
             if (typeof this.savedAmount !== 'number' || this.savedAmount < 0) {
                 errors.push('savedAmount must be a non-negative number');
+            }
+        }
+        if (this.addSavings !== undefined) {
+            if (!Number.isFinite(this.addSavings)) {
+                errors.push('addSavings must be a number');
+            } else if (this.savedAmount !== undefined) {
+                errors.push('Send savedAmount or addSavings, not both');
             }
         }
         if (this.achieve !== undefined && ![0, 1].includes(this.achieve)) {

@@ -1937,6 +1937,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price }` |
 | GET | `/api/goal/goals` | 60/min | ✓ | List all goals with progress percentage |
 | GET | `/api/goal/goal/:id` | 60/min | ✓ | Goal detail with savings projection |
+| PATCH | `/api/goal/:id` | 30/min | ✓ | Update `description`, `price`, `savedAmount` or `achieve`. `addSavings` adds to the saved amount instead of replacing it, may be negative, and never takes it below 0; sent together with `savedAmount` it is a 400. A goal is achieved when the saved amount covers the price, and stops being achieved when the saved amount drops or the price rises past it |
+| DELETE | `/api/goal/:id` | 20/min | ✓ | Delete a goal |
 
 ### Profile
 

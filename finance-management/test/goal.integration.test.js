@@ -122,6 +122,70 @@ describe('Goal Integration Tests', () => {
         });
     });
 
+    describe('PATCH /api/goal/:id', () => {
+        const create = (over = {}) => Goal.create({ user: userId, description: 'Laptop', price: 100, savedAmount: 40, ...over });
+        const patch = (id, body) => chai.request(server).patch(`/api/goal/${id}`).set('Cookie', authCookie).send(body);
+        const goalOf = (res) => res.body.data.goal;
+
+        it('adds to what is saved', async () => {
+            const goal = await create();
+            const res = await patch(goal._id, { addSavings: 10.25 });
+            expect(res).to.have.status(200);
+            expect(goalOf(res)).to.include({ savedAmount: 50.25, progress: 50, achieve: 0, description: 'Laptop', price: 100 });
+            expect(goalOf(res).updatedAt).to.not.equal(goal.updatedAt.toISOString());
+        });
+
+        it('keeps every one of several additions sent together', async () => {
+            const goal = await create({ savedAmount: 0 });
+            await Promise.all(Array.from({ length: 10 }, () => patch(goal._id, { addSavings: 0.1 })));
+            expect((await Goal.findById(goal._id).lean()).savedAmount).to.equal(1);
+        });
+
+        it('takes money out but never below zero', async () => {
+            const goal = await create();
+            expect(goalOf(await patch(goal._id, { addSavings: -15 })).savedAmount).to.equal(25);
+            expect(goalOf(await patch(goal._id, { addSavings: -500 })).savedAmount).to.equal(0);
+        });
+
+        it('reaches the goal, and leaves it when money is taken out again', async () => {
+            const goal = await create();
+            expect(goalOf(await patch(goal._id, { addSavings: 60 })).achieve).to.equal(1);
+            expect(goalOf(await patch(goal._id, { addSavings: -1 })).achieve).to.equal(0);
+        });
+
+        it('is no longer reached when the saved amount drops or the price rises', async () => {
+            const lowered = await create({ savedAmount: 100, achieve: 1 });
+            expect(goalOf(await patch(lowered._id, { savedAmount: 30 })).achieve).to.equal(0);
+            const raised = await create({ savedAmount: 100, achieve: 1 });
+            expect(goalOf(await patch(raised._id, { price: 250 })).achieve).to.equal(0);
+        });
+
+        it('leaves a goal ticked by hand alone when nothing about its money changes', async () => {
+            const goal = await create({ achieve: 1 });
+            expect(goalOf(await patch(goal._id, {})).achieve).to.equal(1);
+            const res = await patch(goal._id, { description: 'New laptop', price: 100, savedAmount: 40 });
+            expect(goalOf(res)).to.include({ achieve: 1, description: 'New laptop' });
+        });
+
+        it('stores a name that starts with a dollar sign as it was typed', async () => {
+            const goal = await create();
+            expect(goalOf(await patch(goal._id, { description: '$price jar', addSavings: 1 })).description).to.equal('$price jar');
+        });
+
+        it('refuses an addition it cannot apply', async () => {
+            const goal = await create();
+            for (const body of [{ addSavings: '10' }, { addSavings: null }, { addSavings: 10, savedAmount: 5 }]) {
+                expect(await patch(goal._id, body), JSON.stringify(body)).to.have.status(400);
+            }
+            expect((await Goal.findById(goal._id).lean()).savedAmount).to.equal(40);
+        });
+
+        it('answers 404 for a goal of someone else', async () => {
+            const goal = await create({ user: new Goal()._id });
+            expect(await patch(goal._id, { addSavings: 10 })).to.have.status(404);
+        });
+    });
+
     describe('GET /api/goal/goals', () => {
         beforeEach(async () => {
             await Goal.create([

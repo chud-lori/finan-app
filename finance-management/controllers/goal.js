@@ -1,5 +1,6 @@
 const Goal = require('../models/goal.model');
 const cache = require('../helpers/cache');
+const { toCents } = require('../helpers/toCents');
 const {
     AddGoalRequestDTO,
     UpdateGoalRequestDTO,
@@ -63,23 +64,32 @@ const updateGoal = async (req, res) => {
             return res.status(400).json(BaseResponseDTO.error('Validation failed', errors));
         }
 
-        const patch = {};
-        if (dto.savedAmount !== undefined) patch.savedAmount = dto.savedAmount;
-        if (dto.achieve !== undefined)     patch.achieve = dto.achieve;
-        if (dto.description !== undefined) patch.description = dto.description.trim();
-        if (dto.price !== undefined)       patch.price = dto.price;
+        const saved = { $ifNull: ['$savedAmount', 0] };
+        const nextSaved = dto.addSavings !== undefined
+            ? { $max: [0, { $round: [{ $add: [saved, toCents(dto.addSavings)] }, 2] }] }
+            : dto.savedAmount ?? saved;
+        const nextPrice = dto.price ?? '$price';
 
-        if (patch.savedAmount !== undefined && patch.achieve === undefined) {
-            const existing = await Goal.findOne({ _id: req.params.id, user: req.user.id }).select('price');
-            if (!existing) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
-            const targetPrice = patch.price ?? existing.price;
-            if (patch.savedAmount >= targetPrice) patch.achieve = 1;
+        const set = { savedAmount: nextSaved };
+        // $literal, because a name that starts with a dollar sign would be read as a field.
+        if (dto.description !== undefined) set.description = { $literal: dto.description.trim() };
+        if ([dto.savedAmount, dto.addSavings, dto.price].some(v => v !== undefined)) {
+            set.price = nextPrice;
+            set.achieve = { $switch: {
+                branches: [
+                    { case: { $gte: [nextSaved, nextPrice] }, then: 1 },
+                    { case: { $or: [{ $lt: [nextSaved, saved] }, { $gt: [nextPrice, '$price'] }] }, then: 0 },
+                ],
+                default: { $ifNull: ['$achieve', 0] },
+            } };
         }
+        if (dto.achieve !== undefined) set.achieve = dto.achieve;
 
+        // One update from the stored amounts, so additions sent together all count.
         const goal = await Goal.findOneAndUpdate(
             { _id: req.params.id, user: req.user.id },
-            { $set: patch },
-            { returnDocument: 'after', runValidators: true }
+            [{ $set: set }],
+            { returnDocument: 'after', updatePipeline: true }
         );
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
 
