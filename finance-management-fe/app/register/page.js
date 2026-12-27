@@ -102,15 +102,16 @@ export default function RegisterPage() {
           {/* Card */}
           {!registered && <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
             {error && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+              <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Full name</label>
+                <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-1.5">Full name</label>
                 <input
+                  id="name"
                   type="text"
                   required
                   value={form.name}
@@ -122,8 +123,9 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
+                <label htmlFor="username" className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
                 <input
+                  id="username"
                   type="text"
                   required
                   value={form.username}
@@ -134,8 +136,9 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
+                <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1.5">Email</label>
                 <input
+                  id="email"
                   type="email"
                   required
                   value={form.email}
@@ -146,9 +149,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+                <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
                 <div className="relative">
                   <input
+                    id="password"
                     type={showPw ? 'text' : 'password'}
                     required
                     minLength={8}
@@ -157,7 +161,7 @@ export default function RegisterPage() {
                     className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                     placeholder="min. 8 characters"
                   />
-                  <button type="button" onClick={() => setShowPw(v => !v)} tabIndex={-1}
+                  <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors">
                     {showPw ? (
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -174,9 +178,10 @@ export default function RegisterPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Confirm password</label>
+                <label htmlFor="confirm" className="block text-sm font-medium text-gray-700 mb-1.5">Confirm password</label>
                 <div className="relative">
                   <input
+                    id="confirm"
                     type={showConfirm ? 'text' : 'password'}
                     required
                     value={form.confirm}
@@ -184,7 +189,7 @@ export default function RegisterPage() {
                     className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                     placeholder="••••••••"
                   />
-                  <button type="button" onClick={() => setShowConfirm(v => !v)} tabIndex={-1}
+                  <button type="button" onClick={() => setShowConfirm(v => !v)} aria-label={showConfirm ? 'Hide confirmed password' : 'Show confirmed password'}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors">
                     {showConfirm ? (
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

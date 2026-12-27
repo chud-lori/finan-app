@@ -14,6 +14,8 @@ import Tooltip from '@/components/Tooltip';
 import BalanceCard from '@/components/BalanceCard';
 import MoneyInput from '@/components/MoneyInput';
 import { useToast } from '@/components/ToastContext';
+import ConfirmModal from '@/components/ConfirmModal';
+import useEscape from '@/components/useEscape';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import BannerSlot from '@/components/BannerSlot';
 import LoadFailed from '@/components/LoadFailed';
@@ -60,7 +62,10 @@ function buildMonthOptions(activeMonths) {
 function MonthPicker({ value, options, onChange }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const buttonRef = useRef(null);
   const listRef = useRef(null);
+
+  useEscape(open, () => setOpen(false), buttonRef);
 
   useEffect(() => {
     if (!open) return;
@@ -80,7 +85,9 @@ function MonthPicker({ value, options, onChange }) {
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={buttonRef}
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(v => !v)}
         className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-sm font-medium transition-all focus:outline-none focus:ring-2 focus:ring-teal-500 ${
           open ? 'border-teal-400 bg-teal-50 text-teal-700' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
@@ -186,6 +193,7 @@ function Pagination({ page, totalPages, total, limit, onPage }) {
           ) : (
             <button
               key={p}
+              aria-current={p === page ? 'page' : undefined}
               onClick={() => onPage(p)}
               className={`w-8 h-8 rounded-lg border text-xs font-medium transition-colors ${
                 p === page
@@ -215,6 +223,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
   const [deleting, setDeleting] = useState(null);
+  const [toDelete, setToDelete] = useState(null);
 
   const [month, setMonth] = useState(() => {
     const n = new Date();
@@ -383,11 +392,13 @@ export default function DashboardPage() {
 
   const handleMonthChange = (val) => { setMonth(val); setPage(1); };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this transaction?')) return;
+  const handleDelete = async () => {
+    const id = toDelete.id || toDelete._id;
+    setToDelete(null);
     setDeleting(id);
     try {
       await deleteTransaction(id);
+      setEditingId(null);
       toast('Transaction deleted', 'info');
       await load();
     } catch (err) {
@@ -412,6 +423,7 @@ export default function DashboardPage() {
       <div className="min-h-screen bg-gray-50">
         <Navbar />
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
+          <h1 className="sr-only">Dashboard</h1>
 
           <BannerSlot />
 
@@ -425,7 +437,7 @@ export default function DashboardPage() {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
               <BalanceCard balance={data.balance?.amount ?? 0} checking={checkingBalance} onCheck={setCheckingBalance} onSaved={load} />
-              <StatCard label="Income this month" value={formatAmount(income)} icon="📈"
+              <StatCard label="Income this month" value={formatAmount(income)}
                 tip="Total income transactions recorded in the selected month." />
               <BudgetCard expense={expense} budget={budget} perDay={perDay} month={month} onSaved={load} />
             </div>
@@ -469,6 +481,7 @@ export default function DashboardPage() {
                 />
                 <Link
                   href="/add"
+                  aria-label="Add"
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition-colors shrink-0"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -495,6 +508,7 @@ export default function DashboardPage() {
                   <button
                     onClick={() => { setCategoryFilter(''); setPage(1); }}
                     className="ml-0.5 text-teal-400 hover:text-teal-600"
+                    aria-label="Clear filter"
                     title="Clear filter"
                   >✕</button>
                 </span>
@@ -511,12 +525,14 @@ export default function DashboardPage() {
                     type="text"
                     value={search}
                     onChange={(e) => handleSearchChange(e.target.value)}
+                    aria-label="Search description"
                     placeholder="Search description…"
                     className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
                   />
                   {search && (
                     <button
                       onClick={() => handleSearchChange('')}
+                      aria-label="Clear search"
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
                     >
                       ✕
@@ -618,6 +634,7 @@ export default function DashboardPage() {
                           autoFocus
                           value={editValues.description}
                           onChange={e => setEditValues(v => ({ ...v, description: e.target.value }))}
+                          aria-label="Description"
                           placeholder="Description"
                           className="w-full text-base border border-teal-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"
                         />
@@ -626,6 +643,7 @@ export default function DashboardPage() {
                             select past the card's right edge. */}
                         <input
                           type="datetime-local"
+                          aria-label="Date and time"
                           value={editValues.time || ''}
                           onChange={e => setEditValues(v => ({ ...v, time: e.target.value }))}
                           className="w-full text-base border border-teal-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
@@ -639,6 +657,7 @@ export default function DashboardPage() {
                             className="flex-1 min-w-0 text-base border border-teal-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500"
                           />
                           <select
+                            aria-label="Category"
                             value={editValues.category}
                             onChange={e => setEditValues(v => ({ ...v, category: e.target.value }))}
                             className="flex-1 min-w-0 truncate text-base border border-teal-300 rounded-lg px-2 py-2 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
@@ -658,11 +677,15 @@ export default function DashboardPage() {
                             Cancel
                           </button>
                         </div>
+                        <button onClick={() => setToDelete(t)} disabled={deleting === tid} aria-label={`Delete ${t.description}`}
+                          className="w-full py-2 rounded-lg text-red-600 text-sm font-medium hover:bg-red-50 disabled:opacity-50">
+                          {deleting === tid ? 'Deleting…' : 'Delete'}
+                        </button>
                       </div>
                     );
                   }
                   return (
-                    <SwipeToDelete key={tid} onDelete={() => handleDelete(tid)} disabled={deleting === tid}>
+                    <SwipeToDelete key={tid} onDelete={() => setToDelete(t)} disabled={deleting === tid}>
                       <div className="flex items-center gap-3 px-4 py-3 bg-white dark:bg-slate-800 active:bg-gray-50">
                         {/* Type stripe */}
                         <div className={`w-1 self-stretch rounded-full shrink-0 ${t.type === 'income' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
@@ -726,6 +749,7 @@ export default function DashboardPage() {
                             {isEditing ? (
                               <input
                                 autoFocus
+                                aria-label="Description"
                                 value={editValues.description}
                                 onChange={e => setEditValues(v => ({ ...v, description: e.target.value }))}
                                 onKeyDown={e => { if (e.key === 'Enter') saveEdit(tid); if (e.key === 'Escape') cancelEdit(); }}
@@ -743,6 +767,7 @@ export default function DashboardPage() {
                           <td className="px-3 sm:px-5 py-3 text-gray-500 hidden sm:table-cell">
                             {isEditing ? (
                               <select
+                                aria-label="Category"
                                 value={editValues.category}
                                 onChange={e => setEditValues(v => ({ ...v, category: e.target.value }))}
                                 className="text-xs border border-teal-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
@@ -788,6 +813,7 @@ export default function DashboardPage() {
                             {isEditing ? (
                               <input
                                 type="datetime-local"
+                                aria-label="Date and time"
                                 value={editValues.time || ''}
                                 onChange={e => setEditValues(v => ({ ...v, time: e.target.value }))}
                                 onKeyDown={e => { if (e.key === 'Enter') saveEdit(tid); if (e.key === 'Escape') cancelEdit(); }}
@@ -804,7 +830,7 @@ export default function DashboardPage() {
                                   className="px-2 py-1 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700 disabled:opacity-50">
                                   {editSaving ? '…' : 'Save'}
                                 </button>
-                                <button onClick={cancelEdit}
+                                <button onClick={cancelEdit} aria-label="Cancel"
                                   className="px-2 py-1 rounded-lg text-gray-500 text-xs hover:bg-gray-100">✕</button>
                               </div>
                             ) : (
@@ -823,7 +849,7 @@ export default function DashboardPage() {
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                                   </svg>
                                 </button>
-                                <button onClick={() => handleDelete(tid)} disabled={deleting === tid}
+                                <button onClick={() => setToDelete(t)} disabled={deleting === tid} aria-label={`Delete ${t.description}`}
                                   className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors disabled:opacity-40"
                                   title="Delete">
                                   {deleting === tid ? (
@@ -858,19 +884,26 @@ export default function DashboardPage() {
           </div>
         </main>
       </div>
+      {toDelete && (
+        <ConfirmModal
+          title="Delete this transaction?"
+          message={`${toDelete.description}, ${formatAmount(toDelete.amount)}. This cannot be undone.`}
+          confirmLabel="Delete"
+          danger
+          onCancel={() => setToDelete(null)}
+          onConfirm={handleDelete}
+        />
+      )}
     </AuthGuard>
   );
 }
 
-function StatCard({ label, value, icon, tip }) {
+function StatCard({ label, value, tip }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:p-5">
-      <div className="flex items-center justify-between mb-2 sm:mb-3">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs sm:text-sm text-gray-500 truncate">{label}</span>
-          {tip && <Tooltip text={tip} fixed />}
-        </div>
-        <span className="text-base sm:text-xl shrink-0">{icon}</span>
+      <div className="flex items-center gap-1.5 mb-2 sm:mb-3">
+        <span className="text-xs sm:text-sm text-gray-500">{label}</span>
+        {tip && <Tooltip text={tip} fixed />}
       </div>
       <div className="text-lg sm:text-xl font-bold text-gray-900 tabular-nums">{value}</div>
     </div>
@@ -945,7 +978,7 @@ function BudgetCard({ expense, budget, perDay, month, onSaved }) {
             <button onClick={handleSave} disabled={saving} className="px-2.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold hover:bg-teal-700 disabled:opacity-50 shrink-0">
               {saving ? '…' : 'Save'}
             </button>
-            <button onClick={() => setEditing(false)} className="px-2.5 py-1.5 rounded-lg text-gray-500 text-xs hover:bg-gray-100 shrink-0">✕</button>
+            <button onClick={() => setEditing(false)} aria-label="Cancel" className="px-2.5 py-1.5 rounded-lg text-gray-500 text-xs hover:bg-gray-100 shrink-0">✕</button>
           </div>
           <label className="flex items-center gap-2 cursor-pointer select-none">
             <input
