@@ -2380,7 +2380,7 @@ Two separate Sentry projects:
 
 **Frontend server:** `instrumentation.js` initialises the SDK via the Next.js instrumentation hook. Every event and trace passes through `lib/redactEvent.js`, which hides the secrets in reset, verification and unsubscribe links, in addresses and in the router's state header, and drops cookies and authorization headers.
 
-**Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser events use the same redaction and leave out the query string. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
+**Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser and server events use the same redaction, which also removes everything after `?` or `#` in an address. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
 
 A new link that carries a secret needs its path or query name in `lib/redactEvent.js`.
 

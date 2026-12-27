@@ -11,8 +11,6 @@ init({
   defaultIntegrations: false,
   integrations: [dedupeIntegration(), eventFiltersIntegration(), httpContextIntegration(), linkedErrorsIntegration()],
   beforeSend: (event) => {
-    // A search or category name can be in the query.
-    if (event.request?.url) event.request.url = event.request.url.split(/[?#]/)[0];
     if (event.request?.headers) delete event.request.headers.Referer;
     return redactEvent(event);
   },
