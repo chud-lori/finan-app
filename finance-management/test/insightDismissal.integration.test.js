@@ -330,7 +330,8 @@ describe('Insight dismissals', () => {
                 .set('Cookie', other.cookie)
                 .send({ kind: 'category-top-expense', subject: 'gadgets', reason: 'expected' });
 
-            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie);
+            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie)
+                .send({ currentPassword: 'password123' });
 
             expect(res).to.have.status(200);
             expect(await InsightDismissal.countDocuments({ user: userId })).to.equal(0);

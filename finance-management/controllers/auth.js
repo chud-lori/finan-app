@@ -337,6 +337,17 @@ const verifyGoogleToken = async (req, res) => {
 const deleteAccount = async (req, res) => {
     try {
         const userId = req.user.id;
+        const { currentPassword } = req.body;
+
+        const user = await User.findById(userId).select('password');
+        if (user?.password) {
+            // 400 rather than 401, which the frontend reads as a session that has ended.
+            if (typeof currentPassword !== 'string' || !currentPassword) {
+                return res.status(400).json(BaseResponseDTO.error('Current password is required'));
+            }
+            const isMatch = await bcrypt.compare(currentPassword, user.password);
+            if (!isMatch) return res.status(400).json(BaseResponseDTO.error('Current password is incorrect'));
+        }
 
         // Every user-scoped collection must be listed here, or the "all data deleted" promise is false.
         const userScopedModels = [

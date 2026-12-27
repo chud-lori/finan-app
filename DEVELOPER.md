@@ -1940,7 +1940,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 
 `services/recapEmail.js` picks verified users who have a story to play (3 complete months, the same default year as the endpoint) and have not turned off `Preference.announcementEmails`. The email carries no amounts. Each send writes an `EmailReport` with the key `recap-YYYY`, so running it again reaches only people who were missed, and one sent in December is not sent again in January. It pauses between emails and stops after three refusals in a row, which is what a used-up daily limit looks like.
 
-| DELETE | `/api/auth/account` | 3/min | ✓ | Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
+| DELETE | `/api/auth/account` | 3/min | ✓ | Body: `{ currentPassword }`, required when the account has a password; missing or wrong answers 400 and deletes nothing. Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
 | POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
 | POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
 

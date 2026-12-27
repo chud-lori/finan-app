@@ -129,8 +129,9 @@ export const resendVerification = (email) =>
     body: JSON.stringify({ email }),
   }).then(handleResponse);
 
-export const deleteAccount = () =>
-  apiFetch('/api/auth/account', { method: 'DELETE' });
+/** @param {string} [currentPassword] */
+export const deleteAccount = (currentPassword) =>
+  apiFetch('/api/auth/account', { method: 'DELETE', body: JSON.stringify({ currentPassword }) });
 
 /** @param {Record<string, any>} body */
 export const changePassword = (body) =>

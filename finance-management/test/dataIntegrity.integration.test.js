@@ -208,7 +208,8 @@ describe('Data integrity regressions', () => {
 
             const res = await chai.request(server)
                 .delete('/api/auth/account')
-                .set('Cookie', cookie);
+                .set('Cookie', cookie)
+                .send({ currentPassword: creds.password });
             expect(res).to.have.status(200);
 
             const leftovers = {};
