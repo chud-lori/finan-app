@@ -1343,7 +1343,7 @@ The job reads four repository secrets: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USE
 # Same output path, but on your laptop.
 ```
 
-The script uses `mongodump`'s live archive stream — no container downtime needed. It logs in with the root user the mongo container was started with. In `.env`, only a short list of plain settings keeps its value (`NODE_ENV`, the public URLs, the sender addresses, `MONGO_ROOT_USER`, `IMAGE_TAG`). Every other value becomes `<redacted>`, `DB_URI` included because it holds the database password, and comments are dropped. `docker-compose.yml` is copied as it is, so keep secrets out of it.
+The script uses `mongodump`'s live archive stream, so no container downtime is needed. It logs in with the root user the mongo container was started with. In `.env`, only a short list of plain settings keeps its value (`NODE_ENV`, the public URLs, the sender addresses, `MONGO_ROOT_USER`, `IMAGE_TAG`). Every other value becomes `<redacted>`, `DB_URI` included because it holds the database password, and comments are dropped. `docker-compose.yml` is copied as it is, so keep secrets out of it.
 
 ### What's in the tarball
 
@@ -2369,11 +2369,11 @@ The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance
 
 Two workflows in `.github/workflows/`:
 
-**`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
+**`ci.yml`** runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
 
 **`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. The deploy job then restarts the server over SSH and fails if the backend does not become ready (see [Deploy over SSH](#deploy-over-ssh)).
 
-**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — the server keeps its own copy of the compose file, so make the same edit there and run `docker compose up -d`.
+**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild. The server keeps its own copy of the compose file, so make the same edit there and run `docker compose up -d`.
 
 ---
 
