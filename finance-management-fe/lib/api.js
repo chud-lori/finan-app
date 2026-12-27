@@ -488,3 +488,12 @@ export const tagProjectTransactions = (id, body) =>
     method: 'POST',
     body: JSON.stringify(body),
   });
+
+/** @param {string} id @param {number} page @param {number} limit */
+export const getProjectTransactions = (id, page, limit) =>
+  apiFetch(`/api/projects/${id}/transactions?page=${page}&limit=${limit}`);
+
+// Takes the entry out of the project only. The transaction itself is not changed.
+/** @param {string} id @param {string} transactionId */
+export const untagProjectTransaction = (id, transactionId) =>
+  apiFetch(`/api/projects/${id}/tag/${transactionId}`, { method: 'DELETE' });
