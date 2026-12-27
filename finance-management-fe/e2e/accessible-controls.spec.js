@@ -65,7 +65,8 @@ test.describe('with a keyboard', () => {
     const search = page.getByRole('textbox', { name: 'Search categories' });
     await expect(search).toBeFocused();
     await search.fill('gro');
-    await search.press('Enter');
+    await search.press('ArrowDown');
+    await page.keyboard.press('Enter');
     const chosen = page.getByRole('button', { name: 'Groceries' });
     await expect(chosen).toBeFocused();
 
@@ -91,6 +92,42 @@ test.describe('with a keyboard', () => {
     await page.getByRole('textbox', { name: 'Search categories' }).fill('car');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('button', { name: 'Car', exact: true })).toBeFocused();
+  });
+
+  test('Enter creates what was typed, and arrow keys choose a match', async ({ page }) => {
+    await serve(page, { '/transaction/category': { categories: ['carpet', 'pet food'] } });
+    await page.goto('/add');
+    const search = page.getByRole('textbox', { name: 'Search categories' });
+    await page.getByRole('button', { name: /Select or create a category/ }).press('Enter');
+    await search.fill('pet');
+    await page.keyboard.press('Enter');
+    const pet = page.getByRole('button', { name: 'Pet', exact: true });
+    await expect(pet).toBeFocused();
+
+    await page.getByRole('button', { name: 'Clear category' }).press('Enter');
+    await page.getByRole('button', { name: /Select or create a category/ }).press('Enter');
+    await search.fill('pet');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('button', { name: 'Pet Food' })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect(search).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Carpet' })).toBeFocused();
+  });
+
+  test('Escape closes a hovered help tip and leaves focus where it was', async ({ page }) => {
+    await serve(page);
+    await page.goto('/dashboard');
+    const search = page.getByPlaceholder('Search description…');
+    await search.focus();
+    await page.getByRole('button', { name: 'More info' }).first().hover();
+    await expect(page.getByRole('tooltip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(search).toBeFocused();
   });
 
   test('the delete account dialog keeps focus, closes on Escape and gives focus back', async ({ page }) => {
@@ -238,6 +275,101 @@ test.describe('on a phone', () => {
     await expect(label).toBeVisible();
     expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   });
+});
+
+/** @param {import('@playwright/test').Page} page @param {string} name @param {boolean} isMobile */
+async function askToDelete(page, name, isMobile) {
+  if (isMobile) await page.getByRole('button', { name: `Edit ${name}` }).filter({ visible: true }).click();
+  await page.getByRole('button', { name: `Delete ${name}` }).filter({ visible: true }).click();
+}
+
+/** Keeps every delete waiting until the returned function is called. @param {import('@playwright/test').Page} page */
+async function holdDeletes(page) {
+  /** @type {() => void} */
+  let release = () => {};
+  const released = new Promise((done) => { release = () => done(undefined); });
+  await page.route(/\/api\/transaction\/t\d$/, async (route) => { await released; await route.fallback(); });
+  return release;
+}
+
+test('a double tap on Delete does not answer the dialog it opens', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sent = await serve(page);
+  await page.goto('/dashboard');
+  /** @param {{ x: number, y: number }} at */
+  const tap = ({ x, y }) => (hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  /** @param {import('@playwright/test').Locator} control */
+  const middle = async (control) => {
+    const box = await control.boundingBox();
+    if (!box) throw new Error('not on screen');
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const dialog = page.getByRole('dialog');
+  await askToDelete(page, 'Lunch', true);
+  const confirm = dialog.getByRole('button', { name: 'Delete' });
+  const onConfirm = await middle(confirm);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const onOpener = await middle(page.getByRole('button', { name: 'Delete Lunch' }).filter({ visible: true }));
+
+  for (const second of [onConfirm, { x: 195, y: 20 }]) {
+    await tap(onOpener);
+    await expect(dialog).toBeVisible();
+    for (let i = 0; i < 5; i++) { await page.waitForTimeout(150); await tap(second); }
+    await expect(dialog).toBeVisible();
+    expect(sent).toEqual([]);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await tap(onOpener);
+  await confirm.click();
+  await expect.poll(() => sent).toEqual(['DELETE /transaction/t1']);
+});
+
+test('a finished delete leaves the form of another entry open', async ({ page, isMobile }) => {
+  await serve(page);
+  const release = await holdDeletes(page);
+  await page.goto('/dashboard');
+  await askToDelete(page, 'Lunch', isMobile);
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Edit Bus' }).filter({ visible: true }).click();
+  const description = page.getByRole('textbox', { name: 'Description', exact: true }).filter({ visible: true });
+  await description.fill('Bus to work');
+  release();
+  await expect(page.getByText('Transaction deleted')).toBeVisible();
+  await expect(description).toHaveValue('Bus to work');
+});
+
+test('a message that arrives while a dialog is open can be read and dismissed', async ({ page, isMobile }) => {
+  await serve(page);
+  const release = await holdDeletes(page);
+  await page.goto('/dashboard');
+  await askToDelete(page, 'Lunch', isMobile);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await askToDelete(page, 'Bus', isMobile);
+  await expect(dialog).toContainText('Bus');
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'Transaction deleted' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss' }).click({ timeout: 2000 });
+  await expect(page.getByText('Transaction deleted')).toHaveCount(0);
+  await expect(dialog).toContainText('Bus');
+});
+
+test('the delete account dialog stays open while the account is being deleted', async ({ page }) => {
+  await serve(page);
+  await page.route(/\/api\/auth\/account$/, () => {});
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete account' });
+  await dialog.getByLabel(/to confirm/).fill('sam');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+  }
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((node) => node.matches(':modal'))).toBe(true);
 });
 
 for (const [saved, first] of [['monday', 'Mo'], ['sunday', 'Su']]) {
