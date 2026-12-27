@@ -48,8 +48,9 @@ const TransactionSchema = new Schema({
     timestamps: true
  });
 
-TransactionSchema.index({ user: 1, time: -1 });
-TransactionSchema.index({ user: 1, type: 1, time: -1 });
+// _id breaks ties between equal times, so a page boundary never repeats or hides an entry.
+TransactionSchema.index({ user: 1, time: -1, _id: -1 });
+TransactionSchema.index({ user: 1, type: 1, time: -1, _id: -1 });
 
 const Transaction = mongoose.model("Transaction", TransactionSchema);
 

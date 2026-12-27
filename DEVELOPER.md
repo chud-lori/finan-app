@@ -550,8 +550,10 @@ Collection: transactions
 | `updatedAt` | Date | auto | |
 
 **Indexes:**
-- `{ user: 1, time: -1 }` — dashboard list, analytics, anomalies
-- `{ user: 1, type: 1, time: -1 }` — expense-only queries
+- `{ user: 1, time: -1, _id: -1 }`: dashboard list, analytics, anomalies. `_id` breaks ties between equal times so pages never overlap
+- `{ user: 1, type: 1, time: -1, _id: -1 }`: expense-only queries
+
+The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
 
 ---
 
@@ -1564,6 +1566,8 @@ bun run test:file test/auth.integration.test.js   # one file
 | `app.integration.test.js` | CORS, security headers, 404 handling, Swagger availability |
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
+| `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
+| `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
@@ -1791,7 +1795,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 | `get_ledger_range` | total count, first/last date, how many export pages it will take |
 | `export_transactions` | the whole ledger for analysis, oldest first, cursor-paged |
 
-`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's timestamp, not a numeric offset** — an offset skips or repeats rows when the ledger changes mid-walk. `get_ledger_range` exists so a caller can size the job before starting it.
+`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's time and id, not a numeric offset**: an offset skips or repeats rows when the ledger changes mid-walk, and a time alone skips rows that share it. `get_ledger_range` exists so a caller can size the job before starting it.
 
 Everything a tool returns travels to the model provider, so **`list_transactions` and `export_transactions` withhold `description` unless `include_descriptions: true` is passed.** Amounts and categories are aggregate-ish; free-text descriptions carry merchant names, people and places. Spend figures exclude savings-group outflow via `getSavingsCategoryNames`, so a tool cannot disagree with the app.
 
@@ -1870,8 +1874,8 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/transaction` | 30/min | ✓ | Add transaction; body: `{ description, amount, category, type, time, transaction_timezone, currency? }` |
-| GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search |
-| PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
+| GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
+| PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction, measured from the values the update itself replaced, so overlapping edits stay correct; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
 | DELETE | `/api/transaction/:id` | — | ✓ | Delete transaction; balance updated atomically |
 | GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group` |
 | GET | `/api/transaction/merchants` | 60/min | ✓ | Top merchants for a period; query: `?year=YYYY&month=M&limit=N&tz=` (`month` omitted = whole year, `limit` defaults to 12 and is clamped to 50). Returns `{ merchants[], oneOff, total, merchantCount, year, month, limit }`. Merchants are grouped on read by the shared `merchantKey()`, savings-group outflow is excluded, and single-transaction merchants are collapsed into `oneOff` — see Merchant analytics |
@@ -1902,7 +1906,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | `Title` or `Description` | description | sanitized |
 | `Amount` | amount | strips a currency prefix and spaces, then resolves the decimal separator: the later of `.` and `,` when both appear, a lone separator before one, two or four-plus digits. A lone separator before exactly three digits stays a thousands separator, so `1.234` reads as one thousand two hundred and thirty four |
 | `Type` | type | anything not `income` treated as `expense` |
-| `Category` | category | created if not exists |
+| `Category` | category | created if not exists, only for a row that passes every check. An empty name or one over 100 characters is a row error |
 | `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
 | `Timezone` | transaction_timezone | IANA, defaults to `Asia/Jakarta` |
 | `Currency` | currency | three-letter code; falls back to the user's `Preference.currency` |

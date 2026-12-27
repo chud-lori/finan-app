@@ -26,7 +26,7 @@ const classifyAll = async (req, res) => {
             .filter(([, r]) => r.group && r.group !== 'other')
             .map(([name, r]) => ({
                 updateOne: {
-                    filter: { user: userId, name },
+                    filter: { user: userId, name, groupOverridden: { $ne: true } },
                     update: { $set: { group: r.group, groupConfidence: r.confidence } },
                 },
             }));
