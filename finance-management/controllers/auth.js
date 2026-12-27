@@ -160,7 +160,15 @@ const registerUser = async (req, res, next) => {
   }
 }
 
+// Counted before the slow comparison, so tries sent together cannot all pass the check.
+const spendLoginTry = (key) => {
+  if (!limiter.peek(key, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) return false;
+  limiter.check(key, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
+  return true;
+};
+
 const loginUser = async (req, res, next) => {
+  let refundKey = null; // Every outcome except a wrong password gives the try back.
   try {
     const loginDTO = new LoginRequestDTO(req.body);
     // Never log the raw identifier — failed logins would funnel guessed PII into the log files.
@@ -170,11 +178,12 @@ const loginUser = async (req, res, next) => {
     }
 
     // Checked before the lookup so a throttled identifier cannot be told apart
-    // from an unthrottled one, and recorded only on a failed credential check.
+    // from an unthrottled one, and kept only on a failed credential check.
     const throttleKey = loginThrottleKey(loginDTO.identifier);
-    if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
+    if (!spendLoginTry(throttleKey)) {
       return res.status(429).json(BaseResponseDTO.error(TOO_MANY_FAILURES_MESSAGE));
     }
+    refundKey = throttleKey;
 
     // Anti-enumeration: "no such user" and "wrong password" must return the same generic 401.
     const isEmail = loginDTO.identifier.includes('@');
@@ -183,7 +192,7 @@ const loginUser = async (req, res, next) => {
       : await User.findOne({ username: loginDTO.identifier });
 
     const invalid = () => {
-      limiter.check(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
+      refundKey = null;
       logger.warn('Auth Login: invalid credentials');
       return res.status(401).json(BaseResponseDTO.error('Invalid credentials'));
     };
@@ -228,6 +237,8 @@ const loginUser = async (req, res, next) => {
 
   } catch (error) {
     fail(res, error);
+  } finally {
+    if (refundKey) limiter.refund(refundKey);
   }
 }
 
@@ -254,13 +265,13 @@ const confirmLinkPassword = async (user, password) => {
     throw new LinkRefused(409, 'LINK_PASSWORD_REQUIRED', 'Enter the password of your existing account to connect Google.');
   }
   const throttleKey = loginThrottleKey(user.email);
-  if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
+  if (!spendLoginTry(throttleKey)) {
     throw new LinkRefused(429, 'LINK_THROTTLED', TOO_MANY_FAILURES_MESSAGE);
   }
   if (!await bcrypt.compare(password, user.password)) {
-    limiter.check(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
     throw new LinkRefused(401, 'LINK_PASSWORD_INCORRECT', 'That password is not correct.');
   }
+  limiter.refund(throttleKey);
 };
 
 const findOrCreateGoogleUser = async (googleId, email, name, password) => {
@@ -269,7 +280,7 @@ const findOrCreateGoogleUser = async (googleId, email, name, password) => {
 
   user = await User.findOne({ email });
   if (user) {
-    if (user.password && user.emailVerified !== false && !user.googleId) await confirmLinkPassword(user, password);
+    if (user.password && user.emailVerified !== false) await confirmLinkPassword(user, password);
     user.googleId = googleId;
     // A password on an address nobody proved belongs to them was set by whoever
     // registered first, so proving the address now retires that credential.
@@ -597,10 +608,12 @@ const resetPassword = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hash = await bcrypt.hash(newPassword, salt);
 
-    await User.findByIdAndUpdate(record.user, {
+    const user = await User.findByIdAndUpdate(record.user, {
         password: hash,
         $inc: { tokenVersion: 1 },
     });
+    // Failures against the old password should not keep its owner out.
+    if (user) [user.email, user.username].forEach((name) => limiter.clear(loginThrottleKey(name)));
     await Session.deleteMany({ user: record.user });
     // A connector token outlives a session, so recovery has to cut it too.
     await OAuthToken.updateMany({ user: record.user, revokedAt: null }, { revokedAt: new Date() });

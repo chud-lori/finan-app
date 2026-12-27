@@ -5,6 +5,7 @@ const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const server = require('./server');
+const limiter = require('../middleware/rateLimit');
 const { findOrCreateGoogleUser } = require('../controllers/auth');
 const PasswordReset = require('../models/passwordReset.model');
 const Session = require('../models/session.model');
@@ -72,6 +73,7 @@ describe('POST /api/auth/google/verify for an account with a password', () => {
         });
     });
     after(() => { OAuth2Client.prototype.verifyIdToken = verifyIdToken; });
+    beforeEach(() => limiter.clear(`login:${EMAIL}`));
 
     const google = (body = {}) => chai.request(server).post('/api/auth/google/verify').send({ credential: 'signed', ...body });
     const login = (password) => chai.request(server).post('/api/auth/login').send({ identifier: EMAIL, password });
@@ -164,5 +166,49 @@ describe('POST /api/auth/google/verify for an account with a password', () => {
             expect(await google()).to.have.status(409);
         });
         expect((await stored()).googleId).to.equal(undefined);
+    });
+
+    it('counts tries that arrive together against the same budget', async () => {
+        await makeUser({ emailVerified: true });
+        await withLimits(async () => {
+            for (const attempt of [(password) => google({ password }), login]) {
+                limiter.clear(`login:${EMAIL}`);
+                const statuses = (await Promise.all(Array.from({ length: 9 }, () => attempt('wrong')))).map((r) => r.status);
+                expect(statuses.filter((status) => status === 401)).to.have.length(5);
+                expect(statuses.filter((status) => status === 429)).to.have.length(4);
+            }
+        });
+    });
+
+    it('spends nothing on a correct password', async () => {
+        await makeUser({ emailVerified: true });
+        await withLimits(async () => {
+            for (let i = 0; i < 7; i++) expect(await login('password123')).to.have.status(200);
+            expect(await google({ password: 'password123' })).to.have.status(200);
+        });
+        expect(limiter._buckets.get(`login:${EMAIL}`)).to.deep.equal([]);
+    });
+
+    it('starts a fresh budget after a password reset', async () => {
+        const user = await makeUser({ emailVerified: true });
+        const token = 'b'.repeat(64);
+        await PasswordReset.create({
+            user: user._id, tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+            expiresAt: new Date(Date.now() + 60_000),
+        });
+        await withLimits(async () => {
+            for (let i = 0; i < 5; i++) expect(await login('wrong')).to.have.status(401);
+            expect(await chai.request(server).post('/api/auth/reset-password').send({ token, newPassword: 'chosen-again-1' })).to.have.status(200);
+            expect(await google({ password: 'chosen-again-1' })).to.have.status(200);
+        });
+    });
+
+    it('asks for the password before replacing another Google account', async () => {
+        await makeUser({ emailVerified: true, googleId: 'google-sub-old' });
+
+        expect(await google()).to.have.status(409);
+        expect((await stored()).googleId).to.equal('google-sub-old');
+        expect(await google({ password: 'password123' })).to.have.status(200);
+        expect((await stored()).googleId).to.equal(SUB);
     });
 });
