@@ -3,7 +3,7 @@ const User = require('../models/user.model');
 const Goal = require('../models/goal.model');
 const Balance = require('../models/balance.model');
 const Transaction = require('../models/transaction.model');
-const logger = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const { computeFinancialHealth } = require('../helpers/financialHealth');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
@@ -139,8 +139,7 @@ const getGamificationSummary = async (req, res) => {
             health,
         }));
     } catch (err) {
-        logger.error(`getGamificationSummary ${req.user?.id} error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to load gamification summary'));
+        return fail(res, err, 'Failed to load gamification summary');
     }
 };
 

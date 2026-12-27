@@ -1,4 +1,5 @@
 const Layer = require('express/lib/router/layer');
+const Sentry = require('@sentry/node');
 const logger = require('./logger');
 const { BaseResponseDTO } = require('../dtos/base.dto');
 
@@ -26,4 +27,36 @@ const handleRequestError = (error, req, res, next) => {
     return res.status(500).json(BaseResponseDTO.error('Internal server error'));
 };
 
-module.exports = { handleRequestError };
+const reportError = (error, where, userId) => {
+    logger.error(`${where} failed${userId ? ` for user ${userId}` : ''}: ${error?.stack || error}`);
+    Sentry.captureException(error, { tags: { where }, user: userId ? { id: String(userId) } : undefined });
+};
+
+// For a handler's own catch block: the reason goes to the log and Sentry, never to the client.
+const fail = (res, error, message = 'Internal server error') => {
+    const { req } = res;
+    // The route pattern, because the real path can hold a token.
+    const where = `${req.method} ${req.baseUrl}${req.route?.path ?? ''}`;
+
+    // Mongoose could not read a request value as an id, a date or a number.
+    if (error?.name === 'CastError') {
+        logger.warn(`${where} refused: ${error.message}`);
+        return res.status(400).json(BaseResponseDTO.error('The request has a value that is not valid'));
+    }
+
+    reportError(error, where, req.user?.id);
+    return res.status(500).json(BaseResponseDTO.error(message));
+};
+
+const FLUSH_LIMIT_MS = 2_000;
+
+// Sentry sends in the background, so an immediate exit would lose the report.
+const reportAndExit = (error, code) => {
+    const exit = () => process.exit(code);
+    setTimeout(exit, FLUSH_LIMIT_MS);
+    console.error(error);
+    Sentry.captureException(error);
+    Sentry.flush(FLUSH_LIMIT_MS).then(exit, exit);
+};
+
+module.exports = { handleRequestError, reportError, fail, reportAndExit };
