@@ -55,7 +55,7 @@ export default function PrivacyPage() {
             <li><strong>Tencent Cloud</strong> hosts the server.</li>
             <li><strong>Cloudflare</strong> passes traffic between you and the server, and stores copies of our backups.</li>
             <li><strong>Resend</strong> delivers our emails. It receives your email address and the content of each email. If you turn on the monthly report, that includes your monthly figures.</li>
-            <li><strong>Sentry</strong> receives technical reports when something fails. We remove passwords, sign-in tokens and email addresses before a report is sent.</li>
+            <li><strong>Sentry</strong> receives technical reports when something fails. We remove passwords, sign-in tokens and cookies before a report is sent.</li>
             <li><strong>Google</strong> confirms who you are, if you sign in with Google. After that, Finan App manages your session itself.</li>
           </ul>
           <p>If you connect another app, such as an AI assistant, that app and its provider receive the financial data it asks for. You choose whether to connect one, and you can revoke it in Settings.</p>
