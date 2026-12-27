@@ -13,6 +13,7 @@ import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import { useToast } from '@/components/ToastContext';
+import AskMoney from '@/components/AskMoney';
 import CashFlowCard from '@/components/CashFlowCard';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
 import CategorySpendRow from '@/components/CategorySpendRow';
@@ -1064,6 +1065,8 @@ export default function InsightsPage() {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Insights</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">Your finances, translated into plain language</p>
+
+          <AskMoney />
 
           {failedKeys.length > 0 && (
             <div className="rounded-2xl border border-gray-200 bg-white shadow-sm mb-6">
