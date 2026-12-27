@@ -1169,7 +1169,7 @@ const importCsv = async (req, res, next) => {
 
     } catch (error) {
         logger.error(`Import CSV error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        fail(res, error);
     } finally {
         importsRunning.delete(user.id);
     }
