@@ -1220,7 +1220,6 @@ const importCsv = async (req, res, next) => {
 
     } catch (error) {
         if (error.statusCode === 400) return res.status(400).json(BaseResponseDTO.error(error.message));
-        logger.error(`Import CSV error: ${error.message}`);
         fail(res, error);
     } finally {
         importsRunning.delete(user.id);
