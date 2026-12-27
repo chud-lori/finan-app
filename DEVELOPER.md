@@ -1378,8 +1378,8 @@ The tarball is the only thing that needs to leave the host. Move it to encrypted
 
 Each run:
 
-- runs `mongodump --archive --gzip` inside `finan-mongo` and writes `/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz` (directory and files are root-only)
-- writes to a `.partial` name and renames it only after the dump succeeded, is non-empty and passes `gzip -t`. A failed or empty dump exits non-zero and leaves no file behind
+- runs `mongodump --archive --gzip` inside `finan-mongo` and writes `/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz` (directory and files are root-only). With `BACKUP_AGE_RECIPIENT` set the dump goes through `age` first, only the encrypted file reaches the disk, and its name ends in `.age`
+- writes to a `.partial` name and renames it only after the dump succeeded, is non-empty and passes `gzip -t`. An encrypted dump gets the same check on its way to `age`, because the server cannot read the file afterwards. A failed or empty dump exits non-zero and leaves no file behind
 - deletes local dumps older than `BACKUP_RETENTION_DAYS`, but only after a good dump, so a broken run never eats the last good backups
 - copies the new dump off-site with `rclone copy` when `BACKUP_RCLONE_REMOTE` is set, otherwise logs a warning that the backup exists on this host only
 - posts to `BACKUP_DISCORD_WEBHOOK` when anything above fails, including a systemd timeout kill
@@ -1395,6 +1395,7 @@ Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup
 | `MONGO_BACKUP_URI` | empty (no login) | **Required with this compose file**, because its Mongo needs a login. Connection string, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
 | `BACKUP_DIR` | `/var/backups/finan` | Where dumps land on the host |
 | `BACKUP_RETENTION_DAYS` | `14` | Local dumps older than this many days are deleted |
+| `BACKUP_AGE_RECIPIENT` | empty (not encrypted) | `age` public key that encrypts each dump, see [Encrypt the backups](#encrypt-the-backups). When it is set and `age` is missing or fails, the run fails and nothing is deleted. It never writes a plain dump instead |
 | `BACKUP_RCLONE_REMOTE` | empty (local only) | rclone destination, e.g. `r2:finan-backups` |
 | `BACKUP_DISCORD_WEBHOOK` | empty (no alert) | Discord webhook URL that receives a message on failure. Never logged |
 
@@ -1425,6 +1426,22 @@ db.getSiblingDB('admin').createUser({ user: 'backup', pwd: passwordPrompt(), rol
 
 To update later, repeat the `scp` and the first two `install` lines, then `sudo systemctl daemon-reload`.
 
+#### Encrypt the backups
+
+A plain dump holds everything in the ledger. With an `age` public key on the server, the server can write backups but cannot read them back. The private key stays off the server.
+
+1. On your own computer, install `age` (`brew install age` or `sudo apt-get install age`) and make the key pair:
+
+   ```bash
+   age-keygen -o finan-backup-key.txt     # prints "Public key: age1..."
+   ```
+
+2. Save the whole content of `finan-backup-key.txt` in your password manager, then delete the file. **Without this key no encrypted backup can be opened, by anyone.** Losing it means losing the backups.
+3. On the server, run `sudo apt-get install -y age` and set `BACKUP_AGE_RECIPIENT=age1...` (the public key) in `/etc/finan-backup.env`.
+4. Run `sudo systemctl start finan-backup.service`, check that the new file ends in `.archive.gz.age`, then do the check under [Restore an encrypted backup](#restore-an-encrypted-backup) once, so you know the saved key works.
+
+Older plain dumps are not rewritten. The ones on the server are deleted after `BACKUP_RETENTION_DAYS`, by the first good runs that find them too old. Off-site ones go when the bucket's lifecycle rule deletes them, and stay forever without that rule. The tarball from `scripts/backup.sh` is not encrypted.
+
 #### Run it manually and verify
 
 ```bash
@@ -1446,7 +1463,7 @@ finan_restore() {
 }
 ```
 
-Check that the newest dump is readable and lists the expected collections. `--dryRun` writes nothing:
+Check that the newest plain dump is readable and lists the expected collections. `--dryRun` writes nothing:
 
 ```bash
 F=$(sudo sh -c 'ls -t /var/backups/finan/finan-*.archive.gz | head -1')
@@ -1468,6 +1485,28 @@ sudo docker compose start backend
 Rehearsed on 27 December 2026 on a throwaway MongoDB 7.0 with a login and invented data: a dump from each script was restored, one over damaged data and one into an empty database with a different root password, and the database hash matched the original both times.
 
 To restore an off-site copy, fetch it first with `sudo rclone copy r2:finan-backups/finan-YYYYMMDD-HHMMSSZ.archive.gz /var/backups/finan/` and use the same commands.
+
+#### Restore an encrypted backup
+
+Run this on the computer that has the private key, in `bash`. The key and the decrypted data are never written on the server. Save the key from your password manager as `finan-backup-key.txt` and paste the `finan_restore` function from above. The server user must be able to use `sudo` without a password prompt.
+
+```bash
+F=finan-YYYYMMDD-HHMMSSZ.archive.gz.age
+ssh ubuntu@your-vps "sudo cat /var/backups/finan/$F" > "$F"     # or download it from the bucket
+
+# Go on only when this prints "file ok". The next command lists every collection even for a damaged file:
+age -d -i finan-backup-key.txt "$F" | gzip -t && echo "file ok"
+
+# Check only, writes nothing:
+age -d -i finan-backup-key.txt "$F" | ssh ubuntu@your-vps "$(declare -f finan_restore); finan_restore --dryRun --verbose" 2>&1 | grep 'found collection'
+
+# Restore, with the backend stopped as described above:
+age -d -i finan-backup-key.txt "$F" | ssh ubuntu@your-vps "$(declare -f finan_restore); finan_restore --drop --nsInclude='finan.*'"
+```
+
+Delete `finan-backup-key.txt` from the computer afterwards. A wrong key stops with `no identity matched any of the recipients` and restores nothing.
+
+Rehearsed on 27 December 2026 with `age` 1.1.1 on Ubuntu 24.04 and two throwaway MongoDB 7 servers with logins: an encrypted dump restored into the empty one gave the same counts and database hash. A wrong key, a missing `age` and a dump cut short each failed, and no older backup was deleted.
 
 #### Set up off-site copies to Cloudflare R2 (later)
 
