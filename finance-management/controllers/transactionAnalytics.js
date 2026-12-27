@@ -41,6 +41,28 @@ const {
     BaseResponseDTO,
 } = require('../dtos/transaction.dto');
 
+// All-time totals per year, each entry counted on its own clock.
+const yearlyTotals = async (userId, userTz) => {
+    const user = new mongoose.Types.ObjectId(String(userId));
+    // MongoDB refuses the whole query over one zone name it does not know, and older rows can hold one.
+    const branches = (await Transaction.distinct('transaction_timezone', { user }))
+        .filter(zone => zone && moment.tz.zone(zone))
+        .map(zone => ({ case: { $eq: ['$transaction_timezone', zone] }, then: moment.tz.zone(zone).name }));
+    const timezone = branches.length ? { $switch: { branches, default: userTz } } : userTz;
+
+    const sumOf = (cond) => ({ $sum: { $cond: [cond, '$amount', 0] } });
+    const rows = await Transaction.aggregate([
+        { $match: { user } },
+        { $group: {
+            _id: { $year: { date: '$time', timezone } },
+            income: sumOf({ $eq: ['$type', 'income'] }),
+            expense: sumOf({ $ne: ['$type', 'income'] }),
+        } },
+        { $sort: { _id: 1 } },
+    ]);
+    return rows.map(r => ({ year: r._id, income: toCents(r.income), expense: toCents(r.expense) }));
+};
+
 const getAnalytics = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -64,11 +86,9 @@ const getAnalytics = async (req, res) => {
             periodEnd   = moment.tz(`${year}-12-31`, 'YYYY-MM-DD', userTz).endOf('year').toDate();
         }
 
-        const [periodTxns, allTxns, cats] = await Promise.all([
+        const [periodTxns, yearly, cats] = await Promise.all([
             Transaction.find({ user: userId, time: { $gte: periodStart, $lte: periodEnd } }).lean(),
-            // Whole ledger, because the yearly totals and the year list below are all-time. Only
-            // these four fields are read from it, and the payload is what dominates the cost.
-            Transaction.find({ user: userId }).select('time transaction_timezone type amount').lean(),
+            yearlyTotals(userId, userTz),
             // Semantic group per category, so the Money Flow view gets its middle
             // layer out of this payload instead of a second round trip.
             Category.find({ user: userId }).select('name group').lean(),
@@ -121,17 +141,7 @@ const getAnalytics = async (req, res) => {
             monthStats = { income: toCents(income), expense: toCents(expense) };
         }
 
-        // Yearly all-time summary — group in each transaction's own recorded timezone
-        const yearlyMap = {};
-        allTxns.forEach(t => {
-            const y = moment(t.time).tz(t.transaction_timezone || userTz).year();
-            if (!yearlyMap[y]) yearlyMap[y] = { year: y, income: 0, expense: 0 };
-            if (t.type === 'income') yearlyMap[y].income += t.amount;
-            else yearlyMap[y].expense += t.amount;
-        });
-        const yearly = Object.values(yearlyMap).sort((a, b) => a.year - b.year);
-
-        const availableYears = [...new Set(allTxns.map(t => moment(t.time).tz(t.transaction_timezone || userTz).year()))].sort();
+        const availableYears = yearly.map(y => y.year);
 
         const analyticsResponse = BaseResponseDTO.success('Analytics retrieved', {
             year, month,

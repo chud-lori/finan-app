@@ -655,6 +655,7 @@ const seedCategory = async (req, res, next) => {
 }
 
 const RECENT_WINDOW_DAYS = 90;
+const SUGGESTION_WINDOW_DAYS = 180;
 const RECENT_HALF_LIFE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -747,7 +748,10 @@ const getSuggestedCategories = async (req, res, next) => {
             hour >= 11 && hour < 16 ? 'afternoon'  :
             hour >= 16 && hour < 21 ? 'evening'    : 'night';
 
-        const matchFilter = { user: Transaction.base.Types.ObjectId.createFromHexString(userId) };
+        const matchFilter = {
+            user: Transaction.base.Types.ObjectId.createFromHexString(userId),
+            time: { $gte: new Date(Date.now() - SUGGESTION_WINDOW_DAYS * DAY_MS) },
+        };
         if (type) matchFilter.type = type;
 
         // Aggregate user transactions for the given type grouped by category.
