@@ -518,7 +518,8 @@ describe('Projects — spend that spans categories and has a start and an end', 
         it('takes the user\'s projects with it', async () => {
             await newProject(cookie);
 
-            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie);
+            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie)
+                .send({ currentPassword: 'password123' });
             expect(res).to.have.status(200);
 
             expect(await Project.countDocuments({ user: userId })).to.equal(0);

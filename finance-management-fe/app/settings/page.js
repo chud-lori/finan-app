@@ -21,16 +21,15 @@ import {
 import { clearSession } from '@/lib/clearSession';
 import { timeAgo } from '@/lib/format';
 
-function DeleteModal({ username, onCancel, onConfirmed }) {
+function DeleteModal({ username, hasPassword, onCancel, onConfirmed }) {
   const [input,   setInput]   = useState('');
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState('');
 
   const handleDelete = async () => {
-    if (input !== username) { setError('Username does not match'); return; }
-    setLoading(true);
+    setLoading(true); setError('');
     try {
-      await deleteAccount();
+      await deleteAccount(hasPassword ? input : undefined);
       onConfirmed();
     } catch (e) {
       setError(e.message || 'Failed to delete account');
@@ -87,19 +86,28 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
           </p>
         </div>
 
-        <label htmlFor="delete-account-username" className="block text-xs text-gray-700 mb-1.5">
-          Type <span className="font-semibold">{username}</span> to confirm:
+        <label htmlFor="delete-account-confirm" className="block text-xs text-gray-700 mb-1.5">
+          {hasPassword
+            ? 'Enter your current password to confirm:'
+            : <>Type <span className="font-semibold">{username}</span> to confirm:</>}
         </label>
-        <input id="delete-account-username" type="text" value={input} onChange={e => setInput(e.target.value)}
-          placeholder={username}
+        <input id="delete-account-confirm" value={input} onChange={e => setInput(e.target.value)}
+          type={hasPassword ? 'password' : 'text'}
+          autoComplete={hasPassword ? 'current-password' : 'off'}
+          placeholder={hasPassword ? undefined : username}
           className="w-full px-3 py-2 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-red-500 mb-3" />
         {error && <p role="alert" className="text-xs text-red-600 mb-2">{error}</p>}
+        {hasPassword && (
+          <Link href="/forgot-password" className="inline-block mb-3 text-xs text-teal-600 hover:underline">
+            Forgot password?
+          </Link>
+        )}
         <div className="flex gap-2">
           <button onClick={onCancel} disabled={loading}
             className="flex-1 py-2 rounded-xl border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
             Cancel
           </button>
-          <button onClick={handleDelete} disabled={loading || !username || input !== username}
+          <button onClick={handleDelete} disabled={loading || !input || (!hasPassword && input !== username)}
             className="flex-1 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-1.5">
             {loading && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
             Delete
@@ -234,6 +242,7 @@ export default function SettingsPage() {
       {showDeleteModal && (
         <DeleteModal
           username={user.username || ''}
+          hasPassword={hasPassword}
           onCancel={() => setShowDeleteModal(false)}
           onConfirmed={() => clearSession()}
         />

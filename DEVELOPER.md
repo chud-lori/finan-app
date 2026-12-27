@@ -330,6 +330,8 @@ req.cookies.token
 
 **Login failure budget.** `POST /login` carries a second limit beside its per-IP one: 5 failed credential checks per identifier per 15 minutes, answered with a 429. The per-IP limit alone does nothing against credential stuffing spread over many addresses, which is the whole shape of that attack, so the budget is keyed on the identifier alone. It is read with `limiter.peek()` before the user lookup — before, so a throttled identifier cannot be told apart from an unthrottled one, and `peek` rather than `check` so a correct password never spends a budget only failures should fill. The accepted cost is that someone who knows an identifier can hold it at 429 in 15-minute stretches; a lockout that an attacker can trigger is still cheaper than a password they can reach.
 
+**Connecting Google to an account that has a password.** `findOrCreateGoogleUser` finds the account by email. When that account has a password, a verified address and no Google id yet, `POST /google/verify` answers 409 `LINK_PASSWORD_REQUIRED`, and links only when the same request also carries the current `password`. A wrong one answers 401 `LINK_PASSWORD_INCORRECT` and spends the login failure budget above, under the same key. After the first link the password is not asked for again. A password on an address that was never verified is still removed instead, and Google-only and new accounts are never asked. Someone who forgot the password resets it by email, then links with the new one. The login page keeps the Google credential in component state only.
+
 **Token hashing — all bearer-style tokens are stored as SHA-256 hashes:**
 
 | Token | Model | Raw lives in | Stored as |
@@ -1680,6 +1682,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
+| `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
@@ -1800,7 +1803,7 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | POST | `/api/auth/register` | 10/min per IP | — | Create account; returns user + balance |
 | POST | `/api/auth/login` | 10/min per IP, plus 5 failures/15 min per identifier | — | Credentials login — sets HttpOnly session cookie |
 | GET | `/api/auth/check` | — | ✓ | Verify session validity; returns current user |
-| POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie |
+| POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie. Also takes `password`, needed once to connect Google to an account that already has one: 409 `LINK_PASSWORD_REQUIRED` without it, 401 `LINK_PASSWORD_INCORRECT` when wrong, 429 after 5 failures |
 | POST | `/api/auth/logout` | — | ✓ | Delete current session + clear cookie |
 | POST | `/api/auth/logout-all` | 5/min per user | ✓ | Delete all sessions + clear cookie |
 | GET | `/api/auth/sessions` | — | ✓ | List all active sessions with device info |
@@ -1940,7 +1943,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 
 `services/recapEmail.js` picks verified users who have a story to play (3 complete months, the same default year as the endpoint) and have not turned off `Preference.announcementEmails`. The email carries no amounts. Each send writes an `EmailReport` with the key `recap-YYYY`, so running it again reaches only people who were missed, and one sent in December is not sent again in January. It pauses between emails and stops after three refusals in a row, which is what a used-up daily limit looks like.
 
-| DELETE | `/api/auth/account` | 3/min | ✓ | Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
+| DELETE | `/api/auth/account` | 3/min | ✓ | Body: `{ currentPassword }`, required when the account has a password; missing or wrong answers 400 and deletes nothing. Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
 | POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
 | POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
 
