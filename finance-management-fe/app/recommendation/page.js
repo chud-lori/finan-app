@@ -510,6 +510,7 @@ const GOAL_FIELD = 'w-full px-3 py-1.5 rounded-lg border border-gray-300 text-ba
 function EditGoalForm({ goal, onSaved, onCancel }) {
   const toast = useToast();
   const { currency } = useCurrency();
+  const [opened] = useState(goal); // the list can reload while the form is open
   const [name,   setName]   = useState(goal.description);
   const [target, setTarget] = useState(goal.price);
   const [saved,  setSaved]  = useState(goal.savedAmount ?? 0);
@@ -518,7 +519,7 @@ function EditGoalForm({ goal, onSaved, onCancel }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim() || !target) { toast('A goal needs a name and a target amount', 'error'); return; }
-    const patch = goalPatch(goal, { description: name, price: target, savedAmount: saved });
+    const patch = goalPatch(opened, { description: name, price: target, savedAmount: saved }, goal);
     if (!Object.keys(patch).length) { onCancel(); return; }
     setSaving(true);
     try {

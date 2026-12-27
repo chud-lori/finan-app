@@ -5,7 +5,7 @@ const { test, expect } = require('@playwright/test');
 const GROUPS = { total: 320, groups: [{ group: 'essential', total: 320, pct: 100, categories: [{ _id: 'c1', name: 'groceries', total: 320, count: 4 }] }] };
 
 /** `state.down` makes every save fail while loads keep working.
- * @param {import('@playwright/test').Page} page @param {{ down: boolean, goal?: any }} state */
+ * @param {import('@playwright/test').Page} page @param {{ down: boolean, goal?: any, hold?: Promise<void> }} state */
 const serve = async (page, state) => {
   /** @type {{ method: string, path: string, body: any }[]} */
   const sent = [];
@@ -19,13 +19,14 @@ const serve = async (page, state) => {
     '/transaction/explain': { topCategories: [], rolling: { currentTotal: 0, priorTotal: 0 } },
   };
   await page.addInitScript(() => { localStorage.setItem('username', 'sam'); localStorage.setItem('currency', 'USD'); });
-  await page.route(/\/api\//, (route) => {
+  await page.route(/\/api\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace(/^.*\/api/, '');
     const isSave = !['GET', 'OPTIONS'].includes(request.method());
     const fails = isSave && state.down;
     if (isSave) sent.push({ method: request.method(), path, body: request.postDataJSON() });
     if (isSave && !fails && state.goal && request.method() === 'PATCH') Object.assign(state.goal, request.postDataJSON());
+    if (state.hold && !isSave && path === '/goal/goals') await state.hold;
     return route.fulfill({
       status: fails ? 500 : 200,
       headers: {
@@ -59,6 +60,30 @@ test('a goal can be renamed and its amounts corrected', async ({ page }) => {
   await expect(page.getByText('Work laptop')).toBeVisible();
   await expect(page.getByText(/\$250\.25 \/ \$1,500/)).toBeVisible();
   expect(sent.at(-1)?.body).toEqual({ description: 'Work laptop', savedAmount: 250.25 });
+});
+
+test('an edit never sends back an amount that grew while the form was open', async ({ page }) => {
+  /** @type {{ down: boolean, goal: any, hold?: Promise<void> }} */
+  const state = { down: false, goal: laptop() };
+  const sent = await serve(page, state);
+  await page.goto('/recommendation?tool=goal');
+  await page.getByTitle('Add savings').click();
+  await page.getByLabel('Amount to add to Laptop').fill('500');
+  let release = () => {};
+  state.hold = new Promise((resolve) => { release = resolve; });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await page.getByRole('button', { name: 'Edit Laptop' }).click();
+  const form = page.getByRole('form');
+  await expect(form.getByLabel(/Saved so far/)).toHaveValue('400.50');
+  const reloaded = page.waitForResponse(/\/goal\/goals/);
+  release();
+  await (await reloaded).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+  await form.getByLabel('Name').fill('Work laptop');
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ description: 'Work laptop' });
 });
 
 test('a goal edit that fails says so and keeps what was typed', async ({ page }) => {

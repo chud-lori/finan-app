@@ -22,6 +22,12 @@ describe('goalPatch', () => {
     expect(goalPatch(funded, edit({ savedAmount: 1500, price: 2000 }))).toEqual({ price: 2000, achieve: 0 });
   });
 
+  it('judges a target against the newest saved amount, without sending it', () => {
+    const newest = { ...goal, savedAmount: 900.5 };
+    expect(goalPatch(goal, edit({ description: 'Work laptop' }), newest)).toEqual({ description: 'Work laptop' });
+    expect(goalPatch(goal, edit({ price: 800 }), newest)).toEqual({ price: 800, achieve: 1 });
+  });
+
   it('leaves a goal marked done by hand as it is', () => {
     expect(goalPatch({ ...goal, achieve: 1 }, edit({ savedAmount: 500 }))).toEqual({ savedAmount: 500 });
   });
