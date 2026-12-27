@@ -19,7 +19,7 @@ import { buildPieData } from '@/lib/pieData';
 import {
   parseView, viewToSearch, hasActiveFilters, applyFilters, buildCategoryRows,
   buildMonthlyTotals, buildPeriodStats, periodBounds, isFilteredEmpty, monthIndex,
-  savingsRateOf, EMPTY_FILTERS,
+  savedIn, savingsRateOf, EMPTY_FILTERS,
 } from '@/lib/analyticsFilters';
 
 const DonutChart = dynamic(() => import('@/components/charts/DonutChart'), { ssr: false });
@@ -497,6 +497,8 @@ function AnalyticsPageInner() {
 
   const ms          = viewStats;
   const savingsRate = savingsRateOf(ms, filters, data?.categories);
+  const saved       = filteredView ? 0 : savedIn(data?.categories);
+  const savedNote   = saved > 0 ? `of which ${formatAmount(saved)} saved or invested` : null;
   // Months with no entries have not happened yet or were never tracked, so they are left out of the average.
   const monthsWithEntries = data?.monthly?.filter(m => m.income > 0 || m.expense > 0).length ?? 0;
   const yearTotals  = {
@@ -737,7 +739,7 @@ function AnalyticsPageInner() {
                   {/* Summary cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <SummaryCard label={flabel('Income')}  value={formatAmount(ms?.income  ?? 0)} color="emerald" />
-                    <SummaryCard label={flabel('Expense')} value={formatAmount(ms?.expense ?? 0)} color="rose" />
+                    <SummaryCard label={flabel('Expense')} value={formatAmount(ms?.expense ?? 0)} color="rose" note={savedNote} />
                     <SummaryCard
                       label={flabel('Net')}
                       value={formatAmount((ms?.income ?? 0) - (ms?.expense ?? 0))}
@@ -846,7 +848,7 @@ function AnalyticsPageInner() {
                 <div className="space-y-5">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <SummaryCard label={flabel('Total Income')}  value={formatAmount(yearTotals.income)}  color="emerald" />
-                    <SummaryCard label={flabel('Total Expense')} value={formatAmount(yearTotals.expense)} color="rose" />
+                    <SummaryCard label={flabel('Total Expense')} value={formatAmount(yearTotals.expense)} color="rose" note={savedNote} />
                     <SummaryCard
                       label={flabel('Net')}
                       value={formatAmount(yearTotals.income - yearTotals.expense)}
@@ -1022,7 +1024,7 @@ const SUMMARY_TIPS = {
 const FILTERED_NOTE = ' Counts only the transactions matching the active filters, not the whole period.';
 const SUPPRESSED_RATE_TIP = 'Hidden while filters are active. A savings rate over a filtered slice is not your savings rate — filter out expenses and it would always read 100%.';
 
-function SummaryCard({ label, value, color, tip }) {
+function SummaryCard({ label, value, color, tip, note }) {
   const cls = { emerald: 'text-emerald-700', rose: 'text-rose-600', teal: 'text-teal-700' }[color] ?? 'text-gray-800';
   const base = label.replace(/ \(filtered\)$/, '');
   const text = tip ?? (SUMMARY_TIPS[base] ? SUMMARY_TIPS[base] + (base === label ? '' : FILTERED_NOTE) : null);
@@ -1033,6 +1035,7 @@ function SummaryCard({ label, value, color, tip }) {
         {text && <Tooltip text={text} fixed />}
       </div>
       <p className={`text-lg font-bold ${cls}`}>{value}</p>
+      {note && <p className="text-xs text-gray-500 mt-0.5">{note}</p>}
     </div>
   );
 }
