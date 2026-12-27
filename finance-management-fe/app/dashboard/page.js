@@ -317,7 +317,7 @@ export default function DashboardPage() {
     setEditSaving(true);
     try {
       await updateTransaction(id, patch);
-      setEditingId(null);
+      setEditingId(open => (open === id ? null : open));
       toast('Transaction updated', 'success');
       // Refetch: patching locally leaves the summary cards and ordering stale.
       if (amountChanged || timeChanged || original?.category !== patch.category) {
@@ -398,7 +398,7 @@ export default function DashboardPage() {
     setDeleting(id);
     try {
       await deleteTransaction(id);
-      setEditingId(null);
+      setEditingId(open => (open === id ? null : open));
       toast('Transaction deleted', 'info');
       await load();
     } catch (err) {
