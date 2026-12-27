@@ -71,7 +71,7 @@ test('a goal keeps the cents that were typed', async ({ page }) => {
   await page.getByTitle('Add savings').click();
   await page.getByLabel('Amount to add to Laptop').fill('0.10');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect.poll(api.last).toEqual({ savedAmount: 0.8 });
+  await expect.poll(api.last).toEqual({ addSavings: 0.1 });
 });
 
 test('planner tools read cents, and years and percentages still work', async ({ page }) => {
