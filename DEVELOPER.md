@@ -1455,8 +1455,10 @@ A plain dump holds everything in the ledger. With an `age` public key on the ser
 1. On your own computer, install `age` (`brew install age` or `sudo apt-get install age`) and make the key pair:
 
    ```bash
-   age-keygen -o finan-backup-key.txt     # prints "Public key: age1..."
+   age-keygen -pq=false -o finan-backup-key.txt     # prints "Public key: age1..."
    ```
+
+   The public key must be 62 characters long. Without `-pq=false`, newer versions of `age` make a much longer post-quantum key, which the `age` 1.1.1 of Ubuntu 24.04 cannot use, and the backup fails with `age-plugin-pq`. Leave the option out if your `age-keygen` does not know it.
 
 2. Save the whole content of `finan-backup-key.txt` in your password manager, then delete the file. **Without this key no encrypted backup can be opened, by anyone.** Losing it means losing the backups.
 3. On the server, run `sudo apt-get install -y age` and set `BACKUP_AGE_RECIPIENT=age1...` (the public key) in `/etc/finan-backup.env`.
