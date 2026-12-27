@@ -48,6 +48,8 @@ services:
   # ── Replica-set init (runs once, exits 0) ──────────────────
   # Initiates the rs0 replica set after mongo is healthy.
   # Idempotent: rs.status() succeeds if already initiated, skipping rs.initiate().
+  # Then creates or updates the user the backend logs in as, limited to the finan database.
+  # Without MONGO_APP_PASSWORD (an install with its own DB_URI) it leaves users alone.
   # backend depends on this completing before it starts.
   mongo-init:
     image: mongo:7
@@ -62,15 +64,26 @@ services:
     environment:
       MONGO_ROOT_USER: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env (see .env.example)}
       MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env (see .env.example)}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:-}
+      OWN_DB_URI: ${DB_URI:+yes}
     # The credentials are read from the environment rather than interpolated into the
     # command, so the password stays out of `docker inspect --format '{{.Config.Cmd}}'`.
     entrypoint: ["bash", "-c"]
     command:
       - >
+        if [ -z "$$MONGO_APP_PASSWORD$$OWN_DB_URI" ]; then
+        echo "set MONGO_APP_PASSWORD in .env to the output of: openssl rand -hex 24" >&2; exit 1; fi;
         mongosh --host mongo:27017 -u "$$MONGO_ROOT_USER" -p "$$MONGO_ROOT_PASSWORD"
         --authenticationDatabase admin --eval
         "try { rs.status(); print('replica set already initiated') }
-         catch(e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }); print('replica set initiated') }"
+         catch(e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }); print('replica set initiated') }
+         if (process.env.MONGO_APP_PASSWORD) {
+         for (let i = 0; i < 60 && !db.hello().isWritablePrimary; i++) sleep(1000);
+         const admin = db.getSiblingDB('admin');
+         const access = { pwd: process.env.MONGO_APP_PASSWORD, roles: [{ role: 'readWrite', db: 'finan' }] };
+         if (admin.getUser('finan-app')) admin.updateUser('finan-app', access);
+         else admin.createUser({ user: 'finan-app', ...access });
+         print('finan-app user ready') }"
 
   # ── Backend (Express) ───────────────────────────────────────
   backend:
@@ -85,9 +98,9 @@ services:
       - "127.0.0.1:3001:3000"
     environment:
       NODE_ENV: production
-      # Production sets DB_URI in .env, usually with a database-scoped user. The default
-      # is the root user so a clean clone connects without extra setup.
-      DB_URI: ${DB_URI:-mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/finan?replicaSet=rs0&authSource=admin}
+      # The default is the user mongo-init creates. Set DB_URI in .env to connect as another one.
+      # No `:?` in here: Docker Compose 5.0 and older demand that value even when DB_URI is set.
+      DB_URI: ${DB_URI:-mongodb://finan-app:${MONGO_APP_PASSWORD:-}@mongo:27017/finan?replicaSet=rs0&authSource=admin}
       SECRET_TOKEN: ${SECRET_TOKEN}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       FE_URL: ${FE_URL:-http://localhost:3000}
