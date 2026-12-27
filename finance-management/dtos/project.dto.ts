@@ -1,6 +1,7 @@
 import moment from 'moment-timezone';
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 import { sanitizeText } from './transaction.dto';
+import { toCents } from '../helpers/toCents';
 
 const MAX_NAME   = 100;
 const MAX_BUDGET = 1e15; // guards against Infinity / overflow arriving as JSON numbers
@@ -138,8 +139,8 @@ export class ProjectResponseDTO {
     declare byCategory: any;
 
     constructor(doc: Record<string, any>, totals: Record<string, any> = {}) {
-        const budget = Math.round(doc.budget || 0);
-        const spend  = Math.round(totals.spend || 0);
+        const budget = toCents(doc.budget || 0);
+        const spend  = toCents(totals.spend || 0);
         this.id              = doc._id;
         this.name            = doc.name;
         this.budget          = budget;
@@ -147,9 +148,9 @@ export class ProjectResponseDTO {
         this.endDate         = doc.endDate ?? null;
         this.closed          = Boolean(doc.closed);
         this.spend           = spend;
-        this.savingsOutflow  = Math.round(totals.savingsOutflow || 0);
+        this.savingsOutflow  = toCents(totals.savingsOutflow || 0);
         this.txCount         = totals.txCount || 0;
-        this.remaining       = budget > 0 ? budget - spend : null;
+        this.remaining       = budget > 0 ? toCents(budget - spend) : null;
         this.byCategory      = totals.byCategory || [];
     }
 }

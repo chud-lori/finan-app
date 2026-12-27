@@ -4,6 +4,7 @@ const Category    = require('../models/category.model');
 const GroupBudget = require('../models/groupBudget.model');
 
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 const CAPPABLE = GroupBudget.CAPPABLE_GROUPS;
 
 // Same name→group join as getGroupSummary, kept local so the two features stay independent.
@@ -97,7 +98,7 @@ const setGroupBudget = async (req, res) => {
         if (!Number.isFinite(amount)) {
             return res.status(400).json({ status: 0, message: 'amount must be a non-negative number' });
         }
-        const rounded = Math.round(amount);
+        const rounded = toCents(amount);
 
         await GroupBudget.findOneAndUpdate(
             { user: userId, group },

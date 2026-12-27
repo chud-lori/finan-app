@@ -2,6 +2,7 @@ const mongoose   = require('mongoose');
 const Goal       = require('../models/goal.model');
 const Allocation = require('../models/allocation.model');
 const cache = require('../helpers/cache');
+const { toCents } = require('../helpers/toCents');
 const { AllocateRequestDTO, BaseResponseDTO } = require('../dtos/allocation.dto');
 const { GoalResponseDTO } = require('../dtos/goal.dto');
 
@@ -20,7 +21,7 @@ const allocate = async (req, res) => {
     }
 
     try {
-        const amount = Math.round(dto.amount);
+        const amount = toCents(dto.amount);
 
         // Atomic $inc on the goal's own savedAmount — never a shared pool; ownership filtered in the same query.
         const goal = await Goal.findOneAndUpdate(
@@ -32,7 +33,7 @@ const allocate = async (req, res) => {
             return res.status(404).json(BaseResponseDTO.error('Goal not found'));
         }
 
-        if (goal.achieve !== 1 && goal.savedAmount >= goal.price) {
+        if (goal.achieve !== 1 && toCents(goal.savedAmount) >= goal.price) {
             goal.achieve = 1;
             await goal.save();
         }

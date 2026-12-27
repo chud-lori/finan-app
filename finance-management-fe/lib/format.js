@@ -25,23 +25,48 @@ export const formatCurrency = (amount, currency = 'IDR', numberFormat = 'dot') =
 const decimalMark = (currency, numberFormat) =>
   new Intl.NumberFormat(localeFor(currency, numberFormat)).formatToParts(0.5).find(p => p.type === 'decimal').value;
 
+/** @param {number} amount */
+export const toCents = (amount) => Math.round(amount * 100) / 100;
+
 export const hasCents = (currency) => minorDigits(currency) > 0;
 
 export const amountInputMode = (currency) => hasCents(currency) ? 'decimal' : 'numeric';
 
-/** Regroups an amount while it is being typed. */
+/** Regroups an amount while it is being typed. Without cents in the currency, typed ones stay on screen only. */
 export const formatAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
   const group = (digits) => digits && new Intl.NumberFormat(localeFor(currency, numberFormat)).format(Number(digits));
-  const places = minorDigits(currency);
-  if (!places) return group(text.replace(/\D/g, ''));
-
   const mark = decimalMark(currency, numberFormat);
+
   // A phone keypad offers the separator of the phone's language, so a trailing one always means cents.
-  const typed = /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
+  const typed = hasCents(currency) && /[.,]$/.test(text) && !text.slice(0, -1).includes(mark) ? text.slice(0, -1) + mark : text;
   const [whole, ...rest] = typed.split(mark);
   const digits = whole.replace(/\D/g, '');
   if (!rest.length) return group(digits);
-  return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, places);
+  return group(digits || '0') + mark + rest.join('').replace(/\D/g, '').slice(0, 2);
+};
+
+/** Where the caret goes once `text` is regrouped as `next`: after the same digits and decimal mark. */
+export const amountCaret = (text, caret, next, currency = 'IDR', numberFormat = 'dot') => {
+  if (caret === text.length) return next.length;
+  const mark = decimalMark(currency, numberFormat);
+  const counts = (char) => char === mark || /\d/.test(char);
+  let left = [...text.slice(0, caret)].filter(counts).length;
+  let at = 0;
+  while (left > 0 && at < next.length) if (counts(next[at++])) left -= 1;
+  return at;
+};
+
+// Whole thousands: 1.500 or 1,234,567. A lone separator before three digits groups, since cents never have three.
+const GROUPED = /^([1-9]\d{0,2}[.,]\d{3}|\d+([.,])\d+(\2\d+)*\2\d{3,})$/;
+
+/** The amount in a pasted text, read the way it was written, or null when it holds none. */
+export const parsePastedAmount = (text, currency = 'IDR') => {
+  const amount = text.replace(/[a-z]+\.?/gi, '').replace(/[^\d.,]/g, '').replace(/[.,]+$/, '');
+  if (!amount) return null;
+  const mark = GROUPED.test(amount) ? -1 : Math.max(amount.lastIndexOf('.'), amount.lastIndexOf(','));
+  const whole = (mark < 0 ? amount : amount.slice(0, mark)).replace(/\D/g, '');
+  const cents = mark < 0 || !hasCents(currency) ? '' : amount.slice(mark + 1);
+  return toCents(Number(`${whole}.${cents}`));
 };
 
 /** A stored amount as formatAmountInput would have left it. */
@@ -52,9 +77,8 @@ export const amountToInput = (amount, currency = 'IDR', numberFormat = 'dot') =>
 
 /** Reads back what formatAmountInput wrote. */
 export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') => {
-  if (!minorDigits(currency)) return Number(text.replace(/\D/g, ''));
   const [whole, cents = ''] = text.split(decimalMark(currency, numberFormat));
-  return Number(`${whole.replace(/\D/g, '')}.${cents}`);
+  return Number(`${whole.replace(/\D/g, '')}.${hasCents(currency) ? cents : ''}`);
 };
 
 // A plain count, grouped the same way as the amounts beside it.
@@ -93,9 +117,6 @@ export const timeAgo = (date) => {
   if (secs < 86400 * 30) return `${Math.floor(secs / 86400)} day${Math.floor(secs / 86400) !== 1 ? 's' : ''} ago`;
   return new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 };
-
-export const parseAmount = (str) =>
-  Number(String(str).replace(/[Rp\s,.]/g, '').replace(/[^0-9]/g, ''));
 
 export const toTitleCase = (str) =>
   str.replace(/\w\S*/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());

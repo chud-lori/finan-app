@@ -1,3 +1,5 @@
+import { toCents } from './toCents';
+
 // "Usual" is the median, not the mean — one big windfall barely moves a median.
 export const WINDFALL_RATIO = 1.8;
 export const MIN_BASELINE   = 3; // need a few income points before "unusual" means anything
@@ -32,9 +34,9 @@ export const detectWindfall = (recentIncome: IncomeRow[] | null | undefined, bas
 
     return {
         transactionId: String(cand._id),
-        amount:        Math.round(cand.amount),
+        amount:        toCents(cand.amount),
         date:          cand.time,
-        typical:       Math.round(typical),
+        typical:       toCents(typical),
         ratio:         Math.round(ratio * 100) / 100,
     };
 };

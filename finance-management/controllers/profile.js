@@ -1,5 +1,6 @@
 const moment     = require('moment-timezone');
 const validTz = require('../helpers/validTz');
+const { toCents } = require('../helpers/toCents');
 const mongoose   = require('mongoose');
 const User       = require('../models/user.model');
 const Snapshot   = require('../models/snapshot.model');
@@ -186,7 +187,7 @@ const updatePreferences = async (req, res) => {
         if (timezone && moment.tz.zone(timezone)) allowed.timezone = timezone;
         if (['monday', 'sunday'].includes(weekStartsOn))   allowed.weekStartsOn = weekStartsOn;
         if (['dot', 'comma'].includes(numberFormat))        allowed.numberFormat = numberFormat;
-        if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = Math.round(monthlyBudget);
+        if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
 
