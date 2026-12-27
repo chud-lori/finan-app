@@ -418,7 +418,13 @@ function AnalyticsPageInner() {
     router.replace(`${pathname}?${qs}`, { scroll: false });
   }, [tab, year, month, filters, router, pathname]);
 
-  useEffect(() => { setPeriodTxns(null); }, [periodKey]);
+  // A reply for a dialog that was replaced, or for a period that was left, is dropped.
+  const latestDrilldown = useRef(0);
+  useEffect(() => {
+    latestDrilldown.current++;
+    setPeriodTxns(null);
+    setDrilldown(null);
+  }, [periodKey]);
 
   useEffect(() => {
     // Clearing a filter mid-fetch must land the spinner — the in-flight `.then`
@@ -450,22 +456,25 @@ function AnalyticsPageInner() {
   // "other" and flash a false empty state.
   const groupPending = !!filters.group && !groupOf;
 
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
+    setError('');
     // Range mode does its own fetching inside <RangeReport/>.
     if (tab === 'Range') { setLoading(false); return; }
     setLoading(true);
-    setError('');
     try {
       const m   = tab === 'Monthly' ? month : null;
       const res = await getAnalytics(year, m);
+      if (thisLoad !== latestLoad.current) return;
       setData(res.data);
       if (res.data?.availableYears?.length) {
         setAvailableYears(res.data.availableYears);
       }
     } catch (err) {
-      setError(err.message);
+      if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
   }, [tab, year, month]);
 
@@ -473,10 +482,10 @@ function AnalyticsPageInner() {
 
   // Fetch comparison data when mode changes
   useEffect(() => {
-    if (tab !== 'Monthly' || compareMode === 'none') {
-      setCompData(null);
-      return;
-    }
+    setCompData(null);
+    setLoadingComp(false);
+    if (tab !== 'Monthly' || compareMode === 'none') return;
+    let cancelled = false;
     setLoadingComp(true);
     let req;
     if (compareMode === 'last_month') {
@@ -488,9 +497,10 @@ function AnalyticsPageInner() {
       req = getAnalytics(year, null);
     }
     req
-      .then(res => setCompData(res.data))
-      .catch(() => setCompData(null))
-      .finally(() => setLoadingComp(false));
+      .then(res => { if (!cancelled) setCompData(res.data); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingComp(false); });
+    return () => { cancelled = true; };
   }, [compareMode, tab, month, year]);
 
   // Reset comparison when switching tab
@@ -566,7 +576,9 @@ function AnalyticsPageInner() {
     });
     setDrilldownTxns([]);
     setLoadingDrilldown(true);
+    const opened = ++latestDrilldown.current;
     const txns = periodTxns ?? await loadPeriodTxns();
+    if (opened !== latestDrilldown.current) return;
     if (!periodTxns) setPeriodTxns(txns);
     setDrilldownTxns(
       applyFilters(txns, filters, groupOf ?? {})
@@ -584,7 +596,9 @@ function AnalyticsPageInner() {
     setDrilldown({ title: `Transactions — ${label}`, subtitle: periodLabel });
     setDrilldownTxns([]);
     setLoadingDrilldown(true);
+    const opened = ++latestDrilldown.current;
     const txns = periodTxns ?? await loadPeriodTxns();
+    if (opened !== latestDrilldown.current) return;
     if (!periodTxns) setPeriodTxns(txns);
     setDrilldownTxns(
       txns
@@ -602,25 +616,28 @@ function AnalyticsPageInner() {
     setDrilldown({ title: `Transactions — ${label} ${year}`, monthStr });
     setDrilldownTxns([]);
     setLoadingDrilldown(true);
+    const opened = ++latestDrilldown.current;
     try {
       // Both paths read the same uncapped period set, so the count in the modal
       // does not change just because a filter is on.
       const txns = periodTxns ?? await loadPeriodTxns();
+      if (opened !== latestDrilldown.current) return;
       if (!periodTxns) setPeriodTxns(txns);
       const inMonth = (filtersActive ? applyFilters(txns, filters, groupOf ?? {}) : txns)
         .filter(t => monthIndex(t) === mIdx)
         .sort((a, b) => new Date(b.time) - new Date(a.time));
       setDrilldownTxns(inMonth);
     } catch {
-      setDrilldownTxns([]);
+      if (opened === latestDrilldown.current) setDrilldownTxns([]);
     } finally {
-      setLoadingDrilldown(false);
+      if (opened === latestDrilldown.current) setLoadingDrilldown(false);
     }
   };
 
   // Calendar day tap → the calendar already carries the day's rows, so this
   // opens the same modal without a fetch.
   const handleDayClick = ({ label, txns, total }) => {
+    latestDrilldown.current++;
     setDrilldown({ title: `Transactions — ${label}`, subtitle: total > 0 ? formatAmount(total) : 'No spending' });
     setDrilldownTxns(txns ?? []);
     setLoadingDrilldown(false);

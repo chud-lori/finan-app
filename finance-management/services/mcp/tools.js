@@ -1,4 +1,5 @@
 const moment = require('moment-timezone');
+const { isValidObjectId } = require('mongoose');
 const Snapshot = require('../../models/snapshot.model');
 const NetWorth = require('../../models/netWorth.model');
 const Goal = require('../../models/goal.model');
@@ -181,11 +182,13 @@ const exportTransactions = async (userId, args = {}) => {
   if (args.to && YEAR_MONTH_DAY.test(args.to)) {
     range.$lte = moment.tz(args.to, 'YYYY-MM-DD', timezone).endOf('day').toDate();
   }
-  // The cursor is the last row's timestamp, so paging cannot skip or repeat a
-  // row the way a numeric offset does when the ledger changes mid-walk.
+  // The cursor is the last row's time and id: an offset skips rows when the ledger changes mid-walk, a time alone skips ties.
   if (args.cursor) {
-    const after = new Date(args.cursor);
-    if (!Number.isNaN(after.getTime())) range.$gt = range.$gt && range.$gt > after ? range.$gt : after;
+    const [time, id] = String(args.cursor).split('_');
+    const after = new Date(time);
+    if (!Number.isNaN(after.getTime())) {
+      filter.$or = [{ time: { $gt: after } }, ...(isValidObjectId(id) ? [{ time: after, _id: { $gt: id } }] : [])];
+    }
   }
   if (Object.keys(range).length) filter.time = range;
 
@@ -193,7 +196,7 @@ const exportTransactions = async (userId, args = {}) => {
     ? 'amount type category time description currency'
     : 'amount type category time currency';
 
-  const rows = await Transaction.find(filter).select(select).sort({ time: 1 }).limit(limit + 1).lean();
+  const rows = await Transaction.find(filter).select(select).sort({ time: 1, _id: 1 }).limit(limit + 1).lean();
   const page = rows.slice(0, limit);
   const hasMore = rows.length > limit;
 
@@ -208,7 +211,7 @@ const exportTransactions = async (userId, args = {}) => {
     timezone,
     count: page.length,
     has_more: hasMore,
-    next_cursor: hasMore && page.length ? page[page.length - 1].time.toISOString() : null,
+    next_cursor: hasMore ? `${page[limit - 1].time.toISOString()}_${page[limit - 1]._id}` : null,
     descriptions_included: args.include_descriptions === true,
     page_totals: { income: round(totals.income), expense: round(totals.expense) },
     transactions: page.map(row => ({

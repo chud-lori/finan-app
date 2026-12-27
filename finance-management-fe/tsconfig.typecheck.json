@@ -29,6 +29,8 @@
     "lib/pieData.js",
     "lib/plannerPrefill.js",
     "lib/projects.js",
+    "lib/publicPaths.js",
+    "lib/rangePresets.js",
     "lib/recapFiles.js",
     "lib/recapFonts.js",
     "lib/recap/chapters/closing.js",

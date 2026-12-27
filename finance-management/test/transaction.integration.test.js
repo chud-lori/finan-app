@@ -1,6 +1,7 @@
 const chai = require('chai');
 const chaiHttp = require('chai-http');
 const { expect } = require('chai');
+const moment = require('moment-timezone');
 const server = require('./server');
 const User = require('../models/user.model');
 const Balance = require('../models/balance.model');
@@ -493,32 +494,38 @@ describe('Transaction Integration Tests', () => {
             expect(res.body.data.actualSpend).to.equal(200000);
         });
 
-        it('calls the projection rough while there is little of the month to go on', async () => {
-            const res = await chai.request(server)
+        describe('on a fixed day', () => {
+            const realNow = moment.now;
+            const on = (day) => { moment.now = () => Date.UTC(2026, 3, day, 12); };
+            const recommend = () => chai.request(server)
                 .post('/api/transaction/recommendation')
                 .set('Cookie', authCookie)
                 .send({ monthly: 10000000, spend: 500000 });
 
-            const expected = new Date().getDate() >= 10 ? 'ok' : 'low';
-            expect(res.body.data.projectionConfidence).to.equal(expected);
-        });
+            afterEach(() => { moment.now = realNow; });
 
-        it('should return budget recommendation', async () => {
-            const res = await chai.request(server)
-                .post('/api/transaction/recommendation')
-                .set('Cookie', authCookie)
-                .send({ monthly: 10000000, spend: 500000 });
+            it('calls the projection rough until day 10', async () => {
+                on(9);
+                expect((await recommend()).body.data.projectionConfidence).to.equal('low');
+                on(10);
+                expect((await recommend()).body.data.projectionConfidence).to.equal('ok');
+            });
 
-            expect(res).to.have.status(200);
-            expect(res.body).to.have.property('status', 1);
-            expect(res.body).to.have.property('message', 'Budget recommendation');
-            expect(res.body.data).to.have.property('actualSpend');
-            expect(res.body.data).to.have.property('projectedTotal');
-            expect(res.body.data).to.have.property('budgetRemaining');
-            expect(res.body.data).to.have.property('canAfford');
-            expect(res.body.data).to.have.property('dailyBurnRate');
-            expect(res.body.data).to.have.property('velocityStatus');
-            expect(res.body.data).to.have.property('resultRecommendation');
+            it('projects the month from the daily pace so far', async () => {
+                on(10);
+                await Transaction.create({
+                    user: userId, description: 'Groceries', amount: 200000, category: 'Food & Dining',
+                    type: 'expense', currency: 'IDR', time: new Date('2026-04-05T12:00:00Z'), transaction_timezone: 'UTC',
+                });
+
+                const res = await recommend();
+
+                expect(res).to.have.status(200);
+                expect(res.body.data).to.include({
+                    actualSpend: 200000, dailyBurnRate: 20000, projectedTotal: 600000,
+                    budgetRemaining: 9400000, canAfford: 1, verdict: 'fits_budget', velocityStatus: 'on_track',
+                });
+            });
         });
 
         it('should return 401 for unauthorized access', async () => {

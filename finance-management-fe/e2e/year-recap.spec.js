@@ -168,8 +168,9 @@ test.describe('Year in review', () => {
 
   test('moves only when asked under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.install();
     await play(page);
-    await page.waitForTimeout(9000);
+    await page.clock.runFor(9000);
     await expectChapter(page, 'opening');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');

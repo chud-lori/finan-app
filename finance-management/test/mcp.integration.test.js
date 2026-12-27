@@ -324,6 +324,32 @@ describe('MCP — the token leg', () => {
     expect(live.revokedAt).to.not.equal(null);
   });
 
+  it('burns the tokens of a replayed code, and refuses a new one, when redirect_uri is not a string', async () => {
+    const client = await registerClient();
+    const { cookie } = await registerAndLogin('badredirect');
+    const send = (code, verifier, redirect_uri) => chai.request(server).post('/oauth/token').send({
+      grant_type: 'authorization_code', client_id: client.client_id, client_secret: client.client_secret,
+      code, code_verifier: verifier, redirect_uri,
+    });
+
+    for (const redirect_uri of [undefined, ['x'], { a: 1 }, 7]) {
+      const { verifier, challenge } = pkce();
+      const { code } = await authorize(cookie, client, challenge);
+      const first = await exchange(client, code, verifier);
+      expect(first).to.have.status(200);
+
+      const replay = await send(code, verifier, redirect_uri);
+      expect(replay.body.error).to.equal('invalid_grant');
+      const token = await OAuthToken.findOne({ tokenHash: hashToken(first.body.access_token) }).lean();
+      expect(token.revokedAt).to.not.equal(null);
+
+      const { code: unused } = await authorize(cookie, client, challenge);
+      const refused = await send(unused, verifier, redirect_uri);
+      expect(refused).to.have.status(400);
+      expect(refused.body.error).to.equal('invalid_grant');
+    }
+  });
+
   it('lets only one of two simultaneous redemptions of a code succeed', async () => {
     const client = await registerClient();
     const { cookie } = await registerAndLogin('race');

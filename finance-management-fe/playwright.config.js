@@ -7,6 +7,8 @@ module.exports = defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // A shared runner is too slow and uneven to time a frame on.
+  grepInvert: process.env.CI ? /@timing/ : undefined,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: 'list',
