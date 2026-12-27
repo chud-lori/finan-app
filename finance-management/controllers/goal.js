@@ -2,6 +2,7 @@ const Goal = require('../models/goal.model');
 const cache = require('../helpers/cache');
 const { toCents } = require('../helpers/toCents');
 const { MAX_AMOUNT } = require('../dtos/transaction.dto');
+const { fail } = require('../helpers/requestErrors');
 const {
     AddGoalRequestDTO,
     UpdateGoalRequestDTO,
@@ -34,7 +35,7 @@ const addGoal = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.status(201).json(BaseResponseDTO.success('Goal created successfully', new AddGoalResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to create goal', err.message));
+        return fail(res, err, 'Failed to create goal');
     }
 };
 
@@ -44,7 +45,7 @@ const getGoalDetail = async (req, res) => {
         if (!goal) return res.status(404).json(BaseResponseDTO.error('Goal not found'));
         return res.json(BaseResponseDTO.success('Goal detail retrieved', new GoalDetailResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to get goal detail', err.message));
+        return fail(res, err, 'Failed to get goal detail');
     }
 };
 
@@ -53,7 +54,7 @@ const getAllGoals = async (req, res) => {
         const goals = await Goal.find({ user: req.user.id }).sort({ achieve: 1, createdAt: -1 });
         return res.json(BaseResponseDTO.success('All goals retrieved', new GetAllGoalsResponseDTO(goals)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to get goals', err.message));
+        return fail(res, err, 'Failed to get goals');
     }
 };
 
@@ -101,7 +102,7 @@ const updateGoal = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Goal updated', new GoalDetailResponseDTO(goal)));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to update goal', err.message));
+        return fail(res, err, 'Failed to update goal');
     }
 };
 
@@ -112,7 +113,7 @@ const deleteGoal = async (req, res) => {
         cache.invalidateUser(req.user.id);
         return res.json(BaseResponseDTO.success('Goal deleted'));
     } catch (err) {
-        return res.status(500).json(BaseResponseDTO.error('Failed to delete goal', err.message));
+        return fail(res, err, 'Failed to delete goal');
     }
 };
 

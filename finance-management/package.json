@@ -45,8 +45,7 @@
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
     "ua-parser-js": "^2.0.10",
-    "winston": "^3.13.0",
-    "winston-daily-rotate-file": "^5.0.0"
+    "winston": "^3.13.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

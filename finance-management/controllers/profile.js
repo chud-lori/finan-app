@@ -10,6 +10,7 @@ const Balance    = require('../models/balance.model');
 const MLInsight  = require('../models/mlinsight.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const { BaseResponseDTO } = require('../dtos/base.dto');
@@ -131,8 +132,7 @@ const getProfile = async (req, res) => {
             recentSnapshots: snapshots.slice(0, 6),
         }));
     } catch (e) {
-        logger.error(`Get profile error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to get profile', e.message));
+        return fail(res, e, 'Failed to get profile');
     }
 };
 
@@ -145,14 +145,14 @@ const updateIdentity = async (req, res) => {
         const update = {};
 
         if (name !== undefined) {
-            const trimmed = String(name).trim();
+            const trimmed = typeof name === 'string' ? name.trim() : '';
             if (!trimmed || trimmed.length > 100)
                 return res.status(400).json(BaseResponseDTO.error('Name must be 1–100 characters'));
             update.name = trimmed;
         }
 
         if (username !== undefined) {
-            const trimmed = String(username).trim().toLowerCase();
+            const trimmed = typeof username === 'string' ? username.trim().toLowerCase() : '';
             if (!/^[a-z0-9_]{3,30}$/.test(trimmed))
                 return res.status(400).json(BaseResponseDTO.error('Username must be 3–30 characters: letters, numbers, underscores only'));
             const conflict = await User.findOne({ username: trimmed, _id: { $ne: userId } }).lean();
@@ -170,8 +170,8 @@ const updateIdentity = async (req, res) => {
             name: user.name, username: user.username, email: user.email,
         }));
     } catch (e) {
-        logger.error(`Update identity error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update profile', e.message));
+        if (e.code === 11000) return res.status(409).json(BaseResponseDTO.error('Username is already taken'));
+        return fail(res, e, 'Failed to update profile');
     }
 };
 
@@ -186,7 +186,7 @@ const updatePreferences = async (req, res) => {
             const cur = currency.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
             if (cur.length === 3) allowed.currency = cur;
         }
-        if (timezone && moment.tz.zone(timezone)) allowed.timezone = timezone;
+        if (typeof timezone === 'string' && moment.tz.zone(timezone)) allowed.timezone = timezone;
         if (['monday', 'sunday'].includes(weekStartsOn))   allowed.weekStartsOn = weekStartsOn;
         if (['dot', 'comma'].includes(numberFormat))        allowed.numberFormat = numberFormat;
         if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
@@ -215,8 +215,7 @@ const updatePreferences = async (req, res) => {
             seasonalTips: prefs.seasonalTips ?? false,
         }));
     } catch (e) {
-        logger.error(`Update preferences error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update preferences', e.message));
+        return fail(res, e, 'Failed to update preferences');
     }
 };
 
@@ -294,8 +293,7 @@ const exportTransactions = async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.status(200).send(csv);
     } catch (e) {
-        logger.error(`Export transactions error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to export', e.message));
+        return fail(res, e, 'Failed to export');
     }
 };
 
@@ -324,8 +322,7 @@ const reconcileBalance = async (req, res) => {
         logger.info(`Balance reconciled user=${userId}`);
         return res.json(BaseResponseDTO.success('Balance reconciled', { amount }));
     } catch (err) {
-        logger.error(`Reconcile balance error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to reconcile balance'));
+        return fail(res, err, 'Failed to reconcile balance');
     }
 };
 
@@ -349,8 +346,7 @@ const setBalance = async (req, res) => {
         logger.info(`Balance set user=${userId}`);
         return res.json(BaseResponseDTO.success('Balance updated', { amount }));
     } catch (err) {
-        logger.error(`Set balance error: ${err.message}`);
-        return res.status(500).json(BaseResponseDTO.error('Failed to update balance'));
+        return fail(res, err, 'Failed to update balance');
     }
 };
 

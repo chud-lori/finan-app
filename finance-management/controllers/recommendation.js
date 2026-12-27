@@ -14,6 +14,7 @@ const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 
 const validTz = require('../helpers/validTz');
 const { toCents } = require('../helpers/toCents');
+const { fail } = require('../helpers/requestErrors');
 
 const getSmartRecommendations = async (req, res) => {
     const userId = req.user.id;
@@ -250,8 +251,8 @@ const getSmartRecommendations = async (req, res) => {
         ].slice(0, 5);
 
         return res.json({ status: 1, data: { recommendations: sorted } });
-    } catch {
-        return res.status(500).json({ status: 0, message: 'Failed to compute recommendations' });
+    } catch (error) {
+        return fail(res, error, 'Failed to compute recommendations');
     }
 };
 
