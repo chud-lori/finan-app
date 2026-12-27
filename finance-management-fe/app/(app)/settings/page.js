@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Card } from '@/components/SectionCard';
 import Dialog from '@/components/Dialog';
 import ConfirmModal from '@/components/ConfirmModal';
+import AiSettings from '@/components/AiSettings';
 import LoadFailed from '@/components/LoadFailed';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import {
@@ -282,7 +283,7 @@ export default function SettingsPage() {
             </Link>
             <h1 className="text-xl font-bold text-gray-900 mt-2">Security &amp; account</h1>
             <p className="text-sm text-gray-500 mt-0.5">
-              Password, signed-in devices, connectors and account deletion.
+              Password, signed-in devices, connectors, AI and account deletion.
             </p>
           </div>
 
@@ -470,6 +471,8 @@ export default function SettingsPage() {
                 </div>
               )}
             </Card>
+
+            <AiSettings />
 
             </div>
 

@@ -16,6 +16,9 @@ if (process.env.NODE_ENV === 'production') {
   }
 }
 
+// 0 is a real choice; empty or not a number is not.
+const numberOr = (value, fallback) => (value?.trim() && Number.isFinite(Number(value)) ? Number(value) : fallback);
+
 module.exports = {
   NODE_ENV: process.env.NODE_ENV || "development",
   HOST: process.env.HOST || "0.0.0.0",
@@ -28,5 +31,9 @@ module.exports = {
   RESEND_API_KEY: process.env.RESEND_API_KEY,
   FROM_EMAIL:     process.env.FROM_EMAIL || 'noreply@lori.my.id',
   REPORT_FROM_EMAIL: process.env.REPORT_FROM_EMAIL || process.env.FROM_EMAIL || 'noreply@lori.my.id',
-
+  // Workers AI. Without both values the AI features stay hidden.
+  CF_AI_ACCOUNT_ID: process.env.CF_AI_ACCOUNT_ID,
+  CF_AI_API_TOKEN: process.env.CF_AI_API_TOKEN,
+  AI_DAILY_NEURONS: numberOr(process.env.AI_DAILY_NEURONS, 3000),
+  AI_USER_DAILY_LIMIT: numberOr(process.env.AI_USER_DAILY_LIMIT, 3),
 };

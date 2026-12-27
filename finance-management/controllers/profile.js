@@ -8,6 +8,7 @@ const Preference = require('../models/preference.model');
 const Transaction = require('../models/transaction.model');
 const Balance    = require('../models/balance.model');
 const MLInsight  = require('../models/mlinsight.model');
+const CategoryBreakdown = require('../models/categoryBreakdown.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
 const { fail } = require('../helpers/requestErrors');
@@ -160,7 +161,7 @@ const updateIdentity = async (req, res) => {
 const updatePreferences = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips } = req.body;
+        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips, aiEnabled } = req.body;
 
         const allowed = {};
         if (currency && typeof currency === 'string') {
@@ -174,6 +175,7 @@ const updatePreferences = async (req, res) => {
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
         if (typeof seasonalTips === 'boolean') allowed.seasonalTips = seasonalTips;
+        if (typeof aiEnabled === 'boolean') allowed.aiEnabled = aiEnabled;
 
         const prefs = await Preference.findOneAndUpdate(
             { user: userId },
@@ -181,6 +183,8 @@ const updatePreferences = async (req, res) => {
             { upsert: true, returnDocument: 'after' }
         );
 
+        // Turning AI off also removes what it produced.
+        if (aiEnabled === false) await CategoryBreakdown.deleteMany({ user: userId });
         // The default budget and the timezone are both part of the cached forecast.
         await MLInsight.deleteMany({ user: userId });
         cache.invalidateUser(userId);

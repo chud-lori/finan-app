@@ -360,6 +360,23 @@ export const exportTransactions = (params = {}) => {
   return fetch(`${BASE_URL}/api/profile/export?${qs}`, { credentials: 'include' });
 };
 
+// ── AI ────────────────────────────────────────────────────────────────────────
+
+export const getAiStatus = () =>
+  apiFetch('/api/ai/status');
+
+/** @param {string} category @param {string} month */
+export const getBreakdown = (category, month) =>
+  apiFetch(`/api/ai/breakdown?${new URLSearchParams({ category, month, tz: browserTz() })}`);
+
+/** Starts sorting in the background; read the result with getBreakdown. @param {{ category: string, month: string }} body */
+export const startBreakdown = (body) =>
+  apiFetch('/api/ai/breakdown', { method: 'POST', body: JSON.stringify({ ...body, tz: browserTz() }) });
+
+/** @param {{ category: string, month: string, key: string, group: string }} body */
+export const moveBreakdownEntry = (body) =>
+  apiFetch('/api/ai/breakdown', { method: 'PATCH', body: JSON.stringify({ ...body, tz: browserTz() }) });
+
 // ── Gamification ──────────────────────────────────────────────────────────────
 
 export const getGamificationSummary = () =>

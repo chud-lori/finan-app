@@ -7,7 +7,7 @@ const ONE_OFF_BAR = 'bar-one-off';
 
 const TREND_TONE = { up: 'text-rose-600', down: 'text-emerald-600' };
 
-export default function CategorySpendRow({ rank, name, category, maxPct, explain }) {
+export default function CategorySpendRow({ rank, name, category, maxPct, explain, onLookInside }) {
   const formatAmount = useFormatAmount();
   const { isSinglePurchase, isOnPace, trend, comparison, percent } = describeCategorySpend(category, explain);
   const occurrences = formatOccurrenceLabel(category.count, category.volatility);
@@ -46,6 +46,12 @@ export default function CategorySpendRow({ rank, name, category, maxPct, explain
             </span>
           )}
         </p>
+      )}
+      {onLookInside && (
+        <button type="button" onClick={onLookInside} aria-label={`See inside ${name}`}
+          className="mt-1 py-1 text-xs font-medium text-teal-700 hover:underline pointer-coarse:min-h-8">
+          See inside
+        </button>
       )}
     </div>
   );

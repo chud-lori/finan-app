@@ -380,6 +380,8 @@ const deleteAccount = async (req, res) => {
             require('../models/emailReport.model'),
             require('../models/oauthGrant.model'),
             require('../models/oauthToken.model'),
+            require('../models/aiUsage.model'),
+            require('../models/categoryBreakdown.model'),
         ];
 
         await Promise.all([
