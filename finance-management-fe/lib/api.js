@@ -78,13 +78,13 @@ export const login = (identifier, password) =>
     body: JSON.stringify({ identifier, password }),
   }).then(handleResponse);
 
-/** @param {string} credential */
-export const verifyGoogleToken = (credential) =>
+/** @param {string} credential @param {string} [password] */
+export const verifyGoogleToken = (credential, password) =>
   fetch(`${BASE_URL}/api/auth/google/verify`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, password }),
   }).then(handleResponse);
 
 export const checkAuth = () =>
@@ -129,8 +129,9 @@ export const resendVerification = (email) =>
     body: JSON.stringify({ email }),
   }).then(handleResponse);
 
-export const deleteAccount = () =>
-  apiFetch('/api/auth/account', { method: 'DELETE' });
+/** @param {string} [currentPassword] */
+export const deleteAccount = (currentPassword) =>
+  apiFetch('/api/auth/account', { method: 'DELETE', body: JSON.stringify({ currentPassword }) });
 
 /** @param {Record<string, any>} body */
 export const changePassword = (body) =>

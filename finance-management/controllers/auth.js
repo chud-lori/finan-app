@@ -41,6 +41,8 @@ const hashToken = (raw) => crypto.createHash('sha256').update(raw).digest('hex')
 // Keyed on the identifier alone, so rotating source IPs cannot reset the budget.
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const loginThrottleKey = (identifier) => `login:${identifier.trim().toLowerCase()}`;
+const TOO_MANY_FAILURES_MESSAGE = 'Too many failed sign-in attempts. Try again in 15 minutes.';
 
 const REGISTER_CONFLICT_MESSAGE = 'That account cannot be created. If you already have one, sign in or reset your password.';
 
@@ -158,7 +160,15 @@ const registerUser = async (req, res, next) => {
   }
 }
 
+// Counted before the slow comparison, so tries sent together cannot all pass the check.
+const spendLoginTry = (key) => {
+  if (!limiter.peek(key, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) return false;
+  limiter.check(key, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
+  return true;
+};
+
 const loginUser = async (req, res, next) => {
+  let refundKey = null; // Every outcome except a wrong password gives the try back.
   try {
     const loginDTO = new LoginRequestDTO(req.body);
     // Never log the raw identifier — failed logins would funnel guessed PII into the log files.
@@ -168,11 +178,12 @@ const loginUser = async (req, res, next) => {
     }
 
     // Checked before the lookup so a throttled identifier cannot be told apart
-    // from an unthrottled one, and recorded only on a failed credential check.
-    const throttleKey = `login:${loginDTO.identifier.trim().toLowerCase()}`;
-    if (!limiter.peek(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS)) {
-      return res.status(429).json(BaseResponseDTO.error('Too many failed sign-in attempts — try again in 15 minutes'));
+    // from an unthrottled one, and kept only on a failed credential check.
+    const throttleKey = loginThrottleKey(loginDTO.identifier);
+    if (!spendLoginTry(throttleKey)) {
+      return res.status(429).json(BaseResponseDTO.error(TOO_MANY_FAILURES_MESSAGE));
     }
+    refundKey = throttleKey;
 
     // Anti-enumeration: "no such user" and "wrong password" must return the same generic 401.
     const isEmail = loginDTO.identifier.includes('@');
@@ -181,7 +192,7 @@ const loginUser = async (req, res, next) => {
       : await User.findOne({ username: loginDTO.identifier });
 
     const invalid = () => {
-      limiter.check(throttleKey, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW_MS);
+      refundKey = null;
       logger.warn('Auth Login: invalid credentials');
       return res.status(401).json(BaseResponseDTO.error('Invalid credentials'));
     };
@@ -226,6 +237,8 @@ const loginUser = async (req, res, next) => {
 
   } catch (error) {
     fail(res, error);
+  } finally {
+    if (refundKey) limiter.refund(refundKey);
   }
 }
 
@@ -239,12 +252,35 @@ const checkAuth = (req, res) => {
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
-const findOrCreateGoogleUser = async (googleId, email, name) => {
+class LinkRefused extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const confirmLinkPassword = async (user, password) => {
+  if (typeof password !== 'string' || !password) {
+    throw new LinkRefused(409, 'LINK_PASSWORD_REQUIRED', 'Enter the password of your existing account to connect Google.');
+  }
+  const throttleKey = loginThrottleKey(user.email);
+  if (!spendLoginTry(throttleKey)) {
+    throw new LinkRefused(429, 'LINK_THROTTLED', TOO_MANY_FAILURES_MESSAGE);
+  }
+  if (!await bcrypt.compare(password, user.password)) {
+    throw new LinkRefused(401, 'LINK_PASSWORD_INCORRECT', 'That password is not correct.');
+  }
+  limiter.refund(throttleKey);
+};
+
+const findOrCreateGoogleUser = async (googleId, email, name, password) => {
   let user = await User.findOne({ googleId });
   if (user) return user;
 
   user = await User.findOne({ email });
   if (user) {
+    if (user.password && user.emailVerified !== false) await confirmLinkPassword(user, password);
     user.googleId = googleId;
     // A password on an address nobody proved belongs to them was set by whoever
     // registered first, so proving the address now retires that credential.
@@ -271,7 +307,7 @@ const findOrCreateGoogleUser = async (googleId, email, name) => {
 
 const verifyGoogleToken = async (req, res) => {
   try {
-    const { credential } = req.body;
+    const { credential, password } = req.body;
     if (!credential) {
       return res.status(400).json(BaseResponseDTO.error('Google credential is required'));
     }
@@ -287,7 +323,7 @@ const verifyGoogleToken = async (req, res) => {
       return res.status(401).json(BaseResponseDTO.error('Authentication failed'));
     }
 
-    const user = await findOrCreateGoogleUser(googleId, email, name);
+    const user = await findOrCreateGoogleUser(googleId, email, name, password);
 
     const token = jwt.sign({ id: user._id, name: user.name, tv: user.tokenVersion || 0, jti: crypto.randomUUID() }, SECRET_TOKEN, { expiresIn: '7d' });
     logger.info(`Google verify: issued token for user ${user._id}`);
@@ -299,6 +335,9 @@ const verifyGoogleToken = async (req, res) => {
         user: { id: user._id, name: user.name },
     }));
   } catch (error) {
+    if (error instanceof LinkRefused) {
+      return res.status(error.status).json({ ...BaseResponseDTO.error(error.message), code: error.code });
+    }
     // Only a refused credential is the caller's; the rest is a fault of ours.
     if (/^(Mongo|Validation)/.test(error.name)) return fail(res, error);
     logger.error(`Google verify error: ${error.message}`);
@@ -309,6 +348,17 @@ const verifyGoogleToken = async (req, res) => {
 const deleteAccount = async (req, res) => {
     try {
         const userId = req.user.id;
+        const { currentPassword } = req.body;
+
+        const user = await User.findById(userId).select('password');
+        if (user?.password) {
+            // 400 rather than 401, which the frontend reads as a session that has ended.
+            if (typeof currentPassword !== 'string' || !currentPassword) {
+                return res.status(400).json(BaseResponseDTO.error('Current password is required'));
+            }
+            const isMatch = await bcrypt.compare(currentPassword, user.password);
+            if (!isMatch) return res.status(400).json(BaseResponseDTO.error('Current password is incorrect'));
+        }
 
         // Every user-scoped collection must be listed here, or the "all data deleted" promise is false.
         const userScopedModels = [
@@ -558,10 +608,12 @@ const resetPassword = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hash = await bcrypt.hash(newPassword, salt);
 
-    await User.findByIdAndUpdate(record.user, {
+    const user = await User.findByIdAndUpdate(record.user, {
         password: hash,
         $inc: { tokenVersion: 1 },
     });
+    // Failures against the old password should not keep its owner out.
+    if (user) [user.email, user.username].forEach((name) => limiter.clear(loginThrottleKey(name)));
     await Session.deleteMany({ user: record.user });
     // A connector token outlives a session, so recovery has to cut it too.
     await OAuthToken.updateMany({ user: record.user, revokedAt: null }, { revokedAt: new Date() });

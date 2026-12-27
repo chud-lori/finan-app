@@ -80,7 +80,7 @@ test('logging out everywhere, changing the password and deleting the account for
     },
     async () => {
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
-      await page.getByPlaceholder('sam').fill('sam');
+      await page.getByRole('dialog').locator('input').fill('long-enough-1');
       await page.getByRole('button', { name: 'Cancel' }).locator('..').getByRole('button', { name: 'Delete' }).click();
     },
   ];

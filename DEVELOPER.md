@@ -165,7 +165,7 @@ finan-app/                          ← monorepo root
     │   ├── dashboard/page.js       ← Balance, transactions, month picker
     │   ├── analytics/page.js       ← Monthly/yearly charts, money flow, spending calendar, category breakdown; year nav bounded by availableYears; filter bar + chart drill-down (period and filters live in the URL); every chart click and calendar day opens the shared drill-down modal
     │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
-    │   ├── recommendation/page.js  ← financial planning tools (incl. Windfall Planner, Zakat Estimator)
+    │   ├── recommendation/page.js  ← planner menu, saved budget and prefill; the tools are in components/planner/
     │   ├── profile/page.js         ← Financial identity, preferences, import/export
     │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
     │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
@@ -178,6 +178,7 @@ finan-app/                          ← monorepo root
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
     │   ├── MoneyFlow.js            ← income → group → category flow (hand-rolled SVG on lg+, composition bar below)
+    │   ├── planner/                ← one file per planner tool; ToolParts holds the inputs they share, toolInfo the side panel text
     │   ├── recap/                  ← year in review: StoryPlayer, StoryStart, StoryStage, StoryEnding, RecapTextView and the seasonal YearRecapBanner
     │   ├── Tooltip.js              ← fixed prop for portal rendering on mobile
     │   └── ...
@@ -203,6 +204,7 @@ finan-app/                          ← monorepo root
         ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
         ├── project-transactions.spec.js
+        ├── edit-project.spec.js    ← one entry's project from the dashboard edit form
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         ├── page-weight.spec.js     ← chart code on demand, Google script on login only
@@ -328,6 +330,8 @@ req.cookies.token
 | `POST /resend-verification` | Always returns 200, regardless of whether the email is registered or already verified |
 
 **Login failure budget.** `POST /login` carries a second limit beside its per-IP one: 5 failed credential checks per identifier per 15 minutes, answered with a 429. The per-IP limit alone does nothing against credential stuffing spread over many addresses, which is the whole shape of that attack, so the budget is keyed on the identifier alone. It is read with `limiter.peek()` before the user lookup — before, so a throttled identifier cannot be told apart from an unthrottled one, and `peek` rather than `check` so a correct password never spends a budget only failures should fill. The accepted cost is that someone who knows an identifier can hold it at 429 in 15-minute stretches; a lockout that an attacker can trigger is still cheaper than a password they can reach.
+
+**Connecting Google to an account that has a password.** `findOrCreateGoogleUser` finds the account by email. When that account has a password, a verified address and no Google id yet, `POST /google/verify` answers 409 `LINK_PASSWORD_REQUIRED`, and links only when the same request also carries the current `password`. A wrong one answers 401 `LINK_PASSWORD_INCORRECT` and spends the login failure budget above, under the same key. After the first link the password is not asked for again. A password on an address that was never verified is still removed instead, and Google-only and new accounts are never asked. Someone who forgot the password resets it by email, then links with the new one. The login page keeps the Google credential in component state only.
 
 **Token hashing — all bearer-style tokens are stored as SHA-256 hashes:**
 
@@ -571,18 +575,7 @@ Collection: transactions
 - `{ user: 1, time: -1, _id: -1 }`: dashboard list, analytics, anomalies. `_id` breaks ties between equal times so pages never overlap
 - `{ user: 1, type: 1, time: -1, _id: -1 }`: expense-only queries
 
-The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
-
-These six are in the same position, each covered by a longer or unique index on the same fields (`test/indexes.test.js` keeps the schemas free of them):
-
-```js
-db.snapshots.dropIndex('user_1_yearMonth_-1')
-db.networthsnapshots.dropIndex('user_1_yearMonth_-1')
-db.allocations.dropIndex('user_1')
-db.emailreports.dropIndex('user_1')
-db.projects.dropIndex('user_1')
-db.oauthtokens.dropIndex('user_1')
-```
+Eight indexes that older versions created are dropped at startup by `helpers/dropDuplicateIndexes.js`: the two ledger indexes without `_id`, `user_1_yearMonth_-1` on snapshots and net worth snapshots, and `user_1` on allocations, email reports, projects and OAuth tokens. Each is dropped by name, and only when the index that covers it exists on the same collection. A failure logs a warning and startup goes on. `test/indexes.test.js` keeps the schemas free of new ones.
 
 ---
 
@@ -1205,7 +1198,8 @@ Copy `.env.example` → `.env` and fill in values:
 | `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32`. Under 32 characters logs a warning at startup |
 | `MONGO_ROOT_USER` | — | **always** | MongoDB root username, in the `admin` database. Compose refuses to start without it |
 | `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotating it means changing it in MongoDB with `changeUserPassword`, then updating this value and recreating the mongo service |
-| `DB_URI` | root credentials against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Production sets it explicitly, usually as a database-scoped user; `authSource=admin` is required because the user lives in `admin` |
+| `MONGO_APP_PASSWORD` | none | unless `DB_URI` is set | Password of the `finan-app` user, which `mongo-init` creates with `readWrite` on the `finan` database only. `openssl rand -hex 24`, letters and digits only because it goes into a URL |
+| `DB_URI` | the `finan-app` user against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Set it to connect as another user; `authSource=admin` is required because the user lives in `admin` |
 | `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
 | `PUBLIC_URL` | falls back to `FE_URL` | | Public origin of the app. Becomes the OAuth issuer and the MCP resource id (`<PUBLIC_URL>/mcp`), both baked into issued tokens — changing it invalidates every authorised connector |
@@ -1225,16 +1219,19 @@ PORT=3001
 HOST=0.0.0.0
 DB_URI=mongodb://localhost:27017/finan
 SECRET_TOKEN=your_jwt_secret_here
-RESEND_API_KEY=re_your_api_key_here
-FROM_EMAIL=noreply@yourdomain.com
+GOOGLE_CLIENT_ID=your_google_client_id
+FE_URL=http://localhost:3000
+# Optional: without a key no email is sent
+RESEND_API_KEY=
 ```
 
 ### Frontend local dev (`finance-management-fe/.env.local`)
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:3001
-NEXT_PUBLIC_GOOGLE_CLIENT_ID=<your-client-id>
-NEXT_PUBLIC_SENTRY_DSN=<optional>
+# Optional: only the Google button and error reports need these
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=
+NEXT_PUBLIC_SENTRY_DSN=
 ```
 
 ---
@@ -1254,24 +1251,29 @@ NEXT_PUBLIC_SENTRY_DSN=<optional>
 
 ### 1. Start MongoDB
 
+Use one of these. A replica set is recommended, because transactions need it.
+
 ```bash
-# Homebrew (macOS)
-brew services start mongodb-community
+# Docker, with a replica set
+docker run -d --name finan-dev-mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0
+sleep 5   # the first start takes a moment
+docker exec finan-dev-mongo mongosh --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
 
-# or directly (without replica set — transactions unavailable)
-mongod --dbpath /data/db
-
-# with replica set (recommended — enables multi-document transactions)
-mongod --replSet rs0 --dbpath /data/db
+# mongod directly, with a replica set
+mkdir -p ~/finan-dev-db
+mongod --replSet rs0 --dbpath ~/finan-dev-db
 # in another terminal, once only:
 mongosh --eval "rs.initiate()"
+
+# Homebrew (macOS), without a replica set
+brew services start mongodb-community
 ```
 
 ### 2. Backend
 
 ```bash
 cd finance-management
-cp docker.env.template .env   # fill in values
+cp docker.env.template .env   # the values work as they are for local use
 bun install
 bun run dev                   # bun --watch, http://localhost:3001
 # or: make dev-be
@@ -1283,11 +1285,22 @@ Swagger UI (non-production): `http://localhost:3001/api-docs`
 
 ```bash
 cd finance-management-fe
-# create .env.local — see above
+# create .env.local with the content shown above
 npm install
 npm run dev                   # http://localhost:3000
 # or: make dev-fe
 ```
+
+### 4. First account
+
+Register at `http://localhost:3000/register`. Without a `RESEND_API_KEY` the verification email is not sent, and sign-in stays blocked until the address is verified. Mark it verified in the database instead:
+
+```bash
+# with the Docker database; with your own mongod, run only the part from `mongosh`
+docker exec finan-dev-mongo mongosh --quiet finan --eval 'db.users.updateOne({ email: "you@example.com" }, { $set: { emailVerified: true } })'
+```
+
+Then sign in at `http://localhost:3000/login`.
 
 ---
 
@@ -1322,9 +1335,11 @@ Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what
 - `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` are required. Compose fails to parse without them rather than starting an unauthenticated database, which is the one failure mode worth being loud about.
 - Mongo receives them as `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`. The image's entrypoint drops `--auth`, `--keyFile` and `--replSet` for the one-off startup that creates this user, and skips the whole step on a non-empty `/data/db`, so an existing deployment is unaffected.
 - `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
+- After the replica set is ready, `mongo-init` creates the `finan-app` user with `readWrite` on `finan` and nothing else, and the backend logs in as that user. It runs again on every `up` and sets the password from `MONGO_APP_PASSWORD` each time, so changing that value and running `docker compose up -d` is the whole rotation.
+- With an `.env` from before this user existed, `mongo-init` fails and the backend does not start. `docker logs finan-mongo-init` says `set MONGO_APP_PASSWORD in .env ...`. Add the line and run `make up` again: the user is created in the existing database and the data stays. An `.env` that sets `DB_URI` is not affected, and without `MONGO_APP_PASSWORD` no user is created or changed.
 - The `mongo` healthcheck is a plain `db.adminCommand('ping')`, which MongoDB allows before authentication. It runs every 5 seconds while the container boots and every 60 seconds after that, because each check starts a full `mongosh`. It connects to `mongo` rather than `localhost`, so the temporary server that creates the root user on a first boot does not count as ready.
 
-To rotate the password, change it in MongoDB with `changeUserPassword` on the `admin`
+To rotate the root password, change it in MongoDB with `changeUserPassword` on the `admin`
 database, update `MONGO_ROOT_PASSWORD` in the host's `.env`, then `docker compose up -d mongo`.
 Confirm with `getUser(...).roles` which user actually holds root first: a user stored in the
 `admin` database can still hold narrowly scoped roles, so `authSource=admin` in `DB_URI` does
@@ -1386,8 +1401,8 @@ The tarball is the only thing that needs to leave the host. Move it to encrypted
 
 Each run:
 
-- runs `mongodump --archive --gzip` inside `finan-mongo` and writes `/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz` (directory and files are root-only)
-- writes to a `.partial` name and renames it only after the dump succeeded, is non-empty and passes `gzip -t`. A failed or empty dump exits non-zero and leaves no file behind
+- runs `mongodump --archive --gzip` inside `finan-mongo` and writes `/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz` (directory and files are root-only). With `BACKUP_AGE_RECIPIENT` set the dump goes through `age` first, only the encrypted file reaches the disk, and its name ends in `.age`
+- writes to a `.partial` name and renames it only after the dump succeeded, is non-empty and passes `gzip -t`. An encrypted dump gets the same check on its way to `age`, because the server cannot read the file afterwards. A failed or empty dump exits non-zero and leaves no file behind
 - deletes local dumps older than `BACKUP_RETENTION_DAYS`, but only after a good dump, so a broken run never eats the last good backups
 - copies the new dump off-site with `rclone copy` when `BACKUP_RCLONE_REMOTE` is set, otherwise logs a warning that the backup exists on this host only
 - posts to `BACKUP_DISCORD_WEBHOOK` when anything above fails, including a systemd timeout kill
@@ -1403,6 +1418,7 @@ Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup
 | `MONGO_BACKUP_URI` | empty (no login) | **Required with this compose file**, because its Mongo needs a login. Connection string, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
 | `BACKUP_DIR` | `/var/backups/finan` | Where dumps land on the host |
 | `BACKUP_RETENTION_DAYS` | `14` | Local dumps older than this many days are deleted |
+| `BACKUP_AGE_RECIPIENT` | empty (not encrypted) | `age` public key that encrypts each dump, see [Encrypt the backups](#encrypt-the-backups). When it is set and `age` is missing or fails, the run fails and nothing is deleted. It never writes a plain dump instead |
 | `BACKUP_RCLONE_REMOTE` | empty (local only) | rclone destination, e.g. `r2:finan-backups` |
 | `BACKUP_DISCORD_WEBHOOK` | empty (no alert) | Discord webhook URL that receives a message on failure. Never logged |
 
@@ -1433,6 +1449,22 @@ db.getSiblingDB('admin').createUser({ user: 'backup', pwd: passwordPrompt(), rol
 
 To update later, repeat the `scp` and the first two `install` lines, then `sudo systemctl daemon-reload`.
 
+#### Encrypt the backups
+
+A plain dump holds everything in the ledger. With an `age` public key on the server, the server can write backups but cannot read them back. The private key stays off the server.
+
+1. On your own computer, install `age` (`brew install age` or `sudo apt-get install age`) and make the key pair:
+
+   ```bash
+   age-keygen -o finan-backup-key.txt     # prints "Public key: age1..."
+   ```
+
+2. Save the whole content of `finan-backup-key.txt` in your password manager, then delete the file. **Without this key no encrypted backup can be opened, by anyone.** Losing it means losing the backups.
+3. On the server, run `sudo apt-get install -y age` and set `BACKUP_AGE_RECIPIENT=age1...` (the public key) in `/etc/finan-backup.env`.
+4. Run `sudo systemctl start finan-backup.service`, check that the new file ends in `.archive.gz.age`, then do the check under [Restore an encrypted backup](#restore-an-encrypted-backup) once, so you know the saved key works.
+
+Older plain dumps are not rewritten. The ones on the server are deleted after `BACKUP_RETENTION_DAYS`, by the first good runs that find them too old. Off-site ones go when the bucket's lifecycle rule deletes them, and stay forever without that rule. The tarball from `scripts/backup.sh` is not encrypted.
+
 #### Run it manually and verify
 
 ```bash
@@ -1454,7 +1486,7 @@ finan_restore() {
 }
 ```
 
-Check that the newest dump is readable and lists the expected collections. `--dryRun` writes nothing:
+Check that the newest plain dump is readable and lists the expected collections. `--dryRun` writes nothing:
 
 ```bash
 F=$(sudo sh -c 'ls -t /var/backups/finan/finan-*.archive.gz | head -1')
@@ -1476,6 +1508,28 @@ sudo docker compose start backend
 Rehearsed on 27 December 2026 on a throwaway MongoDB 7.0 with a login and invented data: a dump from each script was restored, one over damaged data and one into an empty database with a different root password, and the database hash matched the original both times.
 
 To restore an off-site copy, fetch it first with `sudo rclone copy r2:finan-backups/finan-YYYYMMDD-HHMMSSZ.archive.gz /var/backups/finan/` and use the same commands.
+
+#### Restore an encrypted backup
+
+Run this on the computer that has the private key, in `bash`. The key and the decrypted data are never written on the server. Save the key from your password manager as `finan-backup-key.txt` and paste the `finan_restore` function from above. The server user must be able to use `sudo` without a password prompt.
+
+```bash
+F=finan-YYYYMMDD-HHMMSSZ.archive.gz.age
+ssh ubuntu@your-vps "sudo cat /var/backups/finan/$F" > "$F"     # or download it from the bucket
+
+# Go on only when this prints "file ok". The next command lists every collection even for a damaged file:
+age -d -i finan-backup-key.txt "$F" | gzip -t && echo "file ok"
+
+# Check only, writes nothing:
+age -d -i finan-backup-key.txt "$F" | ssh ubuntu@your-vps "$(declare -f finan_restore); finan_restore --dryRun --verbose" 2>&1 | grep 'found collection'
+
+# Restore, with the backend stopped as described above:
+age -d -i finan-backup-key.txt "$F" | ssh ubuntu@your-vps "$(declare -f finan_restore); finan_restore --drop --nsInclude='finan.*'"
+```
+
+Delete `finan-backup-key.txt` from the computer afterwards. A wrong key stops with `no identity matched any of the recipients` and restores nothing.
+
+Rehearsed on 27 December 2026 with `age` 1.1.1 on Ubuntu 24.04 and two throwaway MongoDB 7 servers with logins: an encrypted dump restored into the empty one gave the same counts and database hash. A wrong key, a missing `age` and a dump cut short each failed, and no older backup was deleted.
 
 #### Set up off-site copies to Cloudflare R2 (later)
 
@@ -1551,7 +1605,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
    cp /tmp/finan-restore/env.redacted .env
    nano .env                     # hand-fill every <redacted> value
    ```
-   `MONGO_ROOT_PASSWORD` becomes the root password of the new database, so it can be a new one (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as root, or fill it in and create its user in step 10: database users are not part of the dump.
+   `MONGO_ROOT_PASSWORD` and `MONGO_APP_PASSWORD` become passwords of the new database, so they can be new ones (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as the `finan-app` user that `mongo-init` creates, or fill it in and create its user in step 10: database users are not part of the dump.
 9. **Boot mongo only and wait until it accepts writes:**
    ```bash
    make keyfile                  # Mongo does not start without it (apt-get install make)
@@ -1631,6 +1685,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
 | `yearlyTotals.integration.test.js` | Yearly totals on each entry's own clock, suggestions from the last 180 days |
 | `indexes.test.js` | No schema declares an index that another one already covers |
+| `dropDuplicateIndexes.test.js` | Old duplicate indexes are dropped once, and only when the covering index exists |
 | `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
@@ -1675,9 +1730,12 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/csvPreview.test.js` | The import preview finds the header under the title block our own export writes |
 | `lib/nudgeDismissals.test.js` | A hidden nudge returns next month, and two users of one browser do not share it |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
+| `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, a lost reply, a move on another device, a failed project load, and the row's width |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `content-policy.spec.js` | Every page, the login button's frame, and the year in review with its image and video, with no violation of either content policy |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
+| `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
@@ -1798,7 +1856,7 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | POST | `/api/auth/register` | 10/min per IP | — | Create account; returns user + balance |
 | POST | `/api/auth/login` | 10/min per IP, plus 5 failures/15 min per identifier | — | Credentials login — sets HttpOnly session cookie |
 | GET | `/api/auth/check` | — | ✓ | Verify session validity; returns current user |
-| POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie |
+| POST | `/api/auth/google/verify` | 20/min per IP | — | Verify Google `id_token` — sets HttpOnly session cookie. Also takes `password`, needed once to connect Google to an account that already has one: 409 `LINK_PASSWORD_REQUIRED` without it, 401 `LINK_PASSWORD_INCORRECT` when wrong, 429 after 5 failures |
 | POST | `/api/auth/logout` | — | ✓ | Delete current session + clear cookie |
 | POST | `/api/auth/logout-all` | 5/min per user | ✓ | Delete all sessions + clear cookie |
 | GET | `/api/auth/sessions` | — | ✓ | List all active sessions with device info |
@@ -1856,7 +1914,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 
 **Transport.** `controllers/mcp.js` implements Streamable HTTP as plain JSON-RPC over POST. This server only ever answers requests — it opens no SSE stream and sends nothing unprompted — and the transport spec allows a JSON response in that case, so there is no dependency on the MCP SDK. `GET /mcp` returns 405. Notifications (no `id`) get 202 with no body.
 
-**Tools** live in `services/mcp/tools.js`, all `finan:read` today:
+**Tools** live in `services/mcp/tools.js`, all `finan:read`, the only scope there is. `finan:write` was offered once and no tool used it. A client that still asks for it is asked to approve read access, and tokens that hold it keep the read access they have and lose the name at the next refresh:
 
 | Tool | Returns |
 |---|---|
@@ -1938,7 +1996,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 
 `services/recapEmail.js` picks verified users who have a story to play (3 complete months, the same default year as the endpoint) and have not turned off `Preference.announcementEmails`. The email carries no amounts. Each send writes an `EmailReport` with the key `recap-YYYY`, so running it again reaches only people who were missed, and one sent in December is not sent again in January. It pauses between emails and stops after three refusals in a row, which is what a used-up daily limit looks like.
 
-| DELETE | `/api/auth/account` | 3/min | ✓ | Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
+| DELETE | `/api/auth/account` | 3/min | ✓ | Body: `{ currentPassword }`, required when the account has a password; missing or wrong answers 400 and deletes nothing. Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
 | POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
 | POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
 
@@ -2042,12 +2100,14 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/projects` | 60/min | ✓ | All projects with `spend`, `savingsOutflow`, `txCount`, `remaining`, `byCategory[]`, computed in one aggregate. Returns `data.projects` |
-| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`. 404 for a project of another user |
+| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`, each with its `project` id or null. 404 for a project of another user |
 | POST | `/api/projects` | 30/min | ✓ | Create; body `{ name, budget, startDate, endDate }`. 201 on success, 409 on a duplicate name for that user |
 | PATCH | `/api/projects/:id` | 30/min | ✓ | Patch `name`, `budget`, `endDate` or `closed`. `startDate` is deliberately immutable: moving it would change what a past date-range tag meant |
 | DELETE | `/api/projects/:id` | 30/min | ✓ | Clears the tag off every tagged transaction, then deletes the project. Never deletes a transaction |
 | POST | `/api/projects/:id/tag` | 30/min | ✓ | Tag by `{ transactionIds }` (max 500) or `{ from, to }`, never both. Send `?tz=IANA` with the range form or the day boundaries are read as UTC |
 | DELETE | `/api/projects/:id/tag/:txId` | 30/min | ✓ | Untag one transaction |
+
+The dashboard's edit form sets one entry's project through these two calls, before the `PATCH` for the other fields and without it when only the project changed. A project moves no figures, so if its call fails no other edit has been sent. The form then reads the list again before the next try, because the change may have been saved without a reply or made on another device. A 404 on removal means the entry has moved, and is reported as that.
 
 ### Insight dismissals
 
@@ -2228,7 +2288,7 @@ MongoDB connection pool is capped at `maxPoolSize: 10`, `minPoolSize: 2`. The de
 
 Theme preference is stored in `localStorage`. The root layout injects a blocking inline script before first paint to apply `.dark` (prevents flash). Dark mode is implemented via CSS class overrides in `globals.css` (`.dark .bg-white { ... }`) — not Tailwind's `dark:` variant — because Tailwind v4 without explicit config uses the OS media query strategy, which would bypass the app's own toggle.
 
-Text and button colours are set apart from the rest of the palette. In `globals.css`, `--text-color-*` changes only `text-*` classes and `--background-color-*` changes only `bg-*` classes and gradient stops, so `text-teal-600` and `bg-teal-600` both render teal 700 while borders keep teal 600. The values are chosen so normal text reaches 4.5:1 on white, the page background and grey chips. `e2e/contrast-and-touch.spec.js` measures this on five pages in both themes, on plain backgrounds only. White text on a gradient has to be checked by hand.
+Text and button colours are set apart from the rest of the palette. In `globals.css`, `--text-color-*` changes only `text-*` classes and `--background-color-*` changes only `bg-*` classes and gradient stops, so `text-teal-600` and `bg-teal-600` both render teal 700 while borders keep teal 600. The values are chosen so normal text reaches 4.5:1 on white, the page background and grey chips. `e2e/contrast-and-touch.spec.js` measures this on six pages in both themes, and on the landing page, which stays light whatever theme is saved. It reads plain backgrounds only. White text on a gradient has to be checked by hand. Never dim text with `opacity`: it lowers the contrast of a colour that passes.
 
 ### Tooltip (fixed mode)
 
@@ -2300,6 +2360,14 @@ The server stores budgets, group caps, project budgets, holdings and goal alloca
 ### Page weight
 
 Charts load through `next/dynamic` with a placeholder of the chart's exact height, never by a direct import, so a page does not download Recharts before a chart is on screen and does not move when it arrives. Google's sign-in script comes from `GoogleProvider`, which wraps the login page alone. Any other page that gets a Google button needs its own `GoogleProvider`. `e2e/page-weight.spec.js` checks both.
+
+### Content Security Policy
+
+`next.config.mjs` sends two policies with every page. The enforced one holds only rules that cannot break the app: nobody may frame it, no `<base>` from another site, no plugins, and forms post only to the app itself. The full one, for scripts, styles, images, connections, workers and frames, is report-only: the browser writes each violation to its console and blocks nothing. No report is collected anywhere. The connector's consent page comes from the backend, so neither policy reaches it.
+
+The API and Sentry addresses in the policy come from `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SENTRY_DSN` at build time. A new outside address (script, image, API) has to be added there, and `e2e/content-policy.spec.js` fails when a page asks for one that is missing. The spec answers all API calls itself, so it does not see screens that need richer data, and a stand-in replaces Google's script. Open `/login` with a real client ID and look at the console before you enforce the full policy.
+
+Inline scripts stay allowed, so the policy limits where scripts load from but does not stop an injected inline one. Next writes different inline scripts into every page, and only a nonce covers those. A nonce must be new for each request, so all 19 page routes that are static today would be rendered on the server every time.
 
 ### Spending calendar is derived client-side
 

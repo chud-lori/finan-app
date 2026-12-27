@@ -323,6 +323,18 @@ describe('Projects — spend that spans categories and has a start and an end', 
             expect((await Transaction.findById(after)).project).to.equal(null);
         });
 
+        it('shows the project of one tagged entry in the ledger list, and null on the rest', async () => {
+            const flight = await addTx(cookie, { category: 'transport', amount: 400, time: '2026-08-02 09:00:00' });
+            const lunch  = await addTx(cookie, { category: 'food',      amount: 20,  time: '2026-08-02 12:00:00' });
+            const projectId = await newProject(cookie);
+            await chai.request(server).post(`/api/projects/${projectId}/tag`).set('Cookie', cookie)
+                .send({ transactionIds: [flight] });
+
+            const res = await chai.request(server).get('/api/transaction?month=2026-08').set('Cookie', cookie);
+            const projectOf = Object.fromEntries(res.body.data.transactions.map(t => [t.id, t.project]));
+            expect(projectOf).to.deep.equal({ [flight]: projectId, [lunch]: null });
+        });
+
         it('cannot tag another user\'s transaction', async () => {
             const theirTx = await addTx(otherCookie, { category: 'food', amount: 900_000, time: '2026-09-03 09:00:00' });
             const mine = await newProject(cookie);
@@ -506,7 +518,8 @@ describe('Projects — spend that spans categories and has a start and an end', 
         it('takes the user\'s projects with it', async () => {
             await newProject(cookie);
 
-            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie);
+            const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie)
+                .send({ currentPassword: 'password123' });
             expect(res).to.have.status(200);
 
             expect(await Project.countDocuments({ user: userId })).to.equal(0);

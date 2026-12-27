@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories } from '@/lib/api';
+import { getTransactions, deleteTransaction, getActiveMonths, setBudget, updateTransaction, getCategories, getProjects, tagProjectTransactions, untagProjectTransaction } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { dailyAllowance } from '@/lib/dailyAllowance';
 import { amountToInput, formatDate, hasCents, toTitleCase } from '@/lib/format';
@@ -11,6 +11,7 @@ import { SkeletonStatCards, SkeletonTableRows, SkeletonLine } from '@/components
 import Tooltip from '@/components/Tooltip';
 import BalanceCard from '@/components/BalanceCard';
 import MoneyInput from '@/components/MoneyInput';
+import ProjectField from '@/components/ProjectField';
 import { useToast } from '@/components/ToastContext';
 import ConfirmModal from '@/components/ConfirmModal';
 import useEscape from '@/components/useEscape';
@@ -241,6 +242,8 @@ export default function DashboardPage() {
   const [editingId,    setEditingId]     = useState(null);
   const [editValues,   setEditValues]    = useState({ description: '', category: '', amount: 0 });
   const [editSaving,   setEditSaving]    = useState(false);
+  const [projects,     setProjects]      = useState(null); // null until an edit form asks for them
+  const [projectsFailed, setProjectsFailed] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -282,17 +285,42 @@ export default function DashboardPage() {
     router.push('/add');
   };
 
+  const loadProjects = () => {
+    setProjectsFailed(false);
+    getProjects()
+      .then(res => setProjects(res.data?.projects ?? []))
+      .catch(() => setProjectsFailed(true));
+  };
+
   const startEdit = (t) => {
+    loadProjects();
     setEditingId(t.id || t._id);
     setEditValues({
+      id:          t.id || t._id,
       description: t.description,
       category:    t.category,
       amount:      t.amount,
       time:        toLocalInput(t.time, t.transaction_timezone),
+      project:     t.project ?? '',
     });
   };
 
   const cancelEdit = () => { setEditingId(null); };
+
+  const patchRow = (id, change) => setData(prev => ({
+    ...prev,
+    transactions: prev.transactions.map(t => ((t.id || t._id) === id ? { ...t, ...change } : t)),
+  }));
+
+  const moveToProject = async (id, from, to) => {
+    if (to) {
+      const res = await tagProjectTransactions(to, { transactionIds: [id] });
+      if (!res.data?.tagged) throw new Error('Transaction not found');
+    } else {
+      await untagProjectTransaction(from, id);
+    }
+    patchRow(id, { project: to || null });
+  };
 
   const saveEdit = async (id) => {
     const original = data?.transactions?.find(t => (t.id || t._id) === id);
@@ -312,24 +340,39 @@ export default function DashboardPage() {
     const patch = { description: editValues.description, category: editValues.category, amount };
     if (timeChanged) patch.time = `${editValues.time.replace('T', ' ')}:00`;
 
+    const projectChanged = editValues.project !== (original?.project ?? '');
+    const entryChanged   = amountChanged || timeChanged ||
+      original?.description !== patch.description || original?.category !== patch.category;
+
+    let projectSaved = false;
     setEditSaving(true);
     try {
-      await updateTransaction(id, patch);
+      // The project goes first: it moves no figures, so if it fails no other edit has been sent.
+      if (projectChanged) {
+        await moveToProject(id, original?.project, editValues.project);
+        projectSaved = true;
+      }
+      if (entryChanged || !projectChanged) await updateTransaction(id, patch);
       setEditingId(open => (open === id ? null : open));
       toast('Transaction updated', 'success');
       // Refetch: patching locally leaves the summary cards and ordering stale.
       if (amountChanged || timeChanged || original?.category !== patch.category) {
         load();
       } else {
-        setData(prev => ({
-          ...prev,
-          transactions: prev.transactions.map(t =>
-            (t.id || t._id) === id ? { ...t, description: patch.description } : t
-          ),
-        }));
+        patchRow(id, { description: patch.description });
       }
     } catch (err) {
-      toast(err.message || 'Failed to update transaction', 'error');
+      const reason = err.message || 'Failed to update transaction';
+      if (projectChanged && !projectSaved) {
+        // The change may have reached the server, or another device made one, so read the entry again before the next try.
+        const saved = (await load())?.find(t => (t.id || t._id) === id);
+        const moved = !editValues.project && err.status === 404;
+        if (moved && saved) setEditValues(v => (v.id === id ? { ...v, project: saved.project ?? '' } : v));
+        toast(moved ? 'This entry is no longer in that project. Check its project and save again. No other edit was saved.'
+          : 'Could not confirm the project change. No other edit was saved. Try again.', 'error', 7000);
+      } else {
+        toast(projectSaved ? `The project is saved, but your other edits are not. ${reason}` : reason, 'error');
+      }
     } finally {
       setEditSaving(false);
     }
@@ -369,6 +412,7 @@ export default function DashboardPage() {
         type: typeFilter === 'all' ? undefined : typeFilter,
       });
       if (thisLoad === latestLoad.current) setData({ ...res.data, month });
+      return res.data?.transactions;
     } catch (err) {
       if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
@@ -664,6 +708,8 @@ export default function DashboardPage() {
                             ))}
                           </select>
                         </div>
+                        <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects}
+                          value={editValues.project} onChange={project => setEditValues(v => ({ ...v, project }))} />
                         <div className="flex gap-2">
                           <button onClick={() => saveEdit(tid)} disabled={editSaving}
                             className="flex-1 py-2 rounded-lg bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 disabled:opacity-50">
@@ -763,16 +809,20 @@ export default function DashboardPage() {
                           {/* Category — desktop only */}
                           <td className="px-3 sm:px-5 py-3 text-gray-500 hidden sm:table-cell">
                             {isEditing ? (
-                              <select
-                                aria-label="Category"
-                                value={editValues.category}
-                                onChange={e => setEditValues(v => ({ ...v, category: e.target.value }))}
-                                className="text-xs border border-teal-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                              >
-                                {categories.map(c => (
-                                  <option key={c} value={c.toLowerCase()}>{toTitleCase(c)}</option>
-                                ))}
-                              </select>
+                              <div className="space-y-1.5">
+                                <select
+                                  aria-label="Category"
+                                  value={editValues.category}
+                                  onChange={e => setEditValues(v => ({ ...v, category: e.target.value }))}
+                                  className="text-xs border border-teal-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                                >
+                                  {categories.map(c => (
+                                    <option key={c} value={c.toLowerCase()}>{toTitleCase(c)}</option>
+                                  ))}
+                                </select>
+                                <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects} stacked
+                                  value={editValues.project} onChange={project => setEditValues(v => ({ ...v, project }))} />
+                              </div>
                             ) : (
                               <button
                                 onClick={() => { setCategoryFilter(t.category); setPage(1); }}

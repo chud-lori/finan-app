@@ -20,6 +20,12 @@ const connectDB = async () => {
         console.error(`Index migration error: ${err && err.message}`);
       }
       try {
+        const { dropDuplicateIndexes } = require('../helpers/dropDuplicateIndexes');
+        await dropDuplicateIndexes();
+      } catch (err) {
+        console.error(`Duplicate index error: ${err && err.message}`);
+      }
+      try {
         const { migrateGoalKinds } = require('../helpers/migrateGoalKinds');
         await migrateGoalKinds();
       } catch (err) {

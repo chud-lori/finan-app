@@ -49,10 +49,10 @@ help:
 # ── setup ──────────────────────────────────────────────────────────────────────
 setup: keyfile
 	@if [ ! -f .env ]; then \
-		awk -v pw="$$(openssl rand -hex 24)" \
-			'/^MONGO_ROOT_PASSWORD=$$/ { print "MONGO_ROOT_PASSWORD=" pw; next } { print }' \
+		awk -v root="$$(openssl rand -hex 24)" -v app="$$(openssl rand -hex 24)" \
+			'/^MONGO_ROOT_PASSWORD=$$/ { $$0 = $$0 root } /^MONGO_APP_PASSWORD=$$/ { $$0 = $$0 app } { print }' \
 			.env.example > .env; \
-		echo "$(GREEN)✓$(RESET) .env created with a generated MONGO_ROOT_PASSWORD — fill in SECRET_TOKEN before running"; \
+		echo "$(GREEN)✓$(RESET) .env created with generated MongoDB passwords — fill in SECRET_TOKEN before running"; \
 	else \
 		echo "$(GRAY)· .env already exists, skipping$(RESET)"; \
 	fi

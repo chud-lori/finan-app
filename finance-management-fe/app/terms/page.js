@@ -64,7 +64,7 @@ export default function TermsPage() {
         </Section>
 
         <Section title="8. Termination">
-          <p>You may delete your account at any time from the Profile page. We reserve the right to suspend or terminate accounts that violate these terms, with or without notice.</p>
+          <p>You may delete your account at any time in Settings. We reserve the right to suspend or terminate accounts that violate these terms, with or without notice.</p>
         </Section>
 
         <Section title="9. Changes to these terms">

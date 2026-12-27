@@ -65,6 +65,15 @@ class RateLimiter {
         return this._hit(key, windowMs) <= max;
     }
 
+    // Gives back one hit, for a try that was counted before its outcome was known.
+    refund(key) {
+        this._buckets.get(key)?.pop();
+    }
+
+    clear(key) {
+        this._buckets.delete(key);
+    }
+
     _sweep() {
         const cutoff = Date.now() - SWEEP_RETENTION_MS;
         for (const [key, hits] of this._buckets.entries()) {

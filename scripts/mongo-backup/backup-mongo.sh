@@ -7,7 +7,8 @@
 #   sudo /usr/local/sbin/finan-backup-mongo      # or directly, defaults only
 #
 # Output:
-#   $BACKUP_DIR/finan-YYYYMMDD-HHMMSSZ.archive.gz    (mongodump --archive --gzip)
+#   $BACKUP_DIR/finan-YYYYMMDD-HHMMSSZ.archive.gz        (mongodump --archive --gzip)
+#   $BACKUP_DIR/finan-YYYYMMDD-HHMMSSZ.archive.gz.age    (same, encrypted, when BACKUP_AGE_RECIPIENT is set)
 
 set -euo pipefail
 
@@ -18,10 +19,11 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/finan}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_RCLONE_REMOTE="${BACKUP_RCLONE_REMOTE:-}"
 BACKUP_DISCORD_WEBHOOK="${BACKUP_DISCORD_WEBHOOK:-}"
+BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
 
 STAMP=$(date -u +%Y%m%d-%H%M%SZ)
-FINAL="${BACKUP_DIR}/finan-${STAMP}.archive.gz"
-PARTIAL="${BACKUP_DIR}/.finan-${STAMP}.archive.gz.partial"
+FINAL="${BACKUP_DIR}/finan-${STAMP}.archive.gz${BACKUP_AGE_RECIPIENT:+.age}"
+PARTIAL="${BACKUP_DIR}/.${FINAL##*/}.partial"
 
 notify_failure() {
   local code=$?
@@ -47,6 +49,21 @@ if ! [[ "$BACKUP_RETENTION_DAYS" =~ ^[1-9][0-9]*$ ]]; then
   exit 1
 fi
 
+if [[ -n "$BACKUP_AGE_RECIPIENT" ]]; then
+  # Checked before age sees it, so a private key pasted here by mistake is never printed or in `ps`.
+  if ! [[ "$BACKUP_AGE_RECIPIENT" =~ ^age1[0-9a-z]+$ ]]; then
+    echo "✖ BACKUP_AGE_RECIPIENT must be an age public key (age1...)" >&2
+    exit 1
+  fi
+  if ! command -v age >/dev/null; then
+    echo "✖ BACKUP_AGE_RECIPIENT is set but age is not installed (apt-get install age)" >&2
+    exit 1
+  fi
+  age -r "$BACKUP_AGE_RECIPIENT" </dev/null >/dev/null
+else
+  echo "⚠ BACKUP_AGE_RECIPIENT not set: this backup is not encrypted" >&2
+fi
+
 if [[ "$(docker inspect -f '{{.State.Running}}' "$MONGO_CONTAINER" 2>/dev/null)" != "true" ]]; then
   echo "✖ container ${MONGO_CONTAINER} is not running" >&2
   exit 1
@@ -55,28 +72,38 @@ fi
 umask 077
 mkdir -p "$BACKUP_DIR"
 
+dump() {
+  if [[ -n "$MONGO_BACKUP_URI" ]]; then
+    # The URI reaches mongodump as a config file on stdin, so the password is in no process's argv.
+    # --quiet stays on this path because mongodump's connection errors echo the full URI, password included.
+    docker exec -e MONGO_BACKUP_URI "$MONGO_CONTAINER" \
+      sh -c 'printf "uri: \"%s\"\n" "$MONGO_BACKUP_URI" | exec mongodump --config=/dev/stdin --db="$1" --archive --gzip --quiet' \
+      _ "$MONGO_DB"
+  else
+    docker exec "$MONGO_CONTAINER" mongodump --db="$MONGO_DB" --archive --gzip
+  fi
+}
+
 echo "==> mongodump ${MONGO_CONTAINER} (db=${MONGO_DB}) → ${FINAL}"
-if [[ -n "$MONGO_BACKUP_URI" ]]; then
-  # The URI reaches mongodump as a config file on stdin, so the password is in no process's argv.
-  # --quiet stays on this path because mongodump's connection errors echo the full URI, password included.
-  docker exec -e MONGO_BACKUP_URI "$MONGO_CONTAINER" \
-    sh -c 'printf "uri: \"%s\"\n" "$MONGO_BACKUP_URI" | exec mongodump --config=/dev/stdin --db="$1" --archive --gzip --quiet' \
-    _ "$MONGO_DB" > "$PARTIAL"
+if [[ -n "$BACKUP_AGE_RECIPIENT" ]]; then
+  # This host cannot decrypt the file, so gzip -t checks the dump on its way to age.
+  # pipefail makes a failure in any of the four fail the run.
+  dump | { tee /dev/fd/3 | gzip -t; } 3>&1 | age -r "$BACKUP_AGE_RECIPIENT" > "$PARTIAL"
 else
-  docker exec "$MONGO_CONTAINER" mongodump --db="$MONGO_DB" --archive --gzip > "$PARTIAL"
+  dump > "$PARTIAL"
 fi
 
 if [[ ! -s "$PARTIAL" ]]; then
   echo "✖ dump is empty" >&2
   exit 1
 fi
-gzip -t "$PARTIAL"
+[[ -n "$BACKUP_AGE_RECIPIENT" ]] || gzip -t "$PARTIAL"
 mv "$PARTIAL" "$FINAL"
 echo "✓ $(du -h "$FINAL" | cut -f1) ${FINAL}"
 
 # Prune runs only after a good dump, so a broken run never eats the last good backups.
 echo "==> prune local backups older than ${BACKUP_RETENTION_DAYS} days"
-find "$BACKUP_DIR" -maxdepth 1 -type f -name 'finan-*.archive.gz' \
+find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'finan-*.archive.gz' -o -name 'finan-*.archive.gz.age' \) \
   -mmin +"$((BACKUP_RETENTION_DAYS * 1440))" -print -delete
 
 if [[ -n "$BACKUP_RCLONE_REMOTE" ]]; then

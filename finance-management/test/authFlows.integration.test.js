@@ -364,4 +364,27 @@ describe('Password reset & email verification flows', () => {
             expect(res.body.message).to.equal('Email is required');
         });
     });
+
+    describe('DELETE /api/auth/account', () => {
+        const remove = (body) => chai.request(server).delete('/api/auth/account').set('Cookie', authCookie).send(body);
+
+        it('keeps the account and the session when the current password is missing or wrong', async () => {
+            for (const currentPassword of [undefined, '', 12345678, { $ne: null }, 'not-the-password']) {
+                expect(await remove({ currentPassword })).to.have.status(400);
+            }
+            expect(await User.countDocuments({ _id: userId })).to.equal(1);
+            expect(await chai.request(server).get('/api/auth/check').set('Cookie', authCookie)).to.have.status(200);
+        });
+
+        it('deletes the account with the current password', async () => {
+            expect(await remove({ currentPassword: CREDS.password })).to.have.status(200);
+            expect(await User.countDocuments({ _id: userId })).to.equal(0);
+        });
+
+        it('asks a Google-only account for no password', async () => {
+            await User.updateOne({ _id: userId }, { $set: { googleId: 'google-sub' }, $unset: { password: 1 } });
+            expect(await remove()).to.have.status(200);
+            expect(await User.countDocuments({ _id: userId })).to.equal(0);
+        });
+    });
 });
