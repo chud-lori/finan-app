@@ -98,13 +98,19 @@ describe('Profile financial identity — savings-group outflow is not spend', ()
         expect(res.body.data.user.verified).to.be.a('boolean');
     });
 
-    it('names the category most of the spending goes to in plain words', async () => {
-        const { cookie } = await register('mostly');
-        const user = await User.findOne({ username: 'identitymostly' }).select('_id').lean();
-        await Snapshot.create({ user: user._id, yearMonth: '2026-01', income: 1000, expense: 800, txCount: 3, byCategory: [
-            { category: 'rent', total: 600, count: 1 }, { category: 'food', total: 200, count: 2 },
-        ] });
-        const res = await chai.request(server).get('/api/profile').set('Cookie', cookie);
-        expect(res.body.data.identity.spendingStyle).to.equal('Mostly rent');
+    it('gives a habit title from complete months, with savings left out and the running month ignored', async () => {
+        const { cookie } = await register('habit');
+        const user = await User.findOne({ username: 'identityhabit' }).select('_id').lean();
+        await Category.create({ user: user._id, name: 'index fund', type: 'expense', group: 'savings', groupOverridden: true });
+        const read = async () => (await chai.request(server).get('/api/profile').set('Cookie', cookie)).body.data.identity.habit;
+        const snap = (back, over = {}) => ({
+            user: user._id, yearMonth: moment.tz(TZ).subtract(back, 'months').format('YYYY-MM'), income: 1000, expense: 1200, txCount: 3,
+            byCategory: [{ category: 'rent', total: 600, count: 1 }, { category: 'index fund', total: 600, count: 1 }], ...over,
+        });
+        await Snapshot.create([snap(0, { income: 0 }), snap(1), snap(2), snap(3, { txCount: 0 })]);
+        expect(await read()).to.deep.equal({ key: null, months: 2, monthsNeeded: 3, next: null });
+
+        await Snapshot.create(snap(4));
+        expect(await read()).to.include({ key: 'steady_saver', months: 3, monthsAhead: 3, next: null });
     });
 });

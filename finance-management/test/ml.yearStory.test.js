@@ -1,6 +1,6 @@
 const { expect } = require('chai');
 const { buildYearRecap } = require('../services/ml/yearRecap');
-const { longestRun, findStandout, pickLabel } = require('../services/ml/yearStory');
+const { longestRun, findStandout, pickLabel, pickHabit } = require('../services/ml/yearStory');
 
 const month = (i, expense, income = 6400, byCategory = [{ category: 'food', total: expense, count: 2 }], year = 2026) => ({
   yearMonth: `${year}-${String(i + 1).padStart(2, '0')}`, income, expense, txCount: 2, byCategory,
@@ -46,6 +46,24 @@ describe('ml/yearStory', () => {
   it('names no month when two are close or nothing was spent', () => {
     expect(findStandout([month(0, 1000), month(1, 990), month(2, 500)])).to.equal(null);
     expect(findStandout([month(0, 0), month(1, 0), month(2, 500)])).to.equal(null);
+  });
+
+  it('gives the profile title and what the next one takes', () => {
+    expect(pickHabit(full.slice(0, 2), 0)).to.deep.equal({ key: null, months: 2, monthsNeeded: 3, next: null });
+    expect(pickHabit(full, 5)).to.include({ key: 'steady_saver', next: null, monthsAhead: 11, longestRun: 5, hasException: true });
+    const uneven = [1000, 5000, 3000, 6000].map((v, i) => month(i, v));
+    expect(pickHabit(uneven, 0)).to.deep.include({ key: 'regular_saver', next: { key: 'steady_saver', need: 4 } });
+    const behind = uneven.map((m, i) => ({ ...m, income: i ? 0 : 6400 }));
+    expect(pickHabit(behind, 0)).to.deep.include({ key: null, monthsAhead: 1, hasIncome: true, next: { key: 'regular_saver', need: 3 } });
+    expect(pickHabit(uneven.map((m) => ({ ...m, income: 0 })), 30)).to.include({ key: 'careful_recorder', hasIncome: false });
+  });
+
+  it('asks for whole months that really reach the share', () => {
+    for (let count = 3; count <= 12; count += 1) {
+      const need = pickHabit(Array.from({ length: count }, (_, i) => month(i, 1000 * (i + 1), 0)), 0).next.need;
+      const reach = (ahead) => pickHabit(Array.from({ length: count }, (_, i) => month(i, 1000 * (i + 1), i < ahead ? 1e6 : 0)), 0).key;
+      expect([reach(need - 1), reach(need)], `${count} months`).to.deep.equal([null, 'regular_saver']);
+    }
   });
 
   it('labels only what the months support', () => {

@@ -130,6 +130,29 @@ export const pickLabel = (months: MonthSnap[], run: number) => {
   return key && { key, monthsAhead, low: toCents(low), high: toCents(high), leavesOut };
 };
 
+// The fewest months out of `count` that reach `share`.
+const monthsFor = (share: number, count: number): number => Math.ceil(share * count - 1e-9);
+
+// The profile's habit title: the same titles as the year in review, plus what the next one takes.
+export const pickHabit = (months: MonthSnap[], run: number) => {
+  const count = months.length;
+  if (count < MIN_EVEN_MONTHS) return { key: null, months: count, monthsNeeded: MIN_EVEN_MONTHS, next: null };
+  const label = pickLabel(months, run);
+  const key = label?.key ?? null;
+  const monthsAhead = months.filter((m) => m.income > m.expense).length;
+  const goal = key === 'regular_saver' ? { key: 'steady_saver', need: monthsFor(STEADY_SHARE, count) }
+    : { key: 'regular_saver', need: monthsFor(REGULAR_SHARE, count) };
+  return {
+    key,
+    months: count,
+    monthsAhead,
+    longestRun: run,
+    hasException: Boolean(label?.leavesOut),
+    hasIncome: months.some((m) => m.income > 0),
+    next: key === 'steady_saver' ? null : goal,
+  };
+};
+
 const inSeries = (m: MonthSnap) => ({ yearMonth: m.yearMonth, income: toCents(m.income), expense: toCents(m.expense) });
 
 export const buildYearStory = (input: StoryInput) => {

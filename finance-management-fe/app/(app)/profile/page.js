@@ -19,6 +19,7 @@ import {
   repairCategoryTypes,
 } from '@/lib/api';
 import { csvPreview } from '@/lib/csvPreview';
+import { describeHabit } from '@/lib/habitTitle';
 import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
@@ -60,15 +61,6 @@ const IMPORT_STEPS = ['Reading file', 'Uploading', 'Processing rows', 'Saving'];
 function memberSince(date) {
   if (!date) return '—';
   return new Date(date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-}
-
-function styleColor(label = '') {
-  // One label: the server is moving from "Rent Dependent" to "Mostly rent".
-  if (label.startsWith('Mostly ') || label.includes('Dependent')) return 'bg-gray-100 text-gray-700';
-  if (label.includes('Frequent'))   return 'bg-amber-100 text-amber-700';
-  if (label.includes('Minimalist')) return 'bg-emerald-100 text-emerald-700';
-  if (label.includes('New Saver'))  return 'bg-sky-100 text-sky-700';
-  return 'bg-teal-100 text-teal-700';
 }
 
 function UploadProgress({ filename }) {
@@ -919,6 +911,7 @@ export default function ProfilePage() {
 
   const user     = profile?.user     || {};
   const identity = profile?.identity || {};
+  const habit = describeHabit(identity.habit);
   const initial  = (user.username || user.name || 'U')[0].toUpperCase();
   const exportDisabled = exportLoading
     || (exportPeriod === 'monthly' && !exportMonth)
@@ -1028,10 +1021,14 @@ export default function ProfilePage() {
                       )}
                     </div>
                   )}
-                  {identity.spendingStyle && (
-                    <span className={`inline-block mt-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full ${styleColor(identity.spendingStyle)}`}>
-                      {identity.spendingStyle}
-                    </span>
+                  {habit && (
+                    <div className="mt-2 text-xs leading-relaxed">
+                      <p className={`inline-block font-semibold px-2.5 py-0.5 rounded-full ${habit.title ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-700'}`}>
+                        {habit.title || 'Title in progress'}
+                      </p>
+                      {habit.reason && <p className="mt-1 text-gray-700">{habit.reason}</p>}
+                      {habit.next && <p className="text-gray-500">{habit.next}</p>}
+                    </div>
                   )}
                 </div>
               )}
