@@ -1,5 +1,6 @@
 // @ts-check
 import { capitalizeFirst } from '../format';
+import { HABIT_NAMES } from '../habitTitle';
 import { clamp } from './motion';
 import { CHAPTERS } from './chapters/index';
 import { plural, setApart } from './wording';
@@ -129,16 +130,9 @@ const comparePrior = ({ months, topCategories }, { prior }) => {
   };
 };
 
-const LABEL_NAMES = new Map([
-  ['steady_saver', ['Steady', 'Saver']],
-  ['regular_saver', ['Regular', 'Saver']],
-  ['careful_recorder', ['Careful', 'Recorder']],
-  ['even_spender', ['Even', 'Spender']],
-]);
-
 /** @param {YearRecap} recap @param {PayloadStory} story @param {StoryOptions} options @returns {Story['label']} */
 const describeLabel = ({ months }, { label, txCount, longestRun }, { formatAmount, formatCount, amounts = true }) => {
-  const name = label && LABEL_NAMES.get(label.key);
+  const name = label && HABIT_NAMES.get(label.key);
   if (!label || !name) return null;
   const { monthsAhead, low, high, leavesOut } = label;
   const count = months.length;

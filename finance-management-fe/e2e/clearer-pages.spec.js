@@ -171,13 +171,15 @@ test('a cash flow without a status asks for entries, even when the entry count f
   await expect(page.getByText('On track')).toHaveCount(0);
 });
 
-for (const style of ['Rent Dependent', 'Mostly rent']) {
-  test(`the spending style "${style}" is shown in a neutral colour`, async ({ page }) => {
-    await serve(page, { '/profile': { user: { name: 'sam', username: 'sam' }, account: {}, identity: { spendingStyle: style }, preferences: { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 0 } } });
-    await page.goto('/profile');
-    await expect(page.getByText(style)).toHaveClass(/bg-gray-100/);
-  });
-}
+test('the profile shows the habit title, the reason and the next one', async ({ page }, info) => {
+  const habit = { key: 'regular_saver', months: 12, monthsAhead: 9, longestRun: 8, hasException: false, hasIncome: true, next: { key: 'steady_saver', need: 10 } };
+  await serve(page, { '/profile': { user: { name: 'sam', username: 'sam', email: 'sam@example.com', verified: true }, account: {}, identity: { habit }, preferences: { currency: 'USD', numberFormat: 'dot', timezone: 'UTC', weekStartsOn: 'monday', monthlyBudget: 0 } } });
+  await page.goto('/profile');
+  await expect(page.getByText('Regular Saver', { exact: true })).toBeVisible();
+  await expect(page.getByText('9 of your last 12 months ended with money left.')).toBeVisible();
+  await expect(page.getByText('Next: Steady Saver, when 10 of 12 months end with money left and you spend about the same every month.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('habit.png') });
+});
 
 test('a dismissed nudge stays away for the month', async ({ page }) => {
   const nudge = (/** @type {string} */ id) => ({ id, type: 'info', icon: '📊', title: `Nudge ${id}`, body: 'Body' });

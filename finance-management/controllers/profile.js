@@ -12,11 +12,10 @@ const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
 const { fail } = require('../helpers/requestErrors');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
+const { pickHabit } = require('../services/ml/yearStory');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const { BaseResponseDTO } = require('../dtos/base.dto');
 const { SetBalanceRequestDTO } = require('../dtos/balance.dto');
-
-const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 
 // Savings-group outflow is retained, not spent: subtract it out of `byCategory` so this agrees with computeHealth.
 const savingsOutflowOf = (snapshot, savingsNames) =>
@@ -29,49 +28,31 @@ const savingsOutflowOf = (snapshot, savingsNames) =>
 const spendOf = (snapshot, savingsNames) =>
     Math.max(0, (snapshot.expense || 0) - savingsOutflowOf(snapshot, savingsNames));
 
-function deriveSpendingStyle(snapshots, savingsNames) {
-    if (!snapshots.length) return 'New Saver';
-
-    const totalExpense = snapshots.reduce((s, sn) => s + spendOf(sn, savingsNames), 0);
-    const avgMonthly   = snapshots.length ? totalExpense / snapshots.length : 0;
-
-    const catMap = {};
-    snapshots.forEach(sn => {
-        (sn.byCategory || []).forEach(c => {
-            if (savingsNames.has((c.category || '').toLowerCase())) return;
-            if (!catMap[c.category]) catMap[c.category] = { total: 0, count: 0 };
-            catMap[c.category].total += c.total;
-            catMap[c.category].count += c.count;
-        });
-    });
-
-    const top = Object.entries(catMap).sort((a, b) => b[1].total - a[1].total)[0];
-    const topName = top ? cap(top[0]) : null;
-    const topPct  = top && totalExpense > 0 ? Math.round((top[1].total / totalExpense) * 100) : 0;
-    const topFreq = top ? top[1].count / snapshots.length : 0; // avg tx/month in top cat
-
-    if (avgMonthly === 0)   return 'New Saver';
-    if (topPct >= 45)       return `Mostly ${top[0].toLowerCase()}`;
-    if (topFreq >= 20)      return `Frequent ${topName} Buyer`;
-    if (topPct >= 30)       return `${topName} Enthusiast`;
-    if (avgMonthly < 500000) return 'Minimalist Spender';
-    return `Balanced ${topName || 'Spender'}`;
-}
-
+// Complete months only: income often lands late in a month, so a running one says nothing yet.
+const habitOf = (snapshots, savingsNames, timezone, longestStreak) => {
+    const thisMonth = moment.tz(validTz(timezone)).format('YYYY-MM');
+    const months = snapshots
+        .filter(sn => sn.txCount > 0 && sn.yearMonth < thisMonth)
+        .slice(0, 12)
+        .map(sn => ({ yearMonth: sn.yearMonth, income: sn.income || 0, expense: spendOf(sn, savingsNames), txCount: sn.txCount, byCategory: [] }));
+    return pickHabit(months, longestStreak || 0);
+};
 
 const getProfile = async (req, res) => {
     try {
         const userId = req.user.id;
 
-        const [user, snapshots, prefs, savingsNames] = await Promise.all([
-            User.findById(userId).select('name username email emailVerified createdAt lastLoginAt lastActivityAt lastActivityType googleId').lean(),
-            Snapshot.find({ user: userId }).sort({ yearMonth: -1 }).limit(12).lean(),
+        const [user, recent, prefs, savingsNames] = await Promise.all([
+            User.findById(userId).select('name username email emailVerified createdAt lastLoginAt lastActivityAt lastActivityType googleId longestStreak').lean(),
+            Snapshot.find({ user: userId }).sort({ yearMonth: -1 }).limit(13).lean(),
             Preference.findOne({ user: userId }).lean(),
             getSavingsCategoryNames(userId),
         ]);
 
         if (!user) return res.status(404).json(BaseResponseDTO.error('User not found'));
 
+        // The thirteenth is only for the habit title, which leaves the running month out.
+        const snapshots = recent.slice(0, 12);
         const totalExpense = snapshots.reduce((s, sn) => s + spendOf(sn, savingsNames), 0);
         const totalIncome  = snapshots.reduce((s, sn) => s + sn.income,  0);
         const incomeMonths  = snapshots.filter(sn => sn.income > 0).length || 1;
@@ -100,7 +81,7 @@ const getProfile = async (req, res) => {
             avgSavingsRate,
             topCategory,
             topCategoryPct,
-            spendingStyle:  deriveSpendingStyle(snapshots, savingsNames),
+            habit:          habitOf(recent, savingsNames, prefs?.timezone || 'Asia/Jakarta', user.longestStreak),
             monthsTracked:  snapshots.length,
         };
 

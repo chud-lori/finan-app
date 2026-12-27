@@ -435,8 +435,10 @@ spend_m          = max(0, snapshot.expense − savingsOutflow_m)
 avgMonthlyExpense = Σ spend_m / (# months with spend_m > 0)
 avgSavingsRate    = (Σ income − Σ spend_m) / Σ income
 topCategory       = argmax over byCategory totals, savings categories excluded
-spendingStyle     = derived from the same savings-excluded totals ("Mostly rent" from 45% in one category)
+habit             = pickHabit(complete months, longest recording run)
 ```
+
+**Habit title.** `habit` holds figures only; `finance-management-fe/lib/habitTitle.js` writes the title, the reason and what the next title takes. The titles and their rules are the ones the year in review uses (`services/ml/yearStory.ts#pickLabel`), so the two never disagree about what a title means. It reads up to 12 complete months, never the running one, because income often arrives late in a month. Under three months it says how many are needed. No rule uses a fixed amount of money, so it works in any currency.
 
 Two decisions worth keeping:
 
