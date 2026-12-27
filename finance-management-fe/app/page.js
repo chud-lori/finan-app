@@ -47,10 +47,10 @@ const FEATURES = [
   { icon: '📊', title: 'Smart Dashboard',   desc: 'Balance, income, and expenses at a glance. Filter by month, search, and sort — all in real time.' },
   { icon: '📈', title: 'Deep Analytics',    desc: 'Monthly & yearly breakdowns, category trends, and savings rate history. Know where money actually goes.' },
   { icon: '📅', title: 'Custom Reports',    desc: 'Query any date range. Income vs expense summaries, category breakdowns, export everything as CSV.' },
-  { icon: '🔍', title: 'AI Insights',       desc: 'Money Recap, safe-to-spend before payday, 90-day balance projections, seasonal-aware anomaly detection, and explainability.' },
-  { icon: '💡', title: 'Planning Tools', desc: 'Debt snowball, FIRE calculator, 50/30/20 budgeting, tax estimator, windfall and zakat planners, all built in.' },
+  { icon: '🔍', title: 'AI Insights',       desc: 'Money Recap, what is left at payday, 90-day balance projections, seasonal-aware anomaly detection, and explainability.' },
+  { icon: '💡', title: 'Planning Tools', desc: 'Debt snowball, FIRE calculator, 50/30/20 budgeting, Indonesian income tax, windfall and zakat planners, all built in.' },
   { icon: '🔒', title: 'Secure & Private',  desc: 'bcrypt passwords, JWT token versioning, Google OAuth. Your financial data is never sold or shared.' },
-  { icon: '🔌', title: 'Connect to Claude',  desc: 'Add Finan as a custom connector and ask about your own money in plain language. Read-only, scoped, and revocable from Settings whenever you want.' },
+  { icon: '🔌', title: 'Connect to Claude',  desc: 'Add Finan as a custom connector and ask about your own money in plain language. It can read your data, and can add transactions only if you allow it. Remove its access in Settings at any time.' },
   { icon: '✉️', title: 'Monthly Email Report', desc: 'On the 1st, a summary of the month just closed: what you kept, where it went, and what moved against last month. Off until you turn it on.' },
   { icon: '🔁', title: 'Subscription Radar', desc: 'Repeating charges are spotted on their own — next due date, what each costs across a year, and a flag when one quietly goes up.' },
 ];
@@ -62,7 +62,7 @@ const TOOLS = [
   { icon: '🛡️', name: 'Emergency Fund',     desc: '3–6 month safety net' },
   { icon: '💳', name: 'Debt Payoff',        desc: 'Snowball vs avalanche' },
   { icon: '🔥', name: 'FIRE Calculator',    desc: 'Financial independence number' },
-  { icon: '🧾', name: 'Tax Estimator',      desc: 'Estimate your tax bracket' },
+  { icon: '🧾', name: 'Indonesian Tax',     desc: 'Estimate PPh 21 income tax' },
   { icon: '📋', name: 'Net Worth',          desc: 'Assets vs liabilities' },
 ];
 
@@ -85,10 +85,10 @@ const SECURITY_POINTS = [
 
 const MOBILE_FEATURES = [
   { icon: '📲', title: 'Install as an app', desc: 'Add to your iPhone or Android home screen — no App Store needed. Opens instantly, full-screen.' },
-  { icon: '🧭', title: 'Bottom navigation', desc: 'Thumb-friendly tab bar: Home, Analytics, Add, Reports, Profile. Everything reachable in one tap.' },
-  { icon: '👆', title: 'Swipe to delete', desc: 'Swipe any transaction left to reveal the delete button. No dropdowns, no confirmation dialogs.' },
+  { icon: '🧭', title: 'Bottom navigation', desc: 'Thumb-friendly tab bar: Home, Analytics, Add, Insights, Profile. Everything reachable in one tap.' },
+  { icon: '👆', title: 'Swipe to delete', desc: 'Swipe any transaction left to reveal the delete button. You are asked to confirm before it goes.' },
   { icon: '✨', title: 'Smooth transitions', desc: 'Native-feel page animations make every tap feel instant and fluid — not like a website.' },
-  { icon: '🌙', title: 'Dark mode', desc: 'System-aware dark mode with a manual toggle. Your eyes will thank you at midnight.' },
+  { icon: '🌙', title: 'Dark mode', desc: 'Switch between light and dark from the top bar. Finan remembers your choice on this device.' },
   { icon: '🔒', title: 'Secure on any device', desc: 'JWT auth, bcrypt passwords. Log out from any device instantly by changing your password.' },
 ];
 
@@ -107,7 +107,7 @@ const FOOTER_LINKS = {
     { label: 'Can I Afford This?', href: '/register' },
     { label: 'FIRE Calculator',    href: '/register' },
     { label: 'Debt Payoff',        href: '/register' },
-    { label: 'Tax Estimator',      href: '/register' },
+    { label: 'Indonesian Tax',     href: '/register' },
     { label: 'Net Worth',          href: '/register' },
   ],
 };
@@ -207,7 +207,7 @@ const jsonLd = {
     'Multi-currency support',
     'FIRE calculator',
     'Debt payoff calculator',
-    'Tax estimator',
+    'Indonesian income tax estimator',
     'Anomaly detection',
     'CSV import & export',
     'Google OAuth',
@@ -329,7 +329,7 @@ export default function LandingPage() {
                           { label: 'Home',      active: true,  icon: 'M3 9l9-7 9 7v11a1 1 0 01-1 1H5a1 1 0 01-1-1z' },
                           { label: 'Analytics', active: false, icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2z' },
                           { label: 'Add',       active: false, fab: true },
-                          { label: 'Reports',   active: false, icon: 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586l5.414 5.414V19a2 2 0 01-2 2z' },
+                          { label: 'Insights',  active: false, icon: 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586l5.414 5.414V19a2 2 0 01-2 2z' },
                           { label: 'Profile',   active: false, icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
                         ].map((tab) => (
                           <div key={tab.label} className="flex flex-col items-center gap-0.5">
@@ -476,7 +476,7 @@ export default function LandingPage() {
                 {
                   icon: '🌏',
                   title: 'Multi-currency ready',
-                  desc: 'Supports 10+ currencies with dot or comma formatting preferences. Built-in local tax estimators. Works wherever you are.',
+                  desc: 'Supports 10+ currencies with dot or comma formatting preferences. An income tax estimator for Indonesia is built in.',
                   anim: 'right',
                 },
               ].map(({ icon, title, desc, anim }, i) => (

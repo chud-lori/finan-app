@@ -111,7 +111,7 @@ describe('insightDismissals — keys and labels', () => {
   });
 
   it('renders an expiry date and tolerates a missing one', () => {
-    expect(hiddenUntil({ expiresAt: '2026-12-02T00:00:00.000Z' })).to.not.equal('');
+    expect(hiddenUntil({ expiresAt: '2026-12-02T12:00:00.000Z' })).to.equal('2 Dec 2026');
     expect(hiddenUntil({})).to.equal('');
     expect(hiddenUntil({ expiresAt: 'not a date' })).to.equal('');
   });

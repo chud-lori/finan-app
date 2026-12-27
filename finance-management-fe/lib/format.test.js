@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, formatAmountInput, formatCurrency, parseAmountInput, parsePastedAmount } from './format';
+import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, dueLabel, formatAmountInput, formatCurrency, formatDate, formatDay, parseAmountInput, parsePastedAmount } from './format';
 
 describe('format — cadenceLabel', () => {
   it('states the measured gap when one is known', () => {
@@ -120,5 +120,25 @@ describe('format: amounts with cents', () => {
   it('asks for a keypad with a separator only where there are cents', () => {
     expect(amountInputMode('USD')).to.equal('decimal');
     expect(amountInputMode('IDR')).to.equal('numeric');
+  });
+});
+
+describe('dates', () => {
+  it('are in English with the day first, in the zone they were recorded in', () => {
+    expect(formatDate('2026-05-31T18:30:00Z', 'Asia/Jakarta')).to.equal('1 Jun 2026, 01:30');
+    expect(formatDate('2026-12-26T06:00:00Z', 'Asia/Jakarta')).to.equal('26 Dec 2026, 13:00');
+    expect(formatDay(new Date(2026, 9, 5))).to.equal('5 Oct');
+    expect(formatDay(new Date(2026, 9, 5), { year: true })).to.equal('5 Oct 2026');
+  });
+});
+
+describe('dueLabel', () => {
+  it('calls a bill due today until the day ends', () => {
+    expect(dueLabel('2026-12-27', new Date(2026, 11, 27, 0, 5))).to.equal('due today');
+    expect(dueLabel('2026-12-27', new Date(2026, 11, 27, 23, 30))).to.equal('due today');
+    expect(dueLabel('2026-12-27', new Date(2026, 11, 28, 0, 5))).to.equal('overdue');
+    expect(dueLabel('2026-12-28', new Date(2026, 11, 27, 23, 30))).to.equal('due tomorrow');
+    expect(dueLabel('2027-01-05', new Date(2026, 11, 27))).to.equal('due in 9d');
+    expect(dueLabel('2027-03-01', new Date(2026, 11, 27))).to.equal('due 1 Mar');
   });
 });

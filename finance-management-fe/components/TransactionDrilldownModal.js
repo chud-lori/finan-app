@@ -2,6 +2,7 @@
 import Dialog from '@/components/Dialog';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { SkeletonLine } from '@/components/Skeleton';
+import { formatDay } from '@/lib/format';
 
 // One drill-down surface for every chart click — do not add a second modal pattern.
 export default function TransactionDrilldownModal({ title, subtitle, transactions, loading, failed, emptyText, footer, onClose }) {
@@ -49,7 +50,7 @@ export default function TransactionDrilldownModal({ title, subtitle, transaction
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-900 truncate">{tx.description || tx.category}</p>
                     <p className="text-xs text-gray-500 capitalize">
-                      {tx.category} · {new Date(tx.time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                      {tx.category} · {formatDay(tx.time)}
                     </p>
                   </div>
                   <span className={`text-sm font-semibold shrink-0 tabular-nums ${tx.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}`}>

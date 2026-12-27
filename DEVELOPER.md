@@ -167,7 +167,7 @@ finan-app/                          ← monorepo root
     ├── components/
     │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
     │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
-    │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
+    │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips; behind a Filters button on phones
     │   ├── Dialog.js               ← native <dialog> shell: focus stays inside, Escape closes, taps are ignored until 600 ms after the last one when it opens, and messages show inside it. Every new dialog uses it
     │   ├── useEscape.js            ← Escape closes an open menu and gives focus back to its button
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
@@ -188,8 +188,12 @@ finan-app/                          ← monorepo root
     │   ├── recap/                  ← year in review, pure: facts, chapters, frame drawing, playback, music score
     │   ├── recapVideo.js           ← makes the year in review video on the device (recapSound, recapFonts and recapFiles sit beside it)
     │   ├── recapSeason.js          ← banner window and the dismissed flag for each month
-    │   └── format.js               ← formatCurrency(), date helpers
+    │   ├── spendingGroups.js       ← one name and colour per spending group, used by every screen that draws them
+    │   ├── nudgeDismissals.js      ← dashboard nudges hidden for the month, kept per user in localStorage
+    │   ├── csvPreview.js           ← header and first rows of a CSV, past a title block
+    │   └── format.js               ← formatCurrency(), dates in one English format (en-GB), dueLabel()
     └── e2e/
+        ├── clearer-pages.spec.js
         ├── public-pages.spec.js
         ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
@@ -1661,6 +1665,8 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | File | What it covers |
 |------|---------------|
 | `lib/spendingCalendar.test.js` | Spending-calendar day bucketing (per-transaction timezone), month-boundary fetch window across east/west zones, weekday alignment for both `weekStartsOn` values, savings-group exclusion and its failure path, intensity scaling |
+| `lib/csvPreview.test.js` | The import preview finds the header under the title block our own export writes |
+| `lib/nudgeDismissals.test.js` | A hidden nudge returns next month, and two users of one browser do not share it |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
@@ -1747,10 +1753,10 @@ Currently opted in:
 |------|------------------------|
 | `finance-management-fe/lib/api.js` | Every request shape the frontend sends. `ApiResponse` matches `BaseResponseDTO`, and `TransactionQuery` names the query object `getTransactions` accepts |
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
-| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, all 8 files |
-| `finance-management/services/ml/*.js` | All 10 modules. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The 14 pure decision modules: `analyticsFilters`, `backupReminder`, `categorySpendRow`, `insightFeed`, `moneyFlow`, `monthTurn`, `pickerPlacement`, `pieData`, `projects`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
+| `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
+| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
@@ -2395,13 +2401,13 @@ Every chart click lands in one modal, `components/TransactionDrilldownModal.js` 
 Recorded from the Insights ADR (issue #91). Each card on Insights answers one question; two cards that print the same number are one card too many.
 
 - **Runway removed.** Its balance ÷ 30-day burn figure was a weaker copy of the cash-flow card's "Balance runs out", and so was `GET /api/transaction/time-to-zero`, which is gone. The feed's runway line reads the same `GET /api/transaction/runway` response as the card: the page fetches it once and hands it to both. The line takes its day count from `runwayDays` and its tone from `status`, so it cannot warn under a card that says "On track". Past the 120-day horizon it says "at least 120 days".
-- **Month Forecast and Payday Runway are one card** (`components/CashFlowCard.js`). It leads with safe-to-spend before the next income and shows the arithmetic behind it (balance, bills before payday, pace × days), then the 90-day balance projection, then month-end spend against budget with its own breakdown. Every headline on it must reproduce from the numbers on screen (`lib/cashFlow.js`, `lib/cashFlow.test.js`).
+- **Month Forecast and Payday Runway are one card** (`components/CashFlowCard.js`). It leads with what is left at the next income and shows the arithmetic behind it (balance, bills before payday, pace × days), then the 90-day balance projection, then month-end spend against budget with its own breakdown. Every headline on it must reproduce from the numbers on screen (`lib/cashFlow.js`, `lib/cashFlow.test.js`). `safeToSpendPerDay` is shown only when no budget is set, because the dashboard already gives a daily figure from the budget. A user with no entries sees a prompt instead of a status.
 - **Project the balance, not just the spend.** `services/ml/projection.ts` composes what already existed: recurring bills with their intervals, income cadence and the everyday pace. The card states every assumption, names a bill that is overdue instead of projecting it, and assumes no income when income is irregular.
 - **Money Recap left Insights.** A monthly artifact does not hold permanent space on a page opened weekly. It shows in the dashboard banner slot for the first 7 days of a month in the viewer's own timezone (`components/MonthTurnRecap.js`, `lib/monthTurn.js`) until it is dismissed, and the monthly email already carries the same readings. The cost is discoverability: someone without the email who does not open the app in that first week will not see the recap. Measure that rather than assume it away.
 
 ### Dashboard: one banner at a time
 
-`components/BannerSlot.js` shows at most one banner, in this order: year in review (December and January), Money Recap (first 7 days of a month), `GamificationBanner` (health level-up, streak, budget win, goal milestones, also one at a time), then `SmartNudges`. The shortest-lived go first. Nudges go last because the endpoint nearly always returns one and it cannot be dismissed, so anything after it would never be seen.
+`components/BannerSlot.js` shows at most one banner, in this order: year in review (December and January), Money Recap (first 7 days of a month), `GamificationBanner` (health level-up, streak, budget win, goal milestones, also one at a time), then `SmartNudges`. The shortest-lived go first. Nudges go last because the endpoint nearly always returns one, so anything after it would rarely be seen. A nudge can be hidden until next month (`lib/nudgeDismissals.js`).
 
 - A banner is asked for its content only when its turn comes, and calls `onDone` when it has none, when its request fails or takes longer than 5 seconds (`lib/inTime.js`), or when it is dismissed. Until it knows, it draws a placeholder. So a banner is never swapped for a more important one that answered later.
 - Opening the year in review clears its banner until the next month, like dismissing it. Profile keeps a permanent link to the story.
