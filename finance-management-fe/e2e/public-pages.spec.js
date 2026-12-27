@@ -46,13 +46,11 @@ test.describe('Login page', () => {
     await expect(page.locator('a[href="/forgot-password"]')).toBeVisible();
   });
 
-  test('shows error on empty submit', async ({ page }) => {
+  test('keeps an empty form and marks both fields as missing', async ({ page }) => {
     await page.goto('/login');
     await page.getByRole('button', { name: /log in|sign in/i }).click();
-    const hasValidation =
-      (await page.locator('input:invalid').count()) > 0 ||
-      (await page.locator('text=/required|username|password/i').count()) > 0;
-    expect(hasValidation).toBe(true);
+    await expect(page.locator('input:user-invalid')).toHaveCount(2);
+    await expect(page).toHaveURL(/\/login$/);
   });
 });
 
@@ -106,6 +104,18 @@ test.describe('Auth guard', () => {
     },
     json: { message: 'Unauthorized' },
   })));
+
+  for (const path of ['/unsubscribe?token=abc.def', '/privacy', '/terms']) {
+    test(`${path} stays open when an old session has expired`, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('username', 'sam'));
+      const refused = page.waitForResponse((res) => res.url().includes('/api/profile') && res.status() === 401);
+      await page.goto(path);
+      await refused;
+      // The redirect is a full page load, so give it time to happen before checking.
+      await page.waitForTimeout(500);
+      expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
+    });
+  }
 
   test('dashboard redirects unauthenticated users to login', async ({ page }) => {
     await page.goto('/dashboard');

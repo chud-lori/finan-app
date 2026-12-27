@@ -8,11 +8,7 @@
     "dev": "bun --watch app.js",
     "test": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit",
     "typecheck": "tsc -p tsconfig.typecheck.json",
-    "test:auth": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit test/auth.integration.test.js",
-    "test:transaction": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit test/transaction.integration.test.js",
-    "test:goal": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit test/goal.integration.test.js",
-    "test:e2e": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit test/end-to-end.test.js",
-    "test:app": "NODE_ENV=test bun --bun x mocha --timeout 100000 --exit test/app.integration.test.js",
+    "test:file": "NODE_ENV=test bun --bun x mocha --no-config --timeout 100000 --exit --file ./test/setup.js",
     "report:monthly": "bun scripts/sendMonthlyReport.js"
   },
   "repository": {

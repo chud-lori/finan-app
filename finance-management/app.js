@@ -72,6 +72,7 @@ const cookieParser = require('cookie-parser');
 const connectDB = require("./config/db");
 const logMiddleware = require('./middleware/log');
 const csrfGuard = require('./middleware/csrfGuard');
+const { handleRequestError } = require('./helpers/requestErrors');
 const {PORT: port, HOST: host, FE_URL} = require("./config/keys");
 const logger = require("./helpers/logger");
 const { verifyMailer } = require('./helpers/mailer');
@@ -185,6 +186,7 @@ app.use('/mcp', mcpRoutes);
 
 // Must come after all routes.
 Sentry.setupExpressErrorHandler(app);
+app.use(handleRequestError);
 
 process.on('uncaughtException', (e) => {
     Sentry.captureException(e);

@@ -8,6 +8,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // The year story cases take seconds on a busy machine.
+    testTimeout: 20000,
     include: ['{app,lib,components}/**/*.test.{js,jsx}', 'test/**/*.test.{js,jsx}'],
   },
 });

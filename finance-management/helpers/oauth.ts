@@ -103,9 +103,9 @@ export const consentToken = (fields: ConsentFields, expiresAt = Date.now() + CON
 // Everything the grant is built from is bound, not only the session. Binding a
 // subset let a valid token be replayed with a wider scope, a different
 // registered redirect_uri, or another resource.
-// `token` is unknown, not string: the body value is coerced with String(), so a non-string cannot throw here.
 export const verifyConsentToken = (token: unknown, fields: ConsentFields): boolean => {
-  const [rawExpiry, mac] = String(token || '').split('.');
+  if (typeof token !== 'string') return false;
+  const [rawExpiry, mac] = token.split('.');
   const expiresAt = Number(rawExpiry);
   if (!mac || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
   const expected = Buffer.from(consentToken(fields, expiresAt).split('.')[1]);

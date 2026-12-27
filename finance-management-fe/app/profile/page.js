@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -26,8 +27,12 @@ import { Card, Toggle } from '@/components/SectionCard';
 import LoadFailed from '@/components/LoadFailed';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
-import NetWorthTrendChart from '@/components/charts/NetWorthTrendChart';
+import { chartFailed } from '@/components/charts/chartFailed';
 
+const NetWorthTrendChart = dynamic(() => import('@/components/charts/NetWorthTrendChart').catch(chartFailed), {
+  ssr: false,
+  loading: () => <div className="h-[200px] rounded-lg bg-gray-100 animate-pulse" />,
+});
 
 const TIMEZONES = [
   'UTC',
