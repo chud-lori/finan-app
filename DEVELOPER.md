@@ -41,7 +41,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Error monitoring | Sentry (`@sentry/node` + `@sentry/nextjs`) |
 | File upload | Multer (`upload.array` for multi-file CSV) |
 | Rate limiting | Custom in-process sliding-window (no Redis dependency) |
-| Logging | Winston + Morgan (JSON access log + daily-rotate file) |
+| Logging | Winston + Morgan, one line per request, console only. Docker keeps and rotates the output |
 | Testing | Mocha + Chai + mongodb-memory-server |
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
@@ -101,8 +101,7 @@ finan-app/                          ← monorepo root
 │   │   └── emailVerification.model.js
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
-│   │   ├── rateLimit.js            ← sliding-window limiter (byIp / byUser)
-│   │   └── log.js                  ← Morgan request logger
+│   │   └── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   ├── dtos/
 │   │   ├── base.dto.js
 │   │   ├── transaction.dto.js      ← request validation + sanitizeText()
@@ -128,7 +127,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
-│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
+│   │   ├── requestErrors.js        ← rejected handlers, fail() for caught errors, reportAndExit() for a crash
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -261,7 +260,7 @@ Express
   │    ├─ SHA-256 hashes the token
   │    ├─ Looks up Session document by tokenHash
   │    ├─ Returns 403 if session not found (revoked or expired)
-  │    └─ Attaches req.user, req.token, req.sessionId; fires lastSeen update
+  │    └─ Attaches req.user, req.token, req.sessionId; updates lastSeen at most every 5 minutes
   ├─ Rate limiter (sliding-window, byUser)
   ├─ Controller handler
   │    ├─ Reads/writes MongoDB via Mongoose
@@ -290,7 +289,7 @@ req.cookies.token
     → SHA-256 hash
     → Session.findOne({ tokenHash })
         not found → 403 (revoked or expired)
-        found     → attach req.user; fire lastSeen update (non-blocking)
+        found     → attach req.user; update lastSeen at most every 5 minutes (non-blocking)
 ```
 
 **Revocation paths:**
@@ -327,7 +326,7 @@ req.cookies.token
 
 A database leak therefore cannot be replayed against the auth endpoints — every consumer-side handler SHA-256s the user-supplied token before `findOne`. The schema migration helper at `helpers/migrateTokenIndexes.js` drops the legacy `token_1` unique index on first startup after this change is deployed.
 
-The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by both request loggers and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in `middleware/log.js`, in the Morgan stream in `app.js`, and to `event.request.url` in Sentry's `beforeSend`. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
+The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by the request log and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in the Morgan stream in `app.js` and to the request address in Sentry reports. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
 
 ---
 
@@ -528,7 +527,7 @@ Collection: sessions
 | `device.os` | String | | |
 | `device.ip` | String | | |
 | `createdAt` | Date | default now | |
-| `lastSeen` | Date | default now | updated fire-and-forget on each request |
+| `lastSeen` | Date | default now | updated in the background, at most every 5 minutes |
 | `expiresAt` | Date | required, TTL index | MongoDB auto-deletes after expiry |
 
 **Indexes:** `{ tokenHash: 1 }` unique, `{ user: 1 }`, `{ expiresAt: 1 }` (TTL)
@@ -1576,6 +1575,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `errorReporting.integration.test.js` | A failed request is logged, reported once and answered with a generic 500; unreadable values get a 400; reports are flushed on shutdown |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
@@ -2378,7 +2378,7 @@ Two separate Sentry projects:
 | Backend (Express) | `@sentry/node` | `SENTRY_DSN` | Runtime — add to `.env`, recreate container |
 | Frontend (Next.js) | `@sentry/nextjs` | `NEXT_PUBLIC_SENTRY_DSN` | **Build-time** — set as GitHub Actions variable, triggers on next image build |
 
-**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` also calls `Sentry.captureException()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
+**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` and `unhandledRejection` report through `helpers/requestErrors.js#reportAndExit`, which waits up to 2 seconds for the report to leave before it exits. A controller that catches an error answers with `fail(res, error, message)` from the same file: the reason goes to the log and Sentry with the route pattern and the user id, the client gets only `message`, and a value Mongoose cannot read as an id, date or number is answered with a 400 instead. Code that shapes its own reply, such as the MCP controller, calls `reportError()`. `cleanReport` runs on error reports and on timing reports (`beforeSend`, `beforeSendTransaction`). It drops the `authorization`, `cookie`, `set-cookie` and `referer` headers and the parsed cookies, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer, verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
 
 **Frontend server:** `instrumentation.js` initialises the SDK via the Next.js instrumentation hook. Every event and trace passes through `lib/redactEvent.js`, which hides the secrets in reset, verification and unsubscribe links, in addresses and in the router's state header, and drops cookies and authorization headers.
 

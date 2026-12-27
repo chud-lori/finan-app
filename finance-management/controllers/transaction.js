@@ -9,6 +9,7 @@ const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
 const User = require('../models/user.model');
 const logger = require("../helpers/logger");
+const { fail } = require('../helpers/requestErrors');
 const cache = require('../helpers/cache');
 const { refreshSnapshot, applySnapshotDelta } = require('../helpers/snapshot');
 const Preference = require('../models/preference.model');
@@ -213,8 +214,7 @@ const addTransaction = async (req, res, next) => {
         res.status(201).json(BaseResponseDTO.success('Transaction created successfully', responseDTO));
 
     } catch (error) {
-        logger.error(`Add transaction ${req.user?.id} error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -305,8 +305,7 @@ const getUserTransaction = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('User transactions retrieved', responseDTO));
 
     } catch (error) {
-        logger.error(`Get user transaction error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -329,8 +328,7 @@ const getByDate = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success(`Transactions at ${date}`, responseDTO));
 
     } catch (error) {
-        logger.error(`Get by date error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -360,8 +358,7 @@ const getByTimeRange = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Transaction summary by date range', responseDTO));
 
     } catch (error) {
-        logger.error(`Get by time range error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -407,8 +404,7 @@ const deleteTransaction = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Transaction deleted successfully', responseDTO));
 
     } catch (error) {
-        logger.error(`Delete transaction error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -457,7 +453,7 @@ const patchTransaction = async (req, res) => {
         }
 
         if (amount !== undefined) {
-            const nextAmount = Number(amount);
+            const nextAmount = typeof amount === 'number' || typeof amount === 'string' ? Number(amount) : NaN;
             if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
                 return res.status(400).json(BaseResponseDTO.error('amount must be a positive number'));
             }
@@ -469,10 +465,10 @@ const patchTransaction = async (req, res) => {
 
         const nextTz = transaction_timezone || existing.transaction_timezone || 'UTC';
         if (time !== undefined) {
-            if (transaction_timezone !== undefined && !moment.tz.zone(nextTz)) {
+            if (transaction_timezone !== undefined && (typeof nextTz !== 'string' || !moment.tz.zone(nextTz))) {
                 return res.status(400).json(BaseResponseDTO.error('Invalid transaction_timezone'));
             }
-            const parsed = parseTransactionTime(time, nextTz);
+            const parsed = typeof time === 'string' ? parseTransactionTime(time, nextTz) : null;
             if (!parsed) {
                 return res.status(400).json(BaseResponseDTO.error('Invalid time format'));
             }
@@ -522,8 +518,7 @@ const patchTransaction = async (req, res) => {
         res.status(200).json(BaseResponseDTO.success('Transaction updated', { transaction: txn }));
     } catch (e) {
         if (e.statusCode === 404) return res.status(404).json(BaseResponseDTO.error(e.message));
-        logger.error(`Patch transaction error: ${e.message}`);
-        res.status(500).json(BaseResponseDTO.error('Failed to update transaction', e.message));
+        return fail(res, e, 'Failed to update transaction');
     }
 };
 
@@ -638,8 +633,7 @@ const getRecommendation = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Budget recommendation', responseDTO));
 
     } catch (error) {
-        logger.error(`Get recommendation error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -650,8 +644,7 @@ const seedCategory = async (req, res, next) => {
         const responseDTO = new SeedCategoryResponseDTO(categories);
         res.status(200).json(BaseResponseDTO.success('Categories seeded successfully', responseDTO));
     } catch (error) {
-        logger.error("Seed category error", error);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -727,8 +720,7 @@ const getCategory = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Categories retrieved', responseDTO));
 
     } catch (error) {
-        logger.error(`Error fetching categories: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -784,8 +776,7 @@ const getSuggestedCategories = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('Suggested categories', { suggestions, bucket }));
 
     } catch (error) {
-        logger.error(`Get suggested categories error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 
@@ -821,8 +812,7 @@ const getPastDescriptions = async (req, res, next) => {
         ]);
         res.status(200).json(BaseResponseDTO.success('Past descriptions', { descriptions: [...income, ...expense] }));
     } catch (error) {
-        logger.error(`Get past descriptions error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 }
 

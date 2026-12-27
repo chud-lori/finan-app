@@ -1,4 +1,4 @@
-const logger = require('../helpers/logger');
+const { reportError } = require('../helpers/requestErrors');
 const { findTool, listToolDefinitions } = require('../services/mcp/tools');
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -27,7 +27,7 @@ const callTool = async (id, params, context) => {
       isError: false,
     });
   } catch (error) {
-    logger.error(`MCP tool ${tool.name} failed: ${error.message}`);
+    reportError(error, `MCP tool ${tool.name}`, context.userId);
     return result(id, {
       content: [{ type: 'text', text: `${tool.name} could not be completed.` }],
       isError: true,
@@ -79,7 +79,7 @@ const postMcp = async (req, res) => {
     res.set('MCP-Protocol-Version', PROTOCOL_VERSION);
     return res.json(response);
   } catch (error) {
-    logger.error(`MCP dispatch error: ${error.message}`);
+    reportError(error, 'POST /mcp', req.mcp?.userId);
     return res.status(500).json(failure(null, INTERNAL_ERROR, 'Internal error'));
   }
 };
