@@ -18,6 +18,7 @@ const { classifyCategories } = require('../helpers/categoryClassifier');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
+const { toCents } = require('../helpers/toCents');
 const { track } = require('../helpers/backgroundJobs');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const NetWorth = require('../models/netWorth.model');
@@ -289,7 +290,7 @@ const getUserTransaction = async (req, res, next) => {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
         }
 
-        const sumRows = (rows) => rows.reduce((sum, r) => sum + r.total, 0);
+        const sumRows = (rows) => toCents(rows.reduce((sum, r) => sum + r.total, 0));
         const monthlyIncome  = sumRows(monthTotals.filter(r => r._id.type === 'income'));
         // Savings-group outflow is retained, not spent, so it is not what the budget caps.
         const monthlyExpense = sumRows(monthTotals.filter(r =>
@@ -559,28 +560,30 @@ const getRecommendation = async (req, res, next) => {
             .filter(t => !savingsNames.has((t.category || '').toLowerCase()))
             .reduce((sum, t) => sum + t.amount, 0);
         const dailyBurnRate = actualSpend / daysElapsed;
-        const projectedTotal = Math.round(actualSpend + dailyBurnRate * daysRemaining);
-        const budgetRemaining = Math.round(monthlyBudget - projectedTotal);
+        const projectedTotal = toCents(actualSpend + dailyBurnRate * daysRemaining);
+        const budgetRemaining = toCents(monthlyBudget - projectedTotal);
         const fitsBudget = budgetRemaining >= desiredSpend;
 
         // A net worth cash row is seeded from Balance, so the two are alternatives and never summed.
         const assets = netWorth?.assets || [];
         const cashRows = assets.filter(a => a.type === 'cash');
-        const cashOnHand = cashRows.length
-            ? cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)
-            : Math.max(Math.round(balanceDoc?.amount ?? 0), 0);
+        const liveBalance = toCents(balanceDoc?.amount ?? 0);
+        const cashSource = cashRows.length
+            ? { from: 'networth', amount: toCents(cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)), savedAt: netWorth.updatedAt }
+            : { from: 'balance', amount: Math.max(liveBalance, 0), savedAt: null };
+        const cashOnHand = cashSource.amount;
         // Property, vehicle and receivable rows stay out: none turns into money on the timescale of a purchase decision.
-        const investments = assets
+        const investments = toCents(assets
             .filter(a => a.type === 'investment')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
-        const emergencyFund = assets
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
+        const emergencyFund = toCents(assets
             .filter(a => a.type === 'emergency_fund')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
 
         const coveredByCash = desiredSpend <= cashOnHand;
-        const coveredByInvestments = !coveredByCash && desiredSpend <= cashOnHand + investments;
+        const coveredByInvestments = !coveredByCash && desiredSpend <= toCents(cashOnHand + investments);
         const coveredWithEmergency = !coveredByCash && !coveredByInvestments
-            && desiredSpend <= cashOnHand + investments + emergencyFund;
+            && desiredSpend <= toCents(cashOnHand + investments + emergencyFund);
         const knowsBalances = cashOnHand > 0 || investments > 0 || emergencyFund > 0;
 
         // Only the first verdict is about the budget. The rest ask whether the money exists.
@@ -624,6 +627,8 @@ const getRecommendation = async (req, res, next) => {
             canAfford,
             verdict,
             cashOnHand,
+            cashSource,
+            liveBalance,
             investments,
             emergencyFund,
             knowsBalances,
@@ -649,6 +654,7 @@ const seedCategory = async (req, res, next) => {
 }
 
 const RECENT_WINDOW_DAYS = 90;
+const SUGGESTION_WINDOW_DAYS = 180;
 const RECENT_HALF_LIFE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -740,7 +746,10 @@ const getSuggestedCategories = async (req, res, next) => {
             hour >= 11 && hour < 16 ? 'afternoon'  :
             hour >= 16 && hour < 21 ? 'evening'    : 'night';
 
-        const matchFilter = { user: Transaction.base.Types.ObjectId.createFromHexString(userId) };
+        const matchFilter = {
+            user: Transaction.base.Types.ObjectId.createFromHexString(userId),
+            time: { $gte: new Date(Date.now() - SUGGESTION_WINDOW_DAYS * DAY_MS) },
+        };
         if (type) matchFilter.type = type;
 
         // Aggregate user transactions for the given type grouped by category.
@@ -1212,7 +1221,7 @@ const importCsv = async (req, res, next) => {
     } catch (error) {
         if (error.statusCode === 400) return res.status(400).json(BaseResponseDTO.error(error.message));
         logger.error(`Import CSV error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        fail(res, error);
     } finally {
         importsRunning.delete(user.id);
     }

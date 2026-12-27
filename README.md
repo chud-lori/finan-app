@@ -46,9 +46,9 @@ Built-in financial planning tools, no external apps needed:
 
 | Tool | What it answers |
 |------|----------------|
-| Can I Afford This? | Will this purchase break my budget this month? |
+| Can I Afford This? | Will this purchase break my budget this month? Says which cash figure it counted and when you last saved it |
 | 50/30/20 Rule | How should I split my income? |
-| Savings Goal | How long until I reach my target? |
+| Savings Goal | How long until I reach my target? Saved goals can be topped up, edited or marked done |
 | Emergency Fund | How much should I keep in reserve? Saves the 3- or 6-month target as a tracked goal |
 | Debt Payoff | Snowball vs avalanche — which saves more interest? |
 | FIRE Calculator | What's my financial independence number? |
@@ -65,7 +65,7 @@ Built-in financial planning tools, no external apps needed:
 - **Per-month budget** — set a budget for each month independently; optionally update the global default
 - **Timezone** — transactions recorded and displayed in your local timezone
 - **MCP connector** — connect Finan to Claude or ChatGPT as a custom connector and ask about your own money in plain language. OAuth 2.1 with PKCE, scoped and revocable; read-only, and transaction descriptions stay out unless you ask for them
-- **Monthly email report** — off by default; when on, a summary of the month just ended arrives on the 1st: what you kept, money in and out, your top spending categories with bars, what moved against the month before, and net worth / streak / flagged-purchase tiles. A month you recorded nothing in gets a note showing your last tracked month instead of an empty report
+- **Monthly email report**: off by default; when on, a summary of the month just ended arrives on the 1st: what you kept, money in and out, your top spending categories with bars, what moved against the month before, and net worth and streak tiles. A month you recorded nothing in gets a note showing your last tracked month instead of an empty report
 - **News emails**: on by default; an occasional email such as your year in review being ready. Each one has an unsubscribe link, and Profile → Preferences turns them off
 
 ---
@@ -78,9 +78,9 @@ Built-in financial planning tools, no external apps needed:
 | Add transaction | Income or expense with smart category suggestions, matching past entries as you type a description, a currency check before your first entry, a category list ordered by what you used today and most often lately, plus a savings/investment nudge — log money moved to savings under a savings category so it counts as saved, not spent |
 | Analytics | Monthly/yearly charts, money flow (income → group → category), spending calendar heatmap (day-level density for the month), category breakdown, top merchants for the period, period comparison, chart drill-down + shareable filter bar |
 | Insights | Cash Flow (safe-to-spend before next income plus month-end spend against budget), anomaly detection (seasonal- and lumpy-category aware — an expected Ramadan/Lebaran or social-spending spike isn't flagged), an insight feed ranked by how much money is at stake (changes are measured over two complete 30-day windows rather than a part-finished month, stated in currency rather than as percentages, amounts too small to change your month are left out, and a category you only buy from occasionally is never accused of running above a "pace"), spending explainability, smart category classification, category management (rename / delete), optional envelope-lite group budgets (soft caps per essential / discretionary / savings / social), and dismissable insights — mark a category's insight as expected or unhelpful and it stops repeating, with a "hidden insights" list to bring any of them back. Savings & investment visibility: investing logged as a savings-group expense is treated as saved (not spent) across savings rate, 50/30/20 and anomaly baselines |
-| Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up that pre-warns before your own seasonal spikes with a suggested set-aside |
+| Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up before a month in which you spent more in the past, with a suggested set-aside. A Ramadan and Lebaran reminder that needs no history is off until you turn it on |
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
-| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, with an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
+| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, list what is tagged, and set an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
 | Profile | Financial identity, year in review, currency & format preferences, CSV import/export, danger zone |
 | Year in review | Full-screen story with music, built from your own totals, with a text view, a picture and a video to save. Needs at least 3 complete months |
 | Settings | Theme toggle, change password, logout all devices, delete account |

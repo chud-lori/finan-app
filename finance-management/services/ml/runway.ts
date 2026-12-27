@@ -2,6 +2,7 @@
 
 import { materialityFloor, isMaterial } from '../../helpers/materiality';
 import { projectBalance } from './projection';
+import { toCents } from '../../helpers/toCents';
 
 const DAY_MS = 86400000;
 const DEFAULT_HORIZON = 120; // days to simulate forward
@@ -82,7 +83,7 @@ const materialPriceChanges = (
   const floor = materialityFloor(recurringMonthlyTotal);
   return (changes || [])
     .filter((c) => c && Number(c.to) > Number(c.from) && isMaterial(Number(c.to) - Number(c.from), floor))
-    .map((c) => ({ merchant: c.merchant, from: Math.round(Number(c.from)), to: Math.round(Number(c.to)) }))
+    .map((c) => ({ merchant: c.merchant, from: toCents(Number(c.from)), to: toCents(Number(c.to)) }))
     .sort((a, b) => (b.to - b.from) - (a.to - a.from));
 };
 

@@ -6,6 +6,7 @@ const http = require('http');
 const path = require('path');
 const mongoose = require('mongoose');
 const Sentry = require('@sentry/node');
+const { OAuth2Client } = require('google-auth-library');
 const server = require('./server');
 
 const logger = require('../helpers/logger');
@@ -37,7 +38,7 @@ const withDatabaseDown = async (run) => {
     const refuse = () => Promise.reject(new Error('private detail'));
     const patches = [
         [mongoose.Query.prototype, 'exec', (original) => function exec(...args) {
-            return this.model === Session ? original.apply(this, args) : refuse();
+            return this.model === Session && this.op === 'findOne' ? original.apply(this, args) : refuse();
         }],
         [mongoose.Aggregate.prototype, 'exec', () => refuse],
         [mongoose.mongo.Collection.prototype, 'insertOne', () => refuse],
@@ -132,6 +133,29 @@ describe('Reporting a failed request', () => {
         ['put', '/api/transaction/budget/2026-01', { amount: 5 }],
         ['get', '/api/transaction/ml-insights'],
         ['post', '/api/transaction/ml-insights/refresh'],
+        ['patch', '/api/auth/password', { currentPassword: 'password123', newPassword: 'password456' }],
+        ['post', '/api/auth/logout'],
+        ['post', '/api/auth/logout-all'],
+        ['get', '/api/auth/sessions'],
+        ['delete', `/api/auth/sessions/${ID}`],
+        ['get', '/api/auth/connectors'],
+        ['delete', `/api/auth/connectors/${ID}`],
+        ['delete', '/api/auth/account'],
+    ];
+
+    // Reached without a session, so the report names no user. The last value is the reply they already gave.
+    const SIGNED_OUT_REQUESTS = [
+        ['post', '/api/auth/register', { name: 'New', username: 'newuser', email: 'new@example.com', password: 'password123' }, 500],
+        ['post', '/api/auth/login', { identifier: 'new@example.com', password: 'password123' }, 500],
+        ['post', '/api/auth/forgot-password', { email: 'new@example.com' }, 200],
+        ['post', '/api/auth/resend-verification', { email: 'new@example.com' }, 200],
+        ['post', '/api/auth/reset-password', { token: 'abc', newPassword: 'password456' }, 500],
+        ['get', '/api/auth/verify-email/abc', undefined, 500],
+        ['get', '/oauth/authorize?client_id=abc', undefined, 500],
+        ['post', '/oauth/authorize', { client_id: 'abc' }, 500],
+        ['post', '/oauth/token', { client_id: 'abc' }, 500],
+        ['post', '/oauth/register', { redirect_uris: ['https://client.example/cb'] }, 500],
+        ['post', '/oauth/revoke', { token: 'abc' }, 200],
     ];
 
     it('logs it, reports it once and answers without internal text', async () => {
@@ -150,6 +174,53 @@ describe('Reporting a failed request', () => {
             expect(reported[0].user, name).to.deep.equal({ id: String(_id) });
             expect(logged.some((line) => line.includes('private detail')), name).to.equal(true);
         }
+    });
+
+    it('reports the sign-in and connector routes once, with the reply they already gave', async () => {
+        for (const [method, url, body, status] of SIGNED_OUT_REQUESTS) {
+            const name = `${method} ${url}`;
+            reported.length = 0;
+            logged.length = 0;
+            const res = await withDatabaseDown(() => call('', [method, url, body]));
+
+            expect(res, name).to.have.status(status);
+            expect(res.text, name).to.not.include('private detail');
+            expect(reported.map((e) => e.exception.values[0].value), name).to.deep.equal(['private detail']);
+            expect(logged.some((line) => line.includes('private detail')), name).to.equal(true);
+        }
+    });
+
+    it('reports a failed CSV import once', async () => {
+        const cookie = await signIn();
+        const res = await withDatabaseDown(() => chai.request(server).post('/api/transaction/import/csv').set('Cookie', cookie)
+            .attach('files', Buffer.from('Date,Description,Category,Type,Amount\n2026-01-05,Lunch,food,expense,5\n'), 'a.csv'));
+        expect(res).to.have.status(500);
+        expect(reported.map((e) => e.exception.values[0].value)).to.deep.equal(['private detail']);
+    });
+
+    it('reports a failed Google sign-in, but not a refused credential', async () => {
+        const { verifyIdToken } = OAuth2Client.prototype;
+        const send = () => call('', ['post', '/api/auth/google/verify', { credential: 'abc' }]);
+        try {
+            OAuth2Client.prototype.verifyIdToken = () => Promise.reject(new Error('Wrong number of segments in token'));
+            expect(await send()).to.have.status(401);
+            expect(reported).to.have.length(0);
+
+            OAuth2Client.prototype.verifyIdToken = () => Promise.reject(new mongoose.Error('private detail'));
+            expect(await send()).to.have.status(500);
+            expect(reported).to.have.length(1);
+        } finally { OAuth2Client.prototype.verifyIdToken = verifyIdToken; }
+    });
+
+    it('answers 409 when an account is taken between the check and the save', async () => {
+        const { save } = User.prototype;
+        User.prototype.save = () => Promise.reject(Object.assign(new Error('duplicate key'), { code: 11000 }));
+        let res;
+        try {
+            res = await call('', ['post', '/api/auth/register', { name: 'New', username: 'newuser', email: 'new@example.com', password: 'password123' }]);
+        } finally { User.prototype.save = save; }
+        expect(res).to.have.status(409);
+        expect(reported).to.have.length(0);
     });
 
     it('names the route in the report, not the address that was asked for', async () => {
@@ -214,6 +285,9 @@ describe('Reporting a failed request', () => {
             ]),
             ...[{ amount: { toString: 1 } }, { amount: true }, { time: { toString: 1 } }, { time: ENTRY.time, transaction_timezone: { a: 1 } }]
                 .map((patch) => ['patch', `/api/transaction/${entryId}`, patch]),
+            ...[undefined, 5, { a: 1 }, ''].map((currentPassword) => ['patch', '/api/auth/password', { currentPassword, newPassword: 'password456' }]),
+            ['patch', '/api/auth/password', { currentPassword: 'password123', newPassword: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }],
+            ...[{ a: 1 }, 5, ['abc']].map((token) => ['post', '/api/auth/reset-password', { token, newPassword: 'password456' }]),
         ]) {
             const res = await call(cookie, request);
             expect(res, `${request[1]} ${JSON.stringify(request[2])}`).to.have.status(400);
@@ -327,5 +401,43 @@ describe('Flushing reports on shutdown', () => {
         expect(sent).to.include('"type":"transaction"');
         expect(sent).to.include('token=%5Bredacted%5D');
         for (const secret of ['query-secret', 'code-secret', 'header-secret', 'cookie-secret', 'page-secret', 'body-secret']) expect(sent).to.not.include(secret);
+    });
+
+    it('gives every report the address of its own request, or none', async () => {
+        const receiver = await startReceiver(true);
+        await runApp(receiver.port, `
+            require('mongoose').set('bufferCommands', false);
+            const send = (method, path, body) => fetch('http://127.0.0.1:' + listener.address().port + path, {
+                method, headers: { 'content-type': 'application/json', authorization: 'Bearer x' }, body: body && JSON.stringify(body),
+            }).then((res) => res.text());
+            const routes = [
+                () => send('GET', '/health'),
+                () => send('POST', '/api/auth/login?n=1', { identifier: 'someone', password: 'password123' }),
+                () => send('GET', '/api/auth/verify-email/abc?n=2'),
+                () => send('POST', '/mcp?n=3', {}),
+                () => send('POST', '/oauth/token?n=4', { client_id: 'abc' }),
+                () => send('POST', '/api/auth/reset-password?n=5', { token: 'abc', newPassword: 'password456' }),
+            ];
+            for (const route of routes) await route();
+            await Promise.all([...routes, ...routes].map((route) => route()));
+            setTimeout(() => { throw new Error('last report for person@example.com'); }, 10);`);
+        receiver.stop();
+
+        const reports = receiver.received.flatMap((r) => r.body.split('\n')).filter((line) => line.includes('"exception"')).map((line) => JSON.parse(line));
+        const seen = {};
+        for (const { tags, request } of reports.filter((report) => report.tags?.where)) {
+            const address = `${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`;
+            (seen[tags.where] ??= []).push(address);
+        }
+        expect(seen).to.deep.equal({
+            'POST /api/auth/login': Array(3).fill('POST /api/auth/login?n=1'),
+            'GET /api/auth/verify-email/:token': Array(3).fill('GET /api/auth/verify-email/[redacted]?n=2'),
+            'MCP token check': Array(3).fill('POST /mcp?n=3'),
+            'OAuth token': Array(3).fill('POST /oauth/token?n=4'),
+            'POST /api/auth/reset-password': Array(3).fill('POST /api/auth/reset-password?n=5'),
+        });
+        const last = reports.find((report) => report.exception.values[0].value.startsWith('last report'));
+        expect(last.request?.url).to.equal(undefined);
+        expect(last.exception.values[0].value).to.equal('last report for [email]');
     });
 });

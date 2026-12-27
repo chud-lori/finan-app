@@ -58,7 +58,7 @@ export default function BottomNav() {
 
   return (
     <nav
-      className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-700"
+      className="md:hidden [body:has([data-no-app-nav])_&]:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-700"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
       <div className="flex items-end justify-around h-16 px-1">
@@ -90,6 +90,7 @@ export default function BottomNav() {
               key={tab.href}
               href={tab.href}
               replace
+              aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors ${
                 active
                   ? 'text-teal-600 dark:text-teal-400'

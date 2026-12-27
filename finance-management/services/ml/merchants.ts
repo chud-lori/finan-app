@@ -1,6 +1,7 @@
 // One pass over the period's expenses, nothing stored. Keys strip filler; recurring keys raw.
 import type { MlTransaction } from './types';
 import { merchantKey } from '../../helpers/merchantKey';
+import { toCents } from '../../helpers/toCents';
 
 const DEFAULT_LIMIT = 12;
 const MAX_LIMIT = 50;
@@ -66,7 +67,7 @@ const topMerchants = (
   }
 
   // Share is of the whole non-savings spend, so a row's % survives cutting the list.
-  const total = Math.round(spend.reduce((s, t) => s + Number(t.amount), 0));
+  const total = toCents(spend.reduce((s, t) => s + Number(t.amount), 0));
 
   const repeat: MerchantGroup[] = [];
   const singles: MerchantGroup[] = [];
@@ -76,10 +77,10 @@ const topMerchants = (
 
   const merchants = repeat.slice(0, limit).map(g => ({
     key:      g.key,
-    total:    Math.round(g.total),
+    total:    toCents(g.total),
     count:    g.count,
     share:    pct(g.total, total),
-    avg:      Math.round(g.total / g.count),
+    avg:      toCents(g.total / g.count),
     category: dominantCategory(g.categories),
     lastDate: g.lastDate,
     txIds:    g.txIds,
@@ -88,7 +89,7 @@ const topMerchants = (
   const oneOffTotal = singles.reduce((s, g) => s + g.total, 0);
   const oneOff = singles.length > 0 ? {
     count: singles.length,
-    total: Math.round(oneOffTotal),
+    total: toCents(oneOffTotal),
     share: pct(oneOffTotal, total),
     txIds: singles.flatMap(g => g.txIds),
   } : null;

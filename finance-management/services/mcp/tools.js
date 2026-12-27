@@ -6,6 +6,7 @@ const Goal = require('../../models/goal.model');
 const Transaction = require('../../models/transaction.model');
 const Preference = require('../../models/preference.model');
 const { getSavingsCategoryNames } = require('../../helpers/savingsCategories');
+const { toCents } = require('../../helpers/toCents');
 
 const MAX_MONTHS = 24;
 const MAX_TRANSACTIONS = 100;
@@ -21,7 +22,7 @@ const YEAR_MONTH_DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const preferenceFor = async (userId) =>
   (await Preference.findOne({ user: userId }).select('currency timezone').lean()) || {};
 
-const round = (n) => Math.round(n || 0);
+const round = (n) => toCents(n || 0);
 
 const monthsBack = (count, tz) => {
   const months = [];
@@ -59,7 +60,7 @@ const getMonthlySummary = async (userId, args = {}) => {
       income,
       spent,
       moved_to_savings: saved,
-      net: income - spent,
+      net: round(income - spent),
       savings_rate_percent: income > 0 ? Math.round(((income - spent) / income) * 100) : null,
       transactions: snapshot.txCount || 0,
     };
@@ -108,7 +109,7 @@ const getNetWorth = async (userId) => {
     recorded: true,
     assets,
     liabilities,
-    net_worth: assets - liabilities,
+    net_worth: round(assets - liabilities),
     asset_breakdown: (doc.assets || []).map(a => ({ label: a.label, amount: round(a.amount), type: a.type })),
     liability_breakdown: (doc.liabilities || []).map(l => ({ label: l.label, amount: round(l.amount), type: l.type })),
   };

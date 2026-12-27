@@ -22,6 +22,7 @@
     "lib/categorySpendRow.js",
     "lib/clearSession.js",
     "lib/dailyAllowance.js",
+    "lib/goals.js",
     "lib/inTime.js",
     "lib/insightFeed.js",
     "lib/moneyFlow.js",

@@ -2,11 +2,13 @@ const moment = require('moment-timezone');
 const User = require('../models/user.model');
 const Goal = require('../models/goal.model');
 const Balance = require('../models/balance.model');
+const NetWorth = require('../models/netWorth.model');
 const Transaction = require('../models/transaction.model');
 const { fail } = require('../helpers/requestErrors');
 const { computeFinancialHealth } = require('../helpers/financialHealth');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
+const { toCents } = require('../helpers/toCents');
 const { BaseResponseDTO } = require('../dtos/transaction.dto');
 
 const validTz = require('../helpers/validTz');
@@ -19,7 +21,7 @@ const computeHealth = async (userId, tz) => {
     const sixMonthsAgo = now.clone().subtract(6, 'months').startOf('month').toDate();
     const yearMonth = now.format('YYYY-MM');
 
-    const [trailingTxns, sixMoExpenseTxns, monthExpenseTxns, balanceDoc, budgetAmount, goals, savingsNames] = await Promise.all([
+    const [trailingTxns, sixMoExpenseTxns, monthExpenseTxns, balanceDoc, budgetAmount, goals, savingsNames, netWorth] = await Promise.all([
         Transaction.find({ user: userId, time: { $gte: threeMonthsAgo, $lt: monthStart } }).select('amount type category').lean(),
         Transaction.find({ user: userId, type: 'expense', time: { $gte: sixMonthsAgo, $lt: monthStart } }).select('amount time category').lean(),
         Transaction.find({ user: userId, type: 'expense', time: { $gte: monthStart } }).select('amount category').lean(),
@@ -27,6 +29,7 @@ const computeHealth = async (userId, tz) => {
         resolveMonthlyBudget(userId, yearMonth),
         Goal.find({ user: userId, achieve: { $ne: 1 } }).select('price savedAmount').lean(),
         getSavingsCategoryNames(userId),
+        NetWorth.findOne({ user: userId }).select('assets').lean(),
     ]);
 
     // Savings-group outflow is retained, not spent — exclude it from every expense figure below.
@@ -45,8 +48,12 @@ const computeHealth = async (userId, tz) => {
     const avgMonthlyExpense = monthsWithExpense > 0
         ? nonSavingsSixMo.reduce((s, t) => s + t.amount, 0) / monthsWithExpense
         : null;
-    const balanceAmt = balanceDoc?.amount ?? 0;
-    const emergencyMonths = avgMonthlyExpense && avgMonthlyExpense > 0 ? Math.max(balanceAmt, 0) / avgMonthlyExpense : null;
+    // The planner reads the same rows, so both screens judge the same money.
+    const fundRows = (netWorth?.assets || []).filter(a => a.type === 'emergency_fund');
+    const emergencyMoney = fundRows.length
+        ? fundRows.reduce((s, a) => s + (a.amount || 0), 0)
+        : balanceDoc?.amount ?? 0;
+    const emergencyMonths = avgMonthlyExpense && avgMonthlyExpense > 0 ? Math.max(emergencyMoney, 0) / avgMonthlyExpense : null;
 
     let budgetPaceRatio = null;
     if (budgetAmount > 0) {
@@ -97,15 +104,15 @@ const getGamificationSummary = async (req, res) => {
 
         let budgetWin = null;
         if (prevBudget > 0) {
-            const spent = prevTxns
+            const spent = toCents(prevTxns
                 .filter(t => !winSavingsNames.has((t.category || '').toLowerCase()))
-                .reduce((sum, t) => sum + t.amount, 0);
+                .reduce((sum, t) => sum + t.amount, 0));
             if (spent < prevBudget) {
                 budgetWin = {
                     month: prevMonth,
                     spent,
                     budget: prevBudget,
-                    saved: prevBudget - spent,
+                    saved: toCents(prevBudget - spent),
                     won: true,
                 };
             }

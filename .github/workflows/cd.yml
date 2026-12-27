@@ -17,8 +17,8 @@ jobs:
       backend:  ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: dorny/paths-filter@v3.0.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
         id: filter
         with:
           filters: |
@@ -28,8 +28,7 @@ jobs:
               - 'finance-management-fe/**'
 
   # Gate: main is pushed to directly, so CI (pull_request only) does not
-  # necessarily run for a given commit. Without this, Watchtower picks up
-  # :latest within 5 minutes and ships code no test ever saw.
+  # necessarily run for a given commit.
   test-backend:
     name: Backend — test gate
     needs: changes
@@ -39,8 +38,8 @@ jobs:
       run:
         working-directory: finance-management
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.3'
       - run: bun install --frozen-lockfile
@@ -56,16 +55,16 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v5
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
         with:
           context: ./finance-management
           push: true
@@ -91,8 +90,8 @@ jobs:
       run:
         working-directory: finance-management-fe
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -111,16 +110,16 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v5
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
         with:
           context: ./finance-management-fe
           push: true
@@ -141,10 +140,8 @@ jobs:
             echo "::notice::main has newer code here, so its own run publishes latest"
           fi
 
-  # Watchtower used to do this by polling :latest, which meant mounting
-  # /var/run/docker.sock into a long-running container: root-equivalent control
-  # of the host for anything that compromised it. Deploying here instead keeps
-  # the socket off the network and puts the CI gates in front of production.
+  # The only path to production. It runs over SSH so that no container on the
+  # server needs the Docker socket.
   deploy:
     name: Deploy to production
     needs: [changes, build-backend, build-frontend]
@@ -158,18 +155,19 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Pull and restart on the VPS
-        uses: appleboy/ssh-action@v1.2.2
+        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           port: ${{ secrets.DEPLOY_PORT }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script_stop: true
+          # The action has no stop-on-error input, so set -e is what skips the frontend after a failed backend.
           script: |
+            set -e
             cd /opt/finan-app
             docker compose pull backend frontend
-            docker compose up -d backend
+            docker compose up -d --wait --wait-timeout 120 backend
             # Together, compose stops the frontend first and leaves it down until the backend is healthy.
-            docker compose up -d --no-deps frontend
+            docker compose up -d --no-deps --wait --wait-timeout 60 frontend
             docker image prune -f
             docker compose ps

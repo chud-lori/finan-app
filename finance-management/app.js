@@ -58,6 +58,10 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
             delete event.user.email;
             delete event.user.ip_address;
         }
+        // A database or mail error can quote the address it was given.
+        for (const reason of event.exception?.values || []) {
+            reason.value = reason.value?.replace(/[^\s"'<>]+@[^\s"'<>]+/g, '[email]');
+        }
         return event;
     };
     Sentry.init({
@@ -80,13 +84,24 @@ const cookieParser = require('cookie-parser');
 const connectDB = require("./config/db");
 const csrfGuard = require('./middleware/csrfGuard');
 const { handleRequestError, reportAndExit } = require('./helpers/requestErrors');
-const {PORT: port, HOST: host, FE_URL} = require("./config/keys");
+const {PORT: port, HOST: host, FE_URL, PUBLIC_URL} = require("./config/keys");
 const logger = require("./helpers/logger");
 const { verifyMailer } = require('./helpers/mailer');
 const { startMonthlyReportSweeper } = require('./services/monthlyReport');
 const mongoose = require('mongoose');
 
 const app = express();
+
+// Sentry forks a scope per request from a Node signal that Bun never sends, and otherwise keeps the first request for good.
+// Wrapped here, not in a middleware, because Sentry already writes to the scope when the first one runs.
+const handle = app.handle;
+app.handle = (req, res, next) => Sentry.withIsolationScope((scope) => {
+    const [, query] = req.url.split('?');
+    scope.setSDKProcessingMetadata({ normalizedRequest: {
+        method: req.method, url: `${PUBLIC_URL}${req.url}`, query_string: query,
+    } });
+    handle.call(app, req, res, next);
+});
 
 // Without this req.ip is nginx's address and the per-IP rate limiter buckets everyone under one key.
 app.set('trust proxy', 1);

@@ -48,13 +48,10 @@ body {
 .dark .border-gray-200  { border-color: #334155; }
 .dark .border-gray-300  { border-color: #475569; }
 
-/* Divide — cover both Tailwind v3 (> * + *) and v4 (:not([hidden]) ~ :not([hidden])) selectors */
-.dark .divide-gray-50  > * + *,
-.dark .divide-gray-50  > :not([hidden]) ~ :not([hidden])  { border-color: #1e293b !important; }
-.dark .divide-gray-100 > * + *,
-.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden])  { border-color: #334155 !important; }
-.dark .divide-gray-200 > * + *,
-.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden])  { border-color: #334155 !important; }
+/* Divide: Tailwind v4 draws the line under every child but the last. */
+.dark .divide-gray-50  > :not(:last-child) { border-color: #1e293b !important; }
+.dark .divide-gray-100 > :not(:last-child) { border-color: #334155 !important; }
+.dark .divide-gray-200 > :not(:last-child) { border-color: #334155 !important; }
 
 /* Teal */
 .dark .bg-teal-50                 { background-color: rgba(13, 148, 136, 0.15); }
@@ -240,23 +237,16 @@ body {
 }
 
 /* ── react-day-picker overrides ── */
-.rdp-themed {
-  --rdp-accent-color: #0d9488;
-  --rdp-accent-background-color: #f0fdfa;
-  --rdp-day_button-border-radius: 0.5rem;
-  --rdp-day_button-width: 2rem;
-  --rdp-day_button-height: 2rem;
-  --rdp-font-size: 0.875rem;
-}
-.dark .rdp-themed {
-  --rdp-accent-color: #2dd4bf;
-  --rdp-accent-background-color: rgba(13, 148, 136, 0.2);
-  --rdp-background-color: #1e293b;
-  --rdp-color: #f1f5f9;
-}
+/* Set on .rdp-root itself: the library declares its own colours there. */
 .rdp-themed .rdp-root {
+  --rdp-accent-color: #0f766e;
+  --rdp-accent-background-color: #f0fdfa;
   font-family: inherit;
   font-size: 0.875rem;
+}
+.dark .rdp-themed .rdp-root {
+  --rdp-accent-color: #2dd4bf;
+  --rdp-accent-background-color: rgba(13, 148, 136, 0.2);
 }
 .rdp-themed .rdp-dropdown_root select {
   font-size: 0.8rem;

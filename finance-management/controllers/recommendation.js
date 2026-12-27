@@ -6,6 +6,7 @@ const MLInsight = require('../models/mlinsight.model');
 const Snapshot = require('../models/snapshot.model');
 const Allocation = require('../models/allocation.model');
 const NetWorth = require('../models/netWorth.model');
+const Preference = require('../models/preference.model');
 const { lookAhead } = require('../helpers/seasonalRadar');
 const { detectWindfall } = require('../helpers/windfall');
 const { materialityFloor, isMaterial } = require('../helpers/materiality');
@@ -26,7 +27,7 @@ const getSmartRecommendations = async (req, res) => {
         const threeMonthsAgo = now.clone().subtract(3, 'months').startOf('month').toDate();
         const weekAgo       = now.clone().subtract(7, 'days').toDate();
 
-        const [thisMonthTxns, last3MonthsTxns, recentTxn, goals, balance, mlCache, snapshots, netWorthDoc, savingsNames] = await Promise.all([
+        const [thisMonthTxns, last3MonthsTxns, recentTxn, goals, balance, mlCache, snapshots, netWorthDoc, savingsNames, preference] = await Promise.all([
             Transaction.find({ user: userId, time: { $gte: monthStart, $lte: monthEnd } })
                 .select('amount type category').lean(),
             Transaction.find({ user: userId, time: { $gte: threeMonthsAgo, $lt: monthStart } })
@@ -35,10 +36,11 @@ const getSmartRecommendations = async (req, res) => {
             // Must include achieved goals, or completing the emergency fund resurrects the nudge.
             Goal.find({ user: userId }).select('description achieve kind').lean(),
             Balance.findOne({ user: userId }).select('amount').lean(),
-            MLInsight.findOne({ user: userId }).sort({ createdAt: -1 }).select('anomalyCount').lean(),
-            Snapshot.find({ user: userId }).select('yearMonth expense').lean(),
+            MLInsight.findOne({ user: userId, yearMonth: now.format('YYYY-MM') }).select('anomalyCount').lean(),
+            Snapshot.find({ user: userId }).select('yearMonth expense byCategory').lean(),
             NetWorth.findOne({ user: userId }).select('assets').lean(),
             getSavingsCategoryNames(userId),
+            Preference.findOne({ user: userId }).select('seasonalTips').lean(),
         ]);
 
         const recs = [];
@@ -79,7 +81,7 @@ const getSmartRecommendations = async (req, res) => {
                 icon: '⚠️',
                 title: 'Spending exceeds income this month',
                 body:  'You\'ve spent more than you earned this month. The 50/30/20 rule can help you realign your spending.',
-                figures: { from: Math.round(income), to: Math.round(expense), fromLabel: 'earned', toLabel: 'spent' },
+                figures: { from: toCents(income), to: toCents(expense), fromLabel: 'earned', toLabel: 'spent' },
                 cta:  { label: 'Check 50/30/20 Budget', href: '/recommendation?tool=rule' },
             });
         }
@@ -115,12 +117,12 @@ const getSmartRecommendations = async (req, res) => {
                 type: restsOnOnePurchase ? 'info' : 'warning',
                 icon: '📊',
                 title: restsOnOnePurchase
-                    ? `One ${topCat} purchase drove this month`
+                    ? `One ${topCat} purchase put ${topCat} above its usual`
                     : `${topCat} is running above your usual`,
                 body:  restsOnOnePurchase
-                    ? `A single ${topCat} purchase put this month above your 3-month average — a one-off, not a new habit.`
+                    ? `That single purchase is above your 3-month average for ${topCat}. It looks like a one-off, not a new habit.`
                     : `You've spent more on ${topCat} than your 3-month average. Small cuts here add up quickly.`,
-                figures: { from: Math.round(catAvg[topCat]), to: Math.round(catThis[topCat]), fromLabel: '3-month average', toLabel: 'this month', count: catCount[topCat] },
+                figures: { from: toCents(catAvg[topCat]), to: toCents(catThis[topCat]), fromLabel: '3-month average', toLabel: 'this month', count: catCount[topCat] },
                 cta:  { label: 'View Analytics', href: '/analytics' },
             });
         }
@@ -161,26 +163,33 @@ const getSmartRecommendations = async (req, res) => {
 
         const hasSeasonalGoal = goals.some(g => /ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i.test(g.description || ''));
         if (!hasSeasonalGoal) {
-            const ahead = lookAhead(snapshots, { year: now.year(), month: now.month() + 1 }, 2);
+            const spending = snapshots.map(s => ({
+                yearMonth: s.yearMonth,
+                expense: (s.byCategory || [])
+                    .filter(c => savingsNames.has((c.category || '').toLowerCase()))
+                    .reduce((left, c) => left - (c.total || 0), s.expense || 0),
+            }));
+            const ahead = lookAhead(spending, { year: now.year(), month: now.month() + 1 }, 2,
+                { calendar: preference?.seasonalTips === true });
             // The CTA saves a goal under this name, which clears the nudge for that month of that year only.
             const goalName = ahead && `${ahead.monthName} ${now.clone().add(ahead.monthsAway, 'months').year()} set-aside`;
             if (ahead && !goals.some(g => g.description === goalName)) {
-                const when = ahead.monthsAway === 1 ? 'next month' : `in ${ahead.monthsAway} months`;
-                let body;
                 const prefill = { name: goalName };
+                let body = `Ramadan and Lebaran fall around ${ahead.monthName}. If you spend more then, setting a little aside now would help.`;
                 let figures = null;
-                if (ahead.coldStart || ahead.suggestedSetAside == null) {
-                    body = `${ahead.monthName} tends to be a higher-spending stretch${ahead.label ? ` (${ahead.label})` : ''}. Setting a little aside now softens the hit.`;
-                } else {
+                if (ahead.suggestedSetAside != null) {
                     prefill.target = Math.round(ahead.suggestedSetAside);
-                    body = `You usually spend more than a normal month in ${ahead.monthName}. Putting this aside ${when} keeps ${ahead.label || 'the season'} from denting your budget.`;
-                    figures = { amount: Math.round(ahead.suggestedSetAside), amountLabel: 'suggested set-aside' };
+                    body = `You spent more than usual in ${ahead.monthName} before. This amount would cover the same again.`;
+                    figures = { amount: prefill.target, amountLabel: 'suggested set-aside' };
+                } else if (ahead.ownRise) {
+                    const then = ahead.source === 'hijri' ? 'around Ramadan and Lebaran' : `in ${ahead.monthName}`;
+                    body = `You spent more than usual ${then} before. Setting a little aside now would help if it happens again.`;
                 }
                 recs.push({
                     id:   'seasonal_lookahead',
                     type: 'tip',
                     icon: '🗓️',
-                    title: `${ahead.monthName} spike coming — set aside early`,
+                    title: `${ahead.monthName} may cost more than usual`,
                     body,
                     ...(figures ? { figures } : {}),
                     cta:  { label: 'Plan a set-aside goal', href: '/recommendation?tool=goal', prefill },
