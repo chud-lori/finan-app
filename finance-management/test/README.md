@@ -43,7 +43,7 @@ bun run test:file test/auth.integration.test.js   # one file
 ## Coverage
 
 - ✅ Request/response validation and DTO normalization
-- ✅ Authentication — JWT issue, sessions ended by logout and password change
+- ✅ Authentication: JWT issue, sessions ended by logout and password change
 - ✅ Linking a Google sign-in to an existing account. `POST /api/auth/google/verify` itself has no test
 - ✅ Input sanitization (HTML/null-byte stripping)
 - ✅ Balance calculation on transaction create/delete
