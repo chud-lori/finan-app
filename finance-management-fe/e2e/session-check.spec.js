@@ -119,11 +119,13 @@ test('a server that never answers ends in a retry', async ({ page }) => {
 });
 
 test('a new page opens at its top after a short scroll', async ({ page }) => {
-  await page.goto('/add');
-  await expect(form(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto('/profile');
+  await expect(page.getByRole('button', { name: 'Edit' }).first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 40));
-  await follow(page, '/projects');
-  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(40);
+  await follow(page, '/add');
+  await expect(form(page)).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
