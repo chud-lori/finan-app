@@ -21,6 +21,7 @@ import {
   repairCategoryTypes,
 } from '@/lib/api';
 import { csvPreview } from '@/lib/csvPreview';
+import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
 import { describeLastBackup, getLastExportAt, markExportedNow } from '@/lib/backupReminder';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
@@ -198,15 +199,6 @@ function ImportSuccessModal({ result, onClose }) {
 }
 
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-
-const GROUP_BADGE = {
-  essential:     'bg-teal-100 text-teal-700 dark:bg-teal-950/50 dark:text-teal-400',
-  discretionary: 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-400',
-  savings:       'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400',
-  social:        'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400',
-  income:        'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400',
-  other:         'bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-slate-400',
-};
 
 function ManageCategoriesModal({ onClose }) {
   const [categories, setCategories] = useState([]);
@@ -401,7 +393,7 @@ function ManageCategoriesModal({ onClose }) {
                         <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${cat.type === 'income' ? 'bg-blue-100 text-blue-700' : 'bg-rose-100 text-rose-700'}`}>
                           {cat.type}
                         </span>
-                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${GROUP_BADGE[cat.group] ?? GROUP_BADGE.other}`}>
+                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${(SPENDING_GROUPS[cat.group] ?? SPENDING_GROUPS.other).badge}`}>
                           {cat.group ?? 'other'}
                         </span>
                       </>
@@ -1166,7 +1158,7 @@ export default function ProfilePage() {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="pref-timezone" className="block text-xs font-medium text-gray-600 mb-1">Timezone for emails</label>
+                    <label htmlFor="pref-timezone" className="block text-xs font-medium text-gray-600 mb-1">Timezone for emails and connected apps</label>
                     <select id="pref-timezone" value={prefs.timezone} onChange={e => setPrefs(p => ({ ...p, timezone: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white">
                       {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
