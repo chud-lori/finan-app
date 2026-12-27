@@ -24,7 +24,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Smart category suggestions** — predicts your most likely category based on time of day and past habits
 - **Past entries as you type**: start typing a description and pick one you used before to fill in its usual category too
 - **Inline editing** — fix transaction description or category directly in the dashboard table
-- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once. Rows you already have are skipped, so importing a file twice adds nothing
+- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once, up to 20,000 rows and 5 MB per file and 15 MB together. Rows you already have are skipped, so importing a file twice adds nothing
 - **CSV export** — download your full transaction history at any time
 - **Full timezone support** — records each transaction in the timezone it was made
 
@@ -107,7 +107,8 @@ Built-in financial planning tools, no external apps needed:
 - **CSRF-resistant API** — JSON-only body parser + CORS origin allow-list. Cross-site form posts can't reach the API
 - **CORS** — restricted to the frontend origin with `credentials: true`
 - **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`
-- **Input sanitization** — HTML tags and null bytes stripped from all transaction fields
+- **Input sanitization** — HTML tags and null bytes stripped from descriptions and categories when adding, editing and importing
+- **No caching of API responses**: every `/api` reply is sent with `Cache-Control: no-store`
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy
 - **PII-scrubbed error reporting**: Sentry error and timing reports pass through one filter that drops passwords, email addresses, identifiers, cookies and auth headers before any payload leaves the process. The frontend hides link secrets and cookies the same way, and the browser reports errors only, with no session recording
 - **No PII in login logs**: the user-supplied email/username is never logged on failure; only the resolved user id is logged on success

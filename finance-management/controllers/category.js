@@ -8,6 +8,7 @@ const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
 const { fail } = require('../helpers/requestErrors');
 const validTz = require('../helpers/validTz');
+const { sanitizeText } = require('../dtos/transaction.dto');
 const { toCents } = require('../helpers/toCents');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
@@ -189,7 +190,7 @@ const renameCategory = async (req, res) => {
     const userId  = req.user.id;
     const { id }  = req.params;
     // Names are stored lowercase everywhere; a mixed-case one here upserts a duplicate and splits the totals.
-    const newName = typeof req.body.name === 'string' ? req.body.name.trim().toLowerCase() : '';
+    const newName = typeof req.body.name === 'string' ? sanitizeText(req.body.name).toLowerCase() : '';
 
     if (!isValidId(id))    return res.status(400).json({ status: 0, message: 'Invalid category id' });
     if (!newName)          return res.status(400).json({ status: 0, message: 'New name is required' });
