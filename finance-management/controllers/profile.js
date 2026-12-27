@@ -7,6 +7,7 @@ const Snapshot   = require('../models/snapshot.model');
 const Preference = require('../models/preference.model');
 const Transaction = require('../models/transaction.model');
 const Balance    = require('../models/balance.model');
+const MLInsight  = require('../models/mlinsight.model');
 const cache      = require('../helpers/cache');
 const logger     = require('../helpers/logger');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
@@ -196,6 +197,10 @@ const updatePreferences = async (req, res) => {
             { $set: allowed },
             { upsert: true, returnDocument: 'after' }
         );
+
+        // The default budget and the timezone are both part of the cached forecast.
+        await MLInsight.deleteMany({ user: userId });
+        cache.invalidateUser(userId);
 
         res.status(200).json(BaseResponseDTO.success('Preferences updated', {
             currency:      prefs.currency,

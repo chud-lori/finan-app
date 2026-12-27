@@ -3,6 +3,7 @@ const mongoose  = require('mongoose');
 const Category  = require('../models/category.model');
 const Transaction = require('../models/transaction.model');
 const Snapshot = require('../models/snapshot.model');
+const MLInsight = require('../models/mlinsight.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
 const validTz = require('../helpers/validTz');
@@ -32,7 +33,11 @@ const classifyAll = async (req, res) => {
                 },
             }));
 
-        if (ops.length) await Category.bulkWrite(ops);
+        if (ops.length) {
+            await Category.bulkWrite(ops);
+            // The cached forecast leaves out savings categories, so a new group changes it.
+            await MLInsight.deleteMany({ user: userId });
+        }
 
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { classified: ops.length, total: names.length } });
@@ -129,6 +134,8 @@ const setCategoryGroup = async (req, res) => {
         ).lean();
 
         if (!updated) return res.status(404).json({ status: 0, message: 'Category not found' });
+
+        await MLInsight.deleteMany({ user: userId });
 
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: updated._id, name: updated.name, group: updated.group } });
