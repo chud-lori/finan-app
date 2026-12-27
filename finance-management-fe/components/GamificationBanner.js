@@ -56,7 +56,7 @@ function StreakBadge({ streak, onDismiss }) {
     <div
       className="relative overflow-hidden rounded-2xl p-4 text-white"
       style={{
-        background: 'linear-gradient(135deg, #f97316 0%, #ea580c 50%, #dc2626 100%)',
+        background: 'linear-gradient(135deg, #b93a0a 0%, #b91c1c 100%)',
         boxShadow: '0 4px 24px -4px rgba(249,115,22,0.5)',
         animation: 'gam-slide-in 0.4s ease both',
       }}
@@ -98,7 +98,7 @@ function StreakBadge({ streak, onDismiss }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="text-2xl font-black leading-none">{streak.current}</span>
-            <span className="text-sm font-bold opacity-90">day streak</span>
+            <span className="text-sm font-bold">day streak</span>
             {isPB && (
               <span
                 className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-sm"
@@ -109,13 +109,13 @@ function StreakBadge({ streak, onDismiss }) {
             )}
           </div>
           {streak.longest > streak.current && (
-            <p className="text-xs opacity-70 mt-0.5">Best: {streak.longest} days</p>
+            <p className="text-xs mt-0.5">Best: {streak.longest} days</p>
           )}
 
           {/* Progress to next milestone */}
           {next && (
             <div className="mt-2.5">
-              <div className="flex justify-between text-[10px] opacity-75 mb-1">
+              <div className="flex justify-between text-[10px] mb-1">
                 <span>{streak.current} days</span>
                 <span>{next}-day milestone</span>
               </div>
@@ -135,7 +135,7 @@ function StreakBadge({ streak, onDismiss }) {
             className="shrink-0 text-center"
             style={{ animation: 'gam-bounce-in 0.5s ease 0.5s both' }}
           >
-            <div className="text-[10px] font-bold bg-white/20 rounded-xl px-2.5 py-1.5 leading-tight max-w-[80px] text-center">
+            <div className="text-[10px] font-bold bg-black/20 rounded-xl px-2.5 py-1.5 leading-tight max-w-[80px] text-center">
               Log today to keep it!
             </div>
           </div>
@@ -189,7 +189,7 @@ function BudgetWinBanner({ win, formatAmount, onDismiss }) {
     <div
       className="relative overflow-hidden rounded-2xl p-4 text-white"
       style={{
-        background: 'linear-gradient(135deg, #0d9488 0%, #059669 100%)',
+        background: 'linear-gradient(135deg, #0f766e 0%, #047857 100%)',
         boxShadow: '0 4px 24px -4px rgba(13,148,136,0.45)',
         animation: 'gam-slide-in 0.4s ease 0.1s both',
       }}
@@ -216,9 +216,9 @@ function BudgetWinBanner({ win, formatAmount, onDismiss }) {
         </span>
 
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold opacity-90">Budget win in {label}!</p>
+          <p className="text-sm font-bold">Budget win in {label}!</p>
           <p className="text-2xl font-black leading-tight mt-0.5">{formatAmount(win.saved)}</p>
-          <p className="text-xs opacity-75 mt-0.5">{pct}% under budget · {formatAmount(win.spent)} spent of {formatAmount(win.budget)}</p>
+          <p className="text-xs mt-0.5">{pct}% under budget · {formatAmount(win.spent)} spent of {formatAmount(win.budget)}</p>
         </div>
 
         <button
@@ -236,10 +236,10 @@ function BudgetWinBanner({ win, formatAmount, onDismiss }) {
 }
 
 const HEALTH_BAND_META = {
-  building:        { label: 'Building',   grad: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', glow: 'rgba(245,158,11,0.45)' },
-  healthy:         { label: 'Healthy',    grad: 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)', glow: 'rgba(20,184,166,0.45)' },
-  excellent:       { label: 'Excellent',  grad: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', glow: 'rgba(16,185,129,0.45)' },
-  needs_attention: { label: 'On the board', grad: 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)', glow: 'rgba(20,184,166,0.45)' },
+  building:        { label: 'Building',   grad: 'linear-gradient(135deg, #b45309 0%, #92400e 100%)', glow: 'rgba(245,158,11,0.45)' },
+  healthy:         { label: 'Healthy',    grad: 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)', glow: 'rgba(20,184,166,0.45)' },
+  excellent:       { label: 'Excellent',  grad: 'linear-gradient(135deg, #047857 0%, #065f46 100%)', glow: 'rgba(16,185,129,0.45)' },
+  needs_attention: { label: 'On the board', grad: 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)', glow: 'rgba(20,184,166,0.45)' },
 };
 
 function HealthLevelUpBanner({ to, onDismiss }) {
@@ -257,9 +257,9 @@ function HealthLevelUpBanner({ to, onDismiss }) {
       <div className="relative flex items-center gap-4">
         <span className="text-4xl leading-none shrink-0 select-none" style={{ animation: 'gam-bounce-in 0.6s cubic-bezier(0.34,1.56,0.64,1) both' }}>🎉</span>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold opacity-90">Financial health leveled up!</p>
+          <p className="text-sm font-bold">Financial health leveled up!</p>
           <p className="text-2xl font-black leading-tight mt-0.5">You reached {meta.label}</p>
-          <p className="text-xs opacity-75 mt-0.5">Keep it going — see what&apos;s driving your score.</p>
+          <p className="text-xs mt-0.5">Keep it going — see what&apos;s driving your score.</p>
         </div>
         <button
           onClick={onDismiss}
@@ -276,10 +276,10 @@ function HealthLevelUpBanner({ to, onDismiss }) {
 }
 
 const MILESTONE_THEME = {
-  100: { ring: '#14b8a6', glow: 'rgba(20,184,166,0.35)', label: '🎉 Goal reached!',  bg: 'from-teal-500/10 to-teal-500/5',   border: 'border-teal-200',   text: 'text-teal-700'   },
-  75:  { ring: '#3b82f6', glow: 'rgba(59,130,246,0.35)', label: '75% — almost there!', bg: 'from-blue-500/10 to-blue-500/5',  border: 'border-blue-200',   text: 'text-blue-700'   },
-  50:  { ring: '#8b5cf6', glow: 'rgba(139,92,246,0.35)', label: 'Halfway there!',    bg: 'from-violet-500/10 to-violet-500/5', border: 'border-violet-200', text: 'text-violet-700' },
-  25:  { ring: '#f59e0b', glow: 'rgba(245,158,11,0.35)', label: 'First 25%!',        bg: 'from-amber-500/10 to-amber-500/5',  border: 'border-amber-200',  text: 'text-amber-700'  },
+  100: { ring: '#14b8a6', badge: '#0f766e', glow: 'rgba(20,184,166,0.35)', label: '🎉 Goal reached!',  bg: 'from-teal-500/10 to-teal-500/5',   border: 'border-teal-200',   text: 'text-teal-700'   },
+  75:  { ring: '#3b82f6', badge: '#1d4ed8', glow: 'rgba(59,130,246,0.35)', label: '75% — almost there!', bg: 'from-blue-500/10 to-blue-500/5',  border: 'border-blue-200',   text: 'text-blue-700'   },
+  50:  { ring: '#8b5cf6', badge: '#6d28d9', glow: 'rgba(139,92,246,0.35)', label: 'Halfway there!',    bg: 'from-violet-500/10 to-violet-500/5', border: 'border-violet-200', text: 'text-violet-700' },
+  25:  { ring: '#f59e0b', badge: '#b45309', glow: 'rgba(245,158,11,0.35)', label: 'First 25%!',        bg: 'from-amber-500/10 to-amber-500/5',  border: 'border-amber-200',  text: 'text-amber-700'  },
 };
 
 function GoalRing({ goal, onDismiss }) {
@@ -352,7 +352,7 @@ function GoalRing({ goal, onDismiss }) {
       >
         <span
           className="text-xs font-bold px-2 py-1 rounded-full"
-          style={{ background: theme.ring, color: '#fff', boxShadow: `0 2px 8px ${theme.glow}` }}
+          style={{ background: theme.badge, color: '#fff', boxShadow: `0 2px 8px ${theme.glow}` }}
         >
           {goal.milestone}%
         </span>

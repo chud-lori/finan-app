@@ -534,8 +534,8 @@ export default function AddPage() {
                           className={`py-3 rounded-lg text-sm font-bold transition-all ${
                             form.type === t
                               ? t === 'income'
-                                ? 'bg-emerald-500 text-white shadow-sm'
-                                : 'bg-rose-500 text-white shadow-sm'
+                                ? 'bg-emerald-700 text-white shadow-sm'
+                                : 'bg-rose-600 text-white shadow-sm'
                               : 'text-gray-400 hover:text-gray-600'
                           }`}
                         >

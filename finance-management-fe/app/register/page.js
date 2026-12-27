@@ -12,7 +12,7 @@ function ThemeToggle() {
     <button
       onClick={toggleTheme}
       aria-label="Toggle dark mode"
-      className={`p-2 rounded-lg transition-colors ${dark ? 'text-yellow-400 hover:bg-slate-700' : 'text-gray-500 hover:bg-gray-100'}`}
+      className={`p-3 rounded-lg transition-colors ${dark ? 'text-yellow-400 hover:bg-slate-700' : 'text-gray-500 hover:bg-gray-100'}`}
     >
       {dark ? (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -115,7 +115,7 @@ export default function RegisterPage() {
                   required
                   value={form.name}
                   onChange={set('name')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                   placeholder="Jajang Aja"
                   autoFocus
                 />
@@ -128,7 +128,7 @@ export default function RegisterPage() {
                   required
                   value={form.username}
                   onChange={set('username')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                   placeholder="jajang_aja"
                 />
               </div>
@@ -140,7 +140,7 @@ export default function RegisterPage() {
                   required
                   value={form.email}
                   onChange={set('email')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                   placeholder="jajang@example.com"
                 />
               </div>
@@ -154,7 +154,7 @@ export default function RegisterPage() {
                     minLength={8}
                     value={form.password}
                     onChange={set('password')}
-                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                     placeholder="min. 8 characters"
                   />
                   <button type="button" onClick={() => setShowPw(v => !v)} tabIndex={-1}
@@ -181,7 +181,7 @@ export default function RegisterPage() {
                     required
                     value={form.confirm}
                     onChange={set('confirm')}
-                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-gray-300 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition"
                     placeholder="••••••••"
                   />
                   <button type="button" onClick={() => setShowConfirm(v => !v)} tabIndex={-1}
@@ -217,7 +217,7 @@ export default function RegisterPage() {
 
           {!registered && <p className="text-center text-sm text-gray-500 mt-6">
             Already have an account?{' '}
-            <Link href="/login" className="text-teal-600 font-medium hover:underline">
+            <Link href="/login" className="relative inline-block py-3 -my-3 text-teal-600 font-medium hover:underline">
               Sign in
             </Link>
           </p>}

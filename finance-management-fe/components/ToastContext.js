@@ -39,7 +39,7 @@ const STYLES = {
   success: 'bg-teal-600 text-white',
   error:   'bg-red-600 text-white',
   info:    'bg-gray-800 text-white',
-  warning: 'bg-amber-500 text-white',
+  warning: 'bg-amber-700 text-white',
 };
 
 const ICONS = {

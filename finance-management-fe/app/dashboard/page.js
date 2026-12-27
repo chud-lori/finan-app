@@ -494,7 +494,7 @@ export default function DashboardPage() {
                   {toTitleCase(categoryFilter)}
                   <button
                     onClick={() => { setCategoryFilter(''); setPage(1); }}
-                    className="ml-0.5 text-teal-400 hover:text-teal-600"
+                    className="ml-0.5 text-teal-600 hover:text-teal-700"
                     title="Clear filter"
                   >✕</button>
                 </span>
@@ -681,14 +681,14 @@ export default function DashboardPage() {
                           </div>
                         </div>
                         <button onClick={() => repeat(t)} aria-label={`Repeat ${t.description}`}
-                          className="p-2 -mr-3 shrink-0 text-gray-300 hover:text-teal-500 active:text-teal-600 transition-colors">
+                          className="w-10 h-11 -my-1 -ml-2 -mr-3 flex items-center justify-center shrink-0 text-gray-400 hover:text-teal-500 active:text-teal-600 transition-colors">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                           </svg>
                         </button>
                         {/* Edit */}
                         <button onClick={() => startEdit(t)} aria-label={`Edit ${t.description}`}
-                          className="p-2 shrink-0 text-gray-300 hover:text-teal-500 active:text-teal-600 transition-colors">
+                          className="w-10 h-11 -my-1 -mr-2 flex items-center justify-center shrink-0 text-gray-400 hover:text-teal-500 active:text-teal-600 transition-colors">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                               d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -923,7 +923,7 @@ function BudgetCard({ expense, budget, perDay, month, onSaved }) {
           <span className="text-xs sm:text-sm text-gray-500">Budget</span>
           <Tooltip text="Per-month spending budget. Each month is tracked independently. Saving a new amount also updates the default for future months." fixed />
         </div>
-        <button onClick={startEdit} title="Edit budget for this month" className="text-gray-400 hover:text-teal-600 transition-colors">
+        <button onClick={startEdit} title="Edit budget for this month" className="relative p-4 -m-4 text-gray-400 hover:text-teal-600 transition-colors">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
           </svg>
