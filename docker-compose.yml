@@ -86,8 +86,6 @@ services:
       DB_URI: ${DB_URI:-mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongo:27017/finan?replicaSet=rs0&authSource=admin}
       SECRET_TOKEN: ${SECRET_TOKEN}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-http://localhost:3001/api/auth/google/callback}
       FE_URL: ${FE_URL:-http://localhost:3000}
       PUBLIC_URL: ${PUBLIC_URL:-}
       RESEND_API_KEY: ${RESEND_API_KEY}

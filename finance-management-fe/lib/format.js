@@ -85,9 +85,6 @@ export const parseAmountInput = (text, currency = 'IDR', numberFormat = 'dot') =
 export const formatCount = (count, currency = 'IDR', numberFormat = 'dot') =>
   new Intl.NumberFormat(numberFormat === 'comma' ? 'en-US' : CURRENCY_LOCALE[currency] ?? 'en-US').format(count);
 
-// Prefer formatCurrency via the CurrencyContext hook.
-export const formatIDR = (amount) => formatCurrency(amount, 'IDR');
-
 // The bare symbol, for prefixing an input the user is still typing into.
 export const currencySymbol = (currency = 'IDR') => {
   const locale = CURRENCY_LOCALE[currency] ?? 'en-US';

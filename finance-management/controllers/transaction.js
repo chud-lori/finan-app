@@ -1,7 +1,6 @@
 const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Returns tz if it's a valid IANA timezone, otherwise 'UTC'
 const { Readable } = require('stream');
 const csv = require('csv-parser');
 const Balance = require('../models/balance.model');
@@ -20,10 +19,6 @@ const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { track } = require('../helpers/backgroundJobs');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const NetWorth = require('../models/netWorth.model');
-// Fire-and-forget: drop the cached insight for the mutated month, and — when that month is inside
-// the 6-month window the anomaly baselines are built from — the current month too.
-// Anomaly means/stddevs are computed across 6 months, so editing a prior-month
-// expense changes the current month's verdicts even though its own doc is untouched.
 const path = require('path');
 const fs = require('fs');
 const validTz = require('../helpers/validTz');
