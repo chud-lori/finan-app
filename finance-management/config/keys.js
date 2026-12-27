@@ -35,5 +35,5 @@ module.exports = {
   CF_AI_ACCOUNT_ID: process.env.CF_AI_ACCOUNT_ID,
   CF_AI_API_TOKEN: process.env.CF_AI_API_TOKEN,
   AI_DAILY_NEURONS: numberOr(process.env.AI_DAILY_NEURONS, 3000),
-  AI_USER_DAILY_LIMIT: numberOr(process.env.AI_USER_DAILY_LIMIT, 3),
+  AI_USER_DAILY_LIMIT: numberOr(process.env.AI_USER_DAILY_LIMIT, 10),
 };

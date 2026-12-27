@@ -13,7 +13,6 @@ const Preference  = require('../models/preference.model');
 const Snapshot    = require('../models/snapshot.model');
 const MLInsight   = require('../models/mlinsight.model');
 const AiUsage = require('../models/aiUsage.model');
-const CategoryBreakdown = require('../models/categoryBreakdown.model');
 const NetWorth    = require('../models/netWorth.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
 const InsightDismissal = require('../models/insightDismissal.model');
@@ -209,7 +208,6 @@ describe('Data integrity regressions', () => {
             });
 
             await AiUsage.create({ user: userId, day: '2026-01-01', expiresAt: new Date(Date.now() + 60000) });
-            await CategoryBreakdown.create({ user: userId, category: userId, expiresAt: new Date(Date.now() + 60000) });
 
             const res = await chai.request(server)
                 .delete('/api/auth/account')
@@ -225,7 +223,7 @@ describe('Data integrity regressions', () => {
                 networth: NetWorth, networthSnapshot: NetWorthSnapshot,
                 insightDismissal: InsightDismissal,
                 oauthGrant: OAuthGrant, oauthToken: OAuthToken,
-                project: Project, aiUsage: AiUsage, categoryBreakdown: CategoryBreakdown,
+                project: Project, aiUsage: AiUsage,
                 passwordReset: PasswordReset, emailVerification: EmailVerification,
                 allocation: Allocation, emailReport: EmailReport, session: Session,
             })) {
@@ -239,7 +237,7 @@ describe('Data integrity regressions', () => {
                 groupBudget: 0,
                 preference: 0, snapshot: 0, mlinsight: 0,
                 networth: 0, networthSnapshot: 0, insightDismissal: 0,
-                oauthGrant: 0, oauthToken: 0, project: 0, aiUsage: 0, categoryBreakdown: 0,
+                oauthGrant: 0, oauthToken: 0, project: 0, aiUsage: 0,
                 passwordReset: 0, emailVerification: 0, allocation: 0,
                 emailReport: 0, session: 0, balance: 0, user: 0,
             });

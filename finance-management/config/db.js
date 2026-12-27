@@ -37,6 +37,12 @@ const connectDB = async () => {
       } catch (err) {
         console.error(`User email migration error: ${err && err.message}`);
       }
+      try {
+        const { removeCategorySorting } = require('../helpers/removeCategorySorting');
+        await removeCategorySorting();
+      } catch (err) {
+        console.error(`Category sorting removal error: ${err && err.message}`);
+      }
       return response;
     } catch (error) {
       console.error(`Mongo error: ${error}`);

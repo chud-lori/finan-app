@@ -5,7 +5,6 @@ const Transaction = require('../models/transaction.model');
 const Snapshot = require('../models/snapshot.model');
 const MLInsight = require('../models/mlinsight.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
-const CategoryBreakdown = require('../models/categoryBreakdown.model');
 const cache = require('../helpers/cache');
 const { fail } = require('../helpers/requestErrors');
 const validTz = require('../helpers/validTz');
@@ -180,7 +179,6 @@ const deleteCategory = async (req, res) => {
         }
 
         await Category.deleteOne({ _id: id, user: userId });
-        await CategoryBreakdown.deleteOne({ user: userId, category: id });
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, name: cat.name } });
     } catch (err) {

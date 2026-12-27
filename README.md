@@ -81,7 +81,7 @@ Built-in financial planning tools, no external apps needed:
 | Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, Indonesian income tax, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up before a month in which you spent more in the past, with a suggested set-aside. A Ramadan and Lebaran reminder that needs no history is off until you turn it on |
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
 | Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range, or one at a time from the edit form on the dashboard, list what is tagged, take an entry out of the project without deleting it, and set an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
-| AI (optional) | See what is inside a category, sorted into groups you can correct. Off until you turn it on in Settings; amounts are never sent |
+| AI (optional) | Ask a question about your money in your own words. The AI only reads the question; the app finds the entries and does the maths. Off until you turn it on in Settings |
 | Profile | Financial identity, habit title with what the next one takes, year in review, currency & format preferences, CSV import/export, danger zone |
 | Year in review | Full-screen story with music, built from your own totals, with a text view, a picture and a video to save. Needs at least 3 complete months |
 | Settings | Theme toggle, change password, logout all devices, delete account |
