@@ -832,6 +832,8 @@ const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
 
 const MAX_IMPORT_ROWS = 20_000;
 const MAX_ROW_BYTES = 64 * 1024;
+// Larger pieces were no faster and doubled peak memory on a file of blank lines.
+const PIECE_LENGTH = 4 * 1024;
 
 const stripPreamble = (text) => {
     // Lines and their line breaks take turns, so what comes before the header can be measured.
@@ -859,7 +861,7 @@ const inPieces = function* (text) {
     const lineBreak = /\n|\r(?!\n)/g;
     let start = 0;
     while (start < text.length) {
-        lineBreak.lastIndex = start + MAX_ROW_BYTES;
+        lineBreak.lastIndex = start + PIECE_LENGTH;
         const end = lineBreak.exec(text) ? lineBreak.lastIndex : text.length;
         yield text.slice(start, end);
         start = end;
