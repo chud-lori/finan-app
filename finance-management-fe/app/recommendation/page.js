@@ -523,8 +523,7 @@ function GoalRow({ goal, onSaved, onDelete, onToggleAchieve }) {
     if (!addAmt) return;
     setSaving(true);
     try {
-      const newSaved = toCents((goal.savedAmount ?? 0) + addAmt);
-      await updateGoal(goal.id, { savedAmount: newSaved });
+      await updateGoal(goal.id, { addSavings: addAmt });
       setAddAmt(0);
       setOpen(false);
       onSaved();
