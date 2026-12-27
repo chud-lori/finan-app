@@ -1204,7 +1204,8 @@ Copy `.env.example` → `.env` and fill in values:
 | `SECRET_TOKEN` | — | **production** | JWT signing secret — `openssl rand -hex 32`. Under 32 characters logs a warning at startup |
 | `MONGO_ROOT_USER` | — | **always** | MongoDB root username, in the `admin` database. Compose refuses to start without it |
 | `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotating it means changing it in MongoDB with `changeUserPassword`, then updating this value and recreating the mongo service |
-| `DB_URI` | root credentials against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Production sets it explicitly, usually as a database-scoped user; `authSource=admin` is required because the user lives in `admin` |
+| `MONGO_APP_PASSWORD` | none | unless `DB_URI` is set | Password of the `finan-app` user, which `mongo-init` creates with `readWrite` on the `finan` database only. `openssl rand -hex 24`, letters and digits only because it goes into a URL |
+| `DB_URI` | the `finan-app` user against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Set it to connect as another user; `authSource=admin` is required because the user lives in `admin` |
 | `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
 | `PUBLIC_URL` | falls back to `FE_URL` | | Public origin of the app. Becomes the OAuth issuer and the MCP resource id (`<PUBLIC_URL>/mcp`), both baked into issued tokens — changing it invalidates every authorised connector |
@@ -1224,16 +1225,19 @@ PORT=3001
 HOST=0.0.0.0
 DB_URI=mongodb://localhost:27017/finan
 SECRET_TOKEN=your_jwt_secret_here
-RESEND_API_KEY=re_your_api_key_here
-FROM_EMAIL=noreply@yourdomain.com
+GOOGLE_CLIENT_ID=your_google_client_id
+FE_URL=http://localhost:3000
+# Optional: without a key no email is sent
+RESEND_API_KEY=
 ```
 
 ### Frontend local dev (`finance-management-fe/.env.local`)
 
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:3001
-NEXT_PUBLIC_GOOGLE_CLIENT_ID=<your-client-id>
-NEXT_PUBLIC_SENTRY_DSN=<optional>
+# Optional: only the Google button and error reports need these
+NEXT_PUBLIC_GOOGLE_CLIENT_ID=
+NEXT_PUBLIC_SENTRY_DSN=
 ```
 
 ---
@@ -1253,24 +1257,29 @@ NEXT_PUBLIC_SENTRY_DSN=<optional>
 
 ### 1. Start MongoDB
 
+Use one of these. A replica set is recommended, because transactions need it.
+
 ```bash
-# Homebrew (macOS)
-brew services start mongodb-community
+# Docker, with a replica set
+docker run -d --name finan-dev-mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0
+sleep 5   # the first start takes a moment
+docker exec finan-dev-mongo mongosh --quiet --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
 
-# or directly (without replica set — transactions unavailable)
-mongod --dbpath /data/db
-
-# with replica set (recommended — enables multi-document transactions)
-mongod --replSet rs0 --dbpath /data/db
+# mongod directly, with a replica set
+mkdir -p ~/finan-dev-db
+mongod --replSet rs0 --dbpath ~/finan-dev-db
 # in another terminal, once only:
 mongosh --eval "rs.initiate()"
+
+# Homebrew (macOS), without a replica set
+brew services start mongodb-community
 ```
 
 ### 2. Backend
 
 ```bash
 cd finance-management
-cp docker.env.template .env   # fill in values
+cp docker.env.template .env   # the values work as they are for local use
 bun install
 bun run dev                   # bun --watch, http://localhost:3001
 # or: make dev-be
@@ -1282,11 +1291,22 @@ Swagger UI (non-production): `http://localhost:3001/api-docs`
 
 ```bash
 cd finance-management-fe
-# create .env.local — see above
+# create .env.local with the content shown above
 npm install
 npm run dev                   # http://localhost:3000
 # or: make dev-fe
 ```
+
+### 4. First account
+
+Register at `http://localhost:3000/register`. Without a `RESEND_API_KEY` the verification email is not sent, and sign-in stays blocked until the address is verified. Mark it verified in the database instead:
+
+```bash
+# with the Docker database; with your own mongod, run only the part from `mongosh`
+docker exec finan-dev-mongo mongosh --quiet finan --eval 'db.users.updateOne({ email: "you@example.com" }, { $set: { emailVerified: true } })'
+```
+
+Then sign in at `http://localhost:3000/login`.
 
 ---
 
@@ -1321,9 +1341,11 @@ Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what
 - `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` are required. Compose fails to parse without them rather than starting an unauthenticated database, which is the one failure mode worth being loud about.
 - Mongo receives them as `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`. The image's entrypoint drops `--auth`, `--keyFile` and `--replSet` for the one-off startup that creates this user, and skips the whole step on a non-empty `/data/db`, so an existing deployment is unaffected.
 - `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
+- After the replica set is ready, `mongo-init` creates the `finan-app` user with `readWrite` on `finan` and nothing else, and the backend logs in as that user. It runs again on every `up` and sets the password from `MONGO_APP_PASSWORD` each time, so changing that value and running `docker compose up -d` is the whole rotation.
+- An `.env` from before this user existed stops with `set MONGO_APP_PASSWORD in .env ...`. Add the line and run `make up` again: the user is created in the existing database and the data stays. An `.env` that sets `DB_URI` is not affected, and without `MONGO_APP_PASSWORD` no user is created or changed.
 - The `mongo` healthcheck is a plain `db.adminCommand('ping')`, which MongoDB allows before authentication. It runs every 5 seconds while the container boots and every 60 seconds after that, because each check starts a full `mongosh`. It connects to `mongo` rather than `localhost`, so the temporary server that creates the root user on a first boot does not count as ready.
 
-To rotate the password, change it in MongoDB with `changeUserPassword` on the `admin`
+To rotate the root password, change it in MongoDB with `changeUserPassword` on the `admin`
 database, update `MONGO_ROOT_PASSWORD` in the host's `.env`, then `docker compose up -d mongo`.
 Confirm with `getUser(...).roles` which user actually holds root first: a user stored in the
 `admin` database can still hold narrowly scoped roles, so `authSource=admin` in `DB_URI` does
@@ -1550,7 +1572,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
    cp /tmp/finan-restore/env.redacted .env
    nano .env                     # hand-fill every <redacted> value
    ```
-   `MONGO_ROOT_PASSWORD` becomes the root password of the new database, so it can be a new one (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as root, or fill it in and create its user in step 10: database users are not part of the dump.
+   `MONGO_ROOT_PASSWORD` and `MONGO_APP_PASSWORD` become passwords of the new database, so they can be new ones (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as the `finan-app` user that `mongo-init` creates, or fill it in and create its user in step 10: database users are not part of the dump.
 9. **Boot mongo only and wait until it accepts writes:**
    ```bash
    make keyfile                  # Mongo does not start without it (apt-get install make)
