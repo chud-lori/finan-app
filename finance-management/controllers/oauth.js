@@ -10,7 +10,7 @@ const { reportError } = require('../helpers/requestErrors');
 const { SECRET_TOKEN, FE_URL } = require('../config/keys');
 const {
   CLIENT_IDLE_MS, CODE_TTL_MS, ISSUER, MCP_RESOURCE, SCOPES,
-  randomToken, hashToken, parseScope, verifyPkce,
+  randomToken, hashToken, parseScope, requestableScopes, verifyPkce,
   issueTokenPair, protectedResourceMetadata, authorizationServerMetadata,
   consentToken, verifyConsentToken,
 } = require('../helpers/oauth');
@@ -150,7 +150,7 @@ const getAuthorize = async (req, res) => {
       return redirectWithError(res, params.redirect_uri, params.state, 'invalid_target', 'Unknown resource');
     }
 
-    const scope = parseScope(params.scope).filter(s => client.scopes.includes(s));
+    const scope = parseScope(params.scope).filter(s => requestableScopes(client.scopes).includes(s));
     if (!scope.length) {
       return redirectWithError(res, params.redirect_uri, params.state, 'invalid_scope', 'No scope this application may request');
     }
@@ -188,7 +188,7 @@ const postAuthorize = async (req, res) => {
     const user = await sessionUser(req);
     if (!user) return errorPage(res, 401, 'Session expired', 'Log in again and retry the connection.');
 
-    const scope = parseScope(params.scope).filter(s => client.scopes.includes(s));
+    const scope = parseScope(params.scope).filter(s => requestableScopes(client.scopes).includes(s));
     const resource = params.resource || MCP_RESOURCE;
 
     // Verified before the decision is read, so a declined request cannot be used

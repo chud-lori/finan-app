@@ -423,7 +423,7 @@ export default function SettingsPage() {
             {/* ── RIGHT COLUMN ── */}
             <div className="space-y-4">
 
-            <Card title="Authorised connectors" subtitle="Apps you've allowed to read or add to your finances">
+            <Card title="Authorised connectors" subtitle="Apps you've allowed to read your finances">
               {connectorError && (
                 <p className="text-xs text-rose-600 mb-3">{connectorError}</p>
               )}
@@ -447,8 +447,7 @@ export default function SettingsPage() {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-gray-800 dark:text-slate-200 truncate">{c.name}</p>
                         <p className="text-xs text-gray-400 dark:text-slate-500 mt-0.5">
-                          {c.scopes?.includes('finan:write') ? 'Read and add transactions' : 'Read only'}
-                          {' · '}<span className="whitespace-nowrap">Authorised {timeAgo(c.authorisedAt)}</span>
+                          Read only{' · '}<span className="whitespace-nowrap">Authorised {timeAgo(c.authorisedAt)}</span>
                         </p>
                         <p className="text-xs text-gray-400 dark:text-slate-500">
                           {c.lastUsedAt ? `Last used ${timeAgo(c.lastUsedAt)}` : 'Not used yet'}
