@@ -1184,11 +1184,6 @@ function DebtTool() {
       debtsState = debtsState.map(d => ({ ...d, paid: d.balance <= 0 }));
     }
 
-    const totalInterest = parsed.reduce((s, d) => {
-      const months2 = month;
-      return s + (d.minPay * months2 - d.balance); // rough estimate
-    }, 0);
-
     setResult({ months: month, completion: monthsFromNow(month), sorted, totalMin, extraAmt, totalDebt: parsed.reduce((s,d)=>s+d.balance,0) });
   };
 

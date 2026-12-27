@@ -12,7 +12,7 @@ Sign up in 30 seconds. No credit card required. Google OAuth supported.
 
 ## The problem it solves
 
-Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and 11 planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
+Most people have no clear picture of their finances. They earn money, spend it, and wonder at the end of the month where it went. Finan App gives you that picture: a running balance, spending broken down by category, anomaly alerts when something looks off, and planning tools to answer questions like "can I afford this?", "when can I retire?", and "how should I split this bonus?"
 
 ---
 
@@ -96,7 +96,7 @@ Built-in financial planning tools, no external apps needed:
 - **Stateful session store** — every request validated against a live MongoDB Session document; revoke = instant, no waiting for token expiry
 - **All bearer-style tokens hashed in the database** — JWT session, password-reset, and email-verification tokens are stored as SHA-256 hashes. The raw token only lives in your cookie or your inbox, so a database leak cannot be replayed for account takeover
 - **Per-device session management** — see and revoke any active session from the profile page
-- **Logout all devices** — deletes every session and bumps `tokenVersion`; old tokens are dead immediately
+- **Logout all devices**: deletes every session, so old tokens stop working immediately
 - **Authorised connectors** — every app connected over OAuth is listed in Settings with its scopes, when it was authorised and when it was last used, and can be revoked on its own
 - **Password change / reset** — automatically deletes all sessions across all devices
 - **Account deletion revokes all sessions immediately** — no ghost-session window after you delete your account

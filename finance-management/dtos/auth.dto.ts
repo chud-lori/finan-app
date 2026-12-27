@@ -118,21 +118,6 @@ export class RegisterResponseDTO {
     }
 }
 
-export class LoginResponseDTO {
-    declare token: string;
-    declare token_type: string;
-    declare user: { id: any; name: any };
-
-    constructor(token: string, user: Record<string, any>) {
-        this.token = token;
-        this.token_type = 'bearer';
-        this.user = {
-            id: user._id,
-            name: user.name
-        };
-    }
-}
-
 export class AuthCheckResponseDTO {
     declare authorized: boolean;
 
