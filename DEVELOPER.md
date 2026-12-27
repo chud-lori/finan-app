@@ -168,7 +168,7 @@ finan-app/                          ← monorepo root
     │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
     │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
-    │   ├── Dialog.js               ← native <dialog> shell: focus stays inside, Escape closes. Every new dialog uses it
+    │   ├── Dialog.js               ← native <dialog> shell: focus stays inside, Escape closes, taps are ignored until 600 ms after the last one when it opens, and messages show inside it. Every new dialog uses it
     │   ├── useEscape.js            ← Escape closes an open menu and gives focus back to its button
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
