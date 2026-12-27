@@ -91,9 +91,9 @@ const getAnalytics = async (req, res) => {
             return Object.values(map).map(c => ({
                 category:     c.category,
                 group:        groupOf.get(String(c.category).toLowerCase()) || 'other',
-                total:        Math.round(c.total),
+                total:        toCents(c.total),
                 count:        c.count,
-                avgMonthly:   c.months.size > 0 ? Math.round(c.total / c.months.size) : 0,
+                avgMonthly:   c.months.size > 0 ? toCents(c.total / c.months.size) : 0,
                 activeMonths: c.months.size,
             })).sort((a, b) => b.total - a.total);
         };
@@ -110,6 +110,7 @@ const getAnalytics = async (req, res) => {
                 if (t.type === 'income') monthly[m].income += t.amount;
                 else monthly[m].expense += t.amount;
             });
+            monthly = monthly.map(m => ({ ...m, income: toCents(m.income), expense: toCents(m.expense) }));
         }
 
         // Month summary — only for monthly view
@@ -117,7 +118,7 @@ const getAnalytics = async (req, res) => {
         if (month) {
             const income  = periodTxns.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
             const expense = periodTxns.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-            monthStats = { income: Math.round(income), expense: Math.round(expense) };
+            monthStats = { income: toCents(income), expense: toCents(expense) };
         }
 
         // Yearly all-time summary — group in each transaction's own recorded timezone
@@ -306,7 +307,7 @@ const getAnomalies = async (req, res) => {
                     flags.push({
                         type: 'high_amount',
                         ratio: ratio1,
-                        avg: Math.round(avg),
+                        avg: toCents(avg),
                         ...(season.isSeasonal ? { seasonal: true } : {}),
                         message: season.isSeasonal
                             ? `${ratio1}x your normal ${t.category} spend — a lot even for ${season.label}`
@@ -441,9 +442,9 @@ const getExplainability = async (req, res) => {
                     : null;
 
                 return {
-                    category: cat, total: Math.round(v.total), count: v.count, pct,
-                    prevTotal: Math.round(prevTotal), windowKind, windowTotal: Math.round(windowTotal),
-                    baseline: baseline === null ? null : Math.round(baseline),
+                    category: cat, total: toCents(v.total), count: v.count, pct,
+                    prevTotal: toCents(prevTotal), windowKind, windowTotal: toCents(windowTotal),
+                    baseline: baseline === null ? null : toCents(baseline),
                     baselineMonths: activeMonths, delta, lumpy, volatility, cv,
                 };
             });
@@ -463,7 +464,7 @@ const getExplainability = async (req, res) => {
             volatilityCategories[volatility].push(cat);
         });
         volatilityBreakdown.total = volatilityBreakdown.fixed + volatilityBreakdown.semi + volatilityBreakdown.flexible + volatilityBreakdown.unknown;
-        Object.keys(volatilityBreakdown).forEach(k => { volatilityBreakdown[k] = Math.round(volatilityBreakdown[k]); });
+        Object.keys(volatilityBreakdown).forEach(k => { volatilityBreakdown[k] = toCents(volatilityBreakdown[k]); });
         volatilityBreakdown.categories = volatilityCategories;
 
         const top3Names = topCategories.slice(0, 3).map(c => c.category).join(', ');
@@ -471,9 +472,9 @@ const getExplainability = async (req, res) => {
             ? `Your spending is mainly driven by: ${top3Names}`
             : 'No spending data for this period';
 
-        const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: Math.round(rollingTotals.current), priorTotal: Math.round(rollingTotals.prior) };
+        const rollingWindow = { days: ROLLING_WINDOW_DAYS, currentTotal: toCents(rollingTotals.current), priorTotal: toCents(rollingTotals.prior) };
 
-        const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: Math.round(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
+        const explainResponse = BaseResponseDTO.success('Explainability analysis complete', { totalOutcome: toCents(totalExpense), summary, topCategories, volatilityBreakdown, rolling: rollingWindow });
         cache.set(req.user.id, 'explain', cacheParams, explainResponse, cacheVersion);
         res.status(200).json(explainResponse);
     } catch (error) {
@@ -1084,12 +1085,12 @@ const getYearOverYear = async (req, res) => {
         // byCategory is an exact decomposition of expense, so savings-group outflow
         // comes out of it here instead of re-reading the ledger.
         const nonSavingsRows = (snap) => (snap.byCategory || []).filter((c) => !savingsNames.has((c.category || '').toLowerCase()));
-        const spendOf = (snap) => Math.round(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
+        const spendOf = (snap) => toCents(nonSavingsRows(snap).reduce((s, c) => s + (c.total || 0), 0));
 
         const spend     = spendOf(curSnap);
         const baseSpend = spendOf(baseSnap);
-        const income     = Math.round(curSnap.income || 0);
-        const baseIncome = Math.round(baseSnap.income || 0);
+        const income     = toCents(curSnap.income || 0);
+        const baseIncome = toCents(baseSnap.income || 0);
 
         // The floor is a share of the spend being judged, so it travels with the
         // user's currency instead of being a fixed figure in one of them.
@@ -1098,14 +1099,14 @@ const getYearOverYear = async (req, res) => {
         const byCategory = new Map();
         const put = (category, key, value) => {
             const row = byCategory.get(category) || { category, total: 0, baselineTotal: 0 };
-            row[key] = Math.round(value || 0);
+            row[key] = toCents(value || 0);
             byCategory.set(category, row);
         };
         for (const c of nonSavingsRows(curSnap))  put(c.category, 'total', c.total);
         for (const c of nonSavingsRows(baseSnap)) put(c.category, 'baselineTotal', c.total);
 
         const movers = [...byCategory.values()]
-            .map((r) => ({ ...r, delta: r.total - r.baselineTotal }))
+            .map((r) => ({ ...r, delta: toCents(r.total - r.baselineTotal) }))
             .filter((r) => Math.abs(r.delta) >= floor)
             .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
             .slice(0, 5);
@@ -1118,11 +1119,11 @@ const getYearOverYear = async (req, res) => {
             baselineLabel: baseLabel,
             spend,
             baselineSpend: baseSpend,
-            spendDelta: spend - baseSpend,
+            spendDelta: toCents(spend - baseSpend),
             income,
             baselineIncome: baseIncome,
-            incomeDelta: income - baseIncome,
-            materialityFloor: Math.round(floor),
+            incomeDelta: toCents(income - baseIncome),
+            materialityFloor: toCents(floor),
             movers,
         });
 

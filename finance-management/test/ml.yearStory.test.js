@@ -64,7 +64,7 @@ describe('ml/yearStory', () => {
     const months = [0, 1, 2].map((i) => month(i, 28.7, 100, names.map((category, k) => ({ category, total: (k + 1) * 1.025, count: 1 }))));
     const { story, topCategories } = buildYearRecap({ year: 2026, months });
     expect(topCategories).to.have.length(5);
-    expect(topCategories.reduce((sum, c) => sum + c.total, 0) + story.otherSpending).to.equal(story.expense);
+    expect(topCategories.reduce((sum, c) => sum + c.total, 0) + story.otherSpending).to.be.closeTo(story.expense, 0.001);
   });
 
   it('compares with last year only when every month is there', () => {

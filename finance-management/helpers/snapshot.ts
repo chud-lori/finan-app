@@ -4,6 +4,7 @@ import Transaction from '../models/transaction.model';
 import Snapshot from '../models/snapshot.model';
 import logger from './logger';
 import cache from './cache';
+import { toCents } from './toCents';
 
 export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth: string, tz = 'UTC') {
     try {
@@ -31,12 +32,12 @@ export async function refreshSnapshot(userId: string | Types.ObjectId, yearMonth
         });
 
         const byCategory = Object.entries(catMap)
-            .map(([category, v]) => ({ category, total: Math.round(v.total), count: v.count }))
+            .map(([category, v]) => ({ category, total: toCents(v.total), count: v.count }))
             .sort((a, b) => b.total - a.total);
 
         await Snapshot.findOneAndUpdate(
             { user: userId, yearMonth },
-            { $set: { income: Math.round(income), expense: Math.round(expense), txCount: txns.length, byCategory } },
+            { $set: { income: toCents(income), expense: toCents(expense), txCount: txns.length, byCategory } },
             { upsert: true, returnDocument: 'after' }
         );
         // Anything read since the ledger write was cached from the old snapshot.

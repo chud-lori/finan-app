@@ -75,8 +75,8 @@ const getProfile = async (req, res) => {
         const incomeMonths  = snapshots.filter(sn => sn.income > 0).length || 1;
         // Average over months with real spending, so a savings-only month doesn't dilute it.
         const expenseMonths = snapshots.filter(sn => spendOf(sn, savingsNames) > 0).length || 1;
-        const avgMonthlyExpense = Math.round(totalExpense / expenseMonths);
-        const avgMonthlyIncome  = Math.round(totalIncome  / incomeMonths);
+        const avgMonthlyExpense = toCents(totalExpense / expenseMonths);
+        const avgMonthlyIncome  = toCents(totalIncome  / incomeMonths);
         const avgSavingsRate    = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
 
         const catMap = {};

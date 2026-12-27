@@ -17,6 +17,7 @@ const { classifyCategories } = require('../helpers/categoryClassifier');
 const { getSavingsCategoryNames } = require('../helpers/savingsCategories');
 const { resolveMonthlyBudget } = require('../helpers/resolveBudget');
 const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
+const { toCents } = require('../helpers/toCents');
 const { track } = require('../helpers/backgroundJobs');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
 const NetWorth = require('../models/netWorth.model');
@@ -288,7 +289,7 @@ const getUserTransaction = async (req, res, next) => {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
         }
 
-        const sumRows = (rows) => rows.reduce((sum, r) => sum + r.total, 0);
+        const sumRows = (rows) => toCents(rows.reduce((sum, r) => sum + r.total, 0));
         const monthlyIncome  = sumRows(monthTotals.filter(r => r._id.type === 'income'));
         // Savings-group outflow is retained, not spent, so it is not what the budget caps.
         const monthlyExpense = sumRows(monthTotals.filter(r =>
@@ -567,7 +568,7 @@ const getRecommendation = async (req, res, next) => {
         const cashRows = assets.filter(a => a.type === 'cash');
         const cashOnHand = cashRows.length
             ? cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)
-            : Math.max(Math.round(balanceDoc?.amount ?? 0), 0);
+            : Math.max(toCents(balanceDoc?.amount ?? 0), 0);
         // Property, vehicle and receivable rows stay out: none turns into money on the timescale of a purchase decision.
         const investments = assets
             .filter(a => a.type === 'investment')

@@ -1573,6 +1573,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
+| `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
@@ -2202,7 +2203,7 @@ Cents show only when an amount has some, and never for IDR or a currency without
 
 Typed text is read in the field's own format. In a currency without cents, typed cents stay on screen until the field loses focus and are never part of the value. Text that fills the whole field at once (a paste, a keyboard's clipboard, autofill) goes through `parsePastedAmount()`, which reads the text by itself: a last separator with one or two digits after it marks cents, and `1.500` or `1,500` is always 1500. A paste into the middle of an amount is treated as typing.
 
-The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Project totals, windfalls and the surplus nudge keep cents too. The `spent` and `remaining` figures of a group budget are still whole numbers.
+The server stores budgets, group caps, project budgets, holdings and goal allocations to two decimals through `helpers/toCents.ts`. Every figure read back from the ledger keeps them too: snapshots, analytics, group budgets, project totals, both recaps and the assistant tools. Percentages stay whole, and so do estimates: the forecast, the runway and its projection, bill costs per month, zakat and suggested amounts. An average of whole amounts can carry decimals in the response, which the browser drops for a currency without cents. The monthly email rounds for display.
 
 ### Page weight
 

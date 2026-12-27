@@ -78,7 +78,7 @@ const getSmartRecommendations = async (req, res) => {
                 icon: '⚠️',
                 title: 'Spending exceeds income this month',
                 body:  'You\'ve spent more than you earned this month. The 50/30/20 rule can help you realign your spending.',
-                figures: { from: Math.round(income), to: Math.round(expense), fromLabel: 'earned', toLabel: 'spent' },
+                figures: { from: toCents(income), to: toCents(expense), fromLabel: 'earned', toLabel: 'spent' },
                 cta:  { label: 'Check 50/30/20 Budget', href: '/recommendation?tool=rule' },
             });
         }
@@ -119,7 +119,7 @@ const getSmartRecommendations = async (req, res) => {
                 body:  restsOnOnePurchase
                     ? `A single ${topCat} purchase put this month above your 3-month average — a one-off, not a new habit.`
                     : `You've spent more on ${topCat} than your 3-month average. Small cuts here add up quickly.`,
-                figures: { from: Math.round(catAvg[topCat]), to: Math.round(catThis[topCat]), fromLabel: '3-month average', toLabel: 'this month', count: catCount[topCat] },
+                figures: { from: toCents(catAvg[topCat]), to: toCents(catThis[topCat]), fromLabel: '3-month average', toLabel: 'this month', count: catCount[topCat] },
                 cta:  { label: 'View Analytics', href: '/analytics' },
             });
         }

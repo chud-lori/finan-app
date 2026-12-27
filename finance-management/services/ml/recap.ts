@@ -1,6 +1,7 @@
 // Narrative lines must stay currency-free; raw amounts ride only on `tiles`, which the FE formats.
 
 import { materialityFloor, isMaterial } from '../../helpers/materiality';
+import { toCents } from '../../helpers/toCents';
 
 const round = (n: number): number => Math.round(n);
 
@@ -43,9 +44,9 @@ export const topMover = (
     if (best && change <= best.change) continue;
     best = {
       category: c.category,
-      change: round(change),
-      from: round(prev),
-      to: round(c.total),
+      change: toCents(change),
+      from: toCents(prev),
+      to: toCents(c.total),
       count: c.count == null ? null : c.count,
       pct: isMaterial(prev, floor) ? pctChange(c.total, prev) : null,
     };
@@ -98,10 +99,10 @@ export const buildRecap = (input: RecapInput = {}) => {
     };
   }
 
-  const income = round(current.income || 0);
-  const expense = round(current.expense || 0);
-  const priorExpense = round(prior.expense || 0);
-  const net = income - expense;
+  const income = toCents(current.income || 0);
+  const expense = toCents(current.expense || 0);
+  const priorExpense = toCents(prior.expense || 0);
+  const net = toCents(income - expense);
   const savingsRate = income > 0 ? round((net / income) * 100) : null;
 
   const floor = materialityFloor(expense, priorExpense);
@@ -187,10 +188,10 @@ export const buildRecap = (input: RecapInput = {}) => {
     tiles.push({ key: 'topMover', label: 'Biggest increase', text: cap(mover.category), value: mover.to, baseline: mover.from, count: mover.count, format: 'currency', tone: 'negative' });
   }
   if (netWorth.current != null) {
-    const nwPrior = netWorth.prior == null ? null : round(netWorth.prior);
-    const nwChange = nwPrior == null ? null : round(netWorth.current) - nwPrior;
+    const nwPrior = netWorth.prior == null ? null : toCents(netWorth.prior);
+    const nwChange = nwPrior == null ? null : netWorth.current - nwPrior;
     tiles.push({
-      key: 'netWorth', label: 'Net worth', value: round(netWorth.current), format: 'currency',
+      key: 'netWorth', label: 'Net worth', value: toCents(netWorth.current), format: 'currency',
       baseline: nwPrior,
       floor: materialityFloor(netWorth.current, netWorth.prior),
       tone: nwChange == null ? 'neutral' : nwChange >= 0 ? 'positive' : 'negative',
@@ -205,5 +206,5 @@ export const buildRecap = (input: RecapInput = {}) => {
     tiles.push({ key: 'anomalies', label: 'Flagged', value: anomalyCount, format: 'number', tone: anomalyCount > 0 ? 'negative' : 'positive' });
   }
 
-  return { available: true, month, monthLabel, materialityFloor: round(floor), narrative, tiles };
+  return { available: true, month, monthLabel, materialityFloor: toCents(floor), narrative, tiles };
 };

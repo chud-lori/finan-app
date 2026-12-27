@@ -1,6 +1,7 @@
 // Baseline is leave-one-out median/MAD: a mean/stddev including the point caps its own z-score.
 
 import { classifyVolatility, LUMPY_TX_PER_MONTH } from '../../helpers/spendingVolatility';
+import { toCents } from '../../helpers/toCents';
 import type { MlTransaction, SeasonalContext } from './types';
 
 const MIN_BASELINE  = 2;
@@ -57,7 +58,7 @@ const buildResult = (
     score:          Math.round(score * 1000) / 1000,
     severity,
     multiple:       Math.round(multiple * 10) / 10,
-    category_avg:   Math.round(categoryTypical),
+    category_avg:   toCents(categoryTypical),
     baseline_count: baselineCount,
     label,
   };
