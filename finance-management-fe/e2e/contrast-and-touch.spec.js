@@ -99,3 +99,13 @@ test('phone controls are easy to hit and fields do not make iOS zoom', async ({ 
   await page.getByTitle('Edit budget for this month').tap({ position: { x: 5, y: 40 } });
   await expect(page.getByLabel('Budget for this month', { exact: true })).toBeVisible();
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`the debt planner choices are readable in the ${theme} theme`, async ({ page }) => {
+    await serve(page);
+    await page.addInitScript((saved) => { localStorage.setItem('theme', saved); localStorage.setItem('username', 'sam'); }, theme);
+    await page.goto('/recommendation?tool=debt');
+    await expect(page.getByRole('button', { name: /Smallest balance first/ })).toBeVisible();
+    expect(await page.evaluate(hardToRead)).toEqual([]);
+  });
+}

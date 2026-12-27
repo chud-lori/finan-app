@@ -164,7 +164,7 @@ finan-app/                          ← monorepo root
     │   ├── dashboard/page.js       ← Balance, transactions, month picker
     │   ├── analytics/page.js       ← Monthly/yearly charts, money flow, spending calendar, category breakdown; year nav bounded by availableYears; filter bar + chart drill-down (period and filters live in the URL); every chart click and calendar day opens the shared drill-down modal
     │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
-    │   ├── recommendation/page.js  ← financial planning tools (incl. Windfall Planner, Zakat Estimator)
+    │   ├── recommendation/page.js  ← planner menu, saved budget and prefill; the tools are in components/planner/
     │   ├── profile/page.js         ← Financial identity, preferences, import/export
     │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
     │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
@@ -177,6 +177,7 @@ finan-app/                          ← monorepo root
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
     │   ├── MoneyFlow.js            ← income → group → category flow (hand-rolled SVG on lg+, composition bar below)
+    │   ├── planner/                ← one file per planner tool; ToolParts holds the inputs they share, toolInfo the side panel text
     │   ├── recap/                  ← year in review: StoryPlayer, StoryStart, StoryStage, StoryEnding, RecapTextView and the seasonal YearRecapBanner
     │   ├── Tooltip.js              ← fixed prop for portal rendering on mobile
     │   └── ...
