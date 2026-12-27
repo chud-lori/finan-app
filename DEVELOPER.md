@@ -202,6 +202,7 @@ finan-app/                          ← monorepo root
         ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
         ├── back-button.spec.js     ← Back outside and inside the installed Android app
         ├── project-transactions.spec.js
+        ├── edit-project.spec.js    ← one entry's project from the dashboard edit form
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
         ├── page-weight.spec.js     ← chart code on demand, Google script on login only
@@ -1674,6 +1675,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/csvPreview.test.js` | The import preview finds the header under the title block our own export writes |
 | `lib/nudgeDismissals.test.js` | A hidden nudge returns next month, and two users of one browser do not share it |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
+| `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, and a failed project load |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
@@ -2041,12 +2043,14 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/projects` | 60/min | ✓ | All projects with `spend`, `savingsOutflow`, `txCount`, `remaining`, `byCategory[]`, computed in one aggregate. Returns `data.projects` |
-| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`. 404 for a project of another user |
+| GET | `/api/projects/:id/transactions` | 60/min | ✓ | Entries tagged to the project, newest first, `?page=` and `?limit=` (default 50, at most 100). Returns `{ transactions, total, page, totalPages }`, rows shaped as in `GET /api/transaction`, each with its `project` id or null. 404 for a project of another user |
 | POST | `/api/projects` | 30/min | ✓ | Create; body `{ name, budget, startDate, endDate }`. 201 on success, 409 on a duplicate name for that user |
 | PATCH | `/api/projects/:id` | 30/min | ✓ | Patch `name`, `budget`, `endDate` or `closed`. `startDate` is deliberately immutable: moving it would change what a past date-range tag meant |
 | DELETE | `/api/projects/:id` | 30/min | ✓ | Clears the tag off every tagged transaction, then deletes the project. Never deletes a transaction |
 | POST | `/api/projects/:id/tag` | 30/min | ✓ | Tag by `{ transactionIds }` (max 500) or `{ from, to }`, never both. Send `?tz=IANA` with the range form or the day boundaries are read as UTC |
 | DELETE | `/api/projects/:id/tag/:txId` | 30/min | ✓ | Untag one transaction |
+
+The dashboard's edit form sets one entry's project through these two calls, before the `PATCH` for the other fields and without it when only the project changed. A project moves no figures, so if its call fails nothing else has been saved.
 
 ### Insight dismissals
 

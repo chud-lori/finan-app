@@ -83,6 +83,7 @@ export class TransactionResponseDTO {
     declare currency: any;
     declare time: any;
     declare transaction_timezone: any;
+    declare project: any;
     declare createdAt: any;
     declare updatedAt: any;
 
@@ -95,6 +96,7 @@ export class TransactionResponseDTO {
         this.currency = transaction.currency;
         this.time = transaction.time;
         this.transaction_timezone = transaction.transaction_timezone;
+        this.project = transaction.project ?? null;
         this.createdAt = transaction.createdAt;
         this.updatedAt = transaction.updatedAt;
     }
