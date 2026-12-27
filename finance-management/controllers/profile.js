@@ -111,8 +111,9 @@ const getProfile = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         } : {
-            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true,
+            currency: 'IDR', timezone: 'Asia/Jakarta', weekStartsOn: 'monday', numberFormat: 'dot', monthlyBudget: 0, monthlyEmailReport: false, announcementEmails: true, seasonalTips: false,
         };
 
         res.status(200).json(BaseResponseDTO.success('Profile retrieved', {
@@ -178,7 +179,7 @@ const updateIdentity = async (req, res) => {
 const updatePreferences = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails } = req.body;
+        const { currency, timezone, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips } = req.body;
 
         const allowed = {};
         if (currency && typeof currency === 'string') {
@@ -191,6 +192,7 @@ const updatePreferences = async (req, res) => {
         if (typeof monthlyBudget === 'number' && monthlyBudget >= 0) allowed.monthlyBudget = toCents(monthlyBudget);
         if (typeof monthlyEmailReport === 'boolean') allowed.monthlyEmailReport = monthlyEmailReport;
         if (typeof announcementEmails === 'boolean') allowed.announcementEmails = announcementEmails;
+        if (typeof seasonalTips === 'boolean') allowed.seasonalTips = seasonalTips;
 
         const prefs = await Preference.findOneAndUpdate(
             { user: userId },
@@ -210,6 +212,7 @@ const updatePreferences = async (req, res) => {
             monthlyBudget: prefs.monthlyBudget ?? 0,
             monthlyEmailReport: prefs.monthlyEmailReport ?? false,
             announcementEmails: prefs.announcementEmails ?? true,
+            seasonalTips: prefs.seasonalTips ?? false,
         }));
     } catch (e) {
         logger.error(`Update preferences error: ${e.message}`);

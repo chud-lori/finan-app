@@ -872,6 +872,7 @@ Collection: preferences
 | `numberFormat` | String | enum: `dot \| comma` | `dot` = 5.000.000; `comma` = 5,000,000 |
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
+| `seasonalTips` | Boolean | default `false` | opt-in for the Ramadan and Lebaran set-aside tip without a rise in the user's own past figures |
 
 ---
 
@@ -1162,7 +1163,7 @@ Learns a user's recurring seasonal spending spikes from their **own monthly `Sna
 
 - `monthlyProfile(snapshots, excludeYm)` buckets months by calendar month (1–12), takes each month's average expense, and divides by the user's overall monthly average. A month at ≥ `SEASONAL_RATIO` (1.25×) the baseline is a personal spike. The in-progress month is excluded so the spike being judged can't move its own baseline.
 - `seasonalContext(snapshots, year, monthNum, excludeYm)` → `{ isSeasonal, ratio, multiplier, source, label }`. Learned spikes win (`source: 'history'`, or `'both'` when the month is also on the Hijri calendar) with the gate multiplier = the observed ratio clamped to `[1.25, 2.0]`; a Hijri-only month (`source: 'hijri'`) gets a modest fixed 1.4× prior. Consumed by both anomaly detectors for the suppression above.
-- `lookAhead(snapshots, { year, month }, horizon = 2)` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. Powers the recommendation nudge below.
+- `lookAhead(snapshots, { year, month }, horizon = 2, { calendar = true })` returns the soonest upcoming seasonal month with a suggested set-aside. With ≥ 12 months of history it quotes a number (`baseline × (ratio − 1)`); under a year (`coldStart`) or on a Hijri-only signal it degrades to a generic, numberless heads-up. `ownRise` says whether the user spent at least 1.25× their average in that calendar month, or in the past Ramadan and Lebaran months, which move every year. With `calendar: false` a season without that rise is skipped. Powers the recommendation nudge below.
 
 Two consumers: **anomaly suppression** (`getAnomalies` + `services/ml/anomaly.ts`) and the **look-ahead set-aside nudge** in `controllers/recommendation.js`. Covered by `test/seasonalRadar.test.js` and the seasonal cases in `test/ml.anomaly.test.js`.
 
@@ -1946,7 +1947,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 |--------|------|-----------|------|-------------|
 | GET | `/api/profile` | 60/min | ✓ | Profile, preferences, and snapshot summary |
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
-| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails |
+| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips |
 | POST | `/api/email/unsubscribe?token=` | 20/min per IP | — | Turns off `Preference.announcementEmails` for the user the signed token names. No login, because mail apps call it for the one-press unsubscribe button (RFC 8058). POST only: mail scanners open links |
 | GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
 | POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
@@ -2090,9 +2091,10 @@ any user hide the tool. The zakatable-asset and deductible-liability type lists 
 in `helpers/zakat.ts` and are keyed to the `NetWorth` holding `type` enum.
 
 The **Seasonal Radar look-ahead** nudge follows the same suppression contract:
-Seasonal Radar's `lookAhead()` pre-warns before a personal seasonal spike
-(Ramadan/Lebaran/holidays, learned from snapshot history) with a suggested
-set-aside; it is suppressed once the user has a `Goal` reading as a seasonal fund
+Seasonal Radar's `lookAhead()` pre-warns before a season in which the user's own past
+figures rose, or before Ramadan and Lebaran when `Preference.seasonalTips` is on. A
+user with neither never gets it, and the text says the month may cost more, not that
+it will. It is suppressed once the user has a `Goal` reading as a seasonal fund
 (`/ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i`), and its CTA opens the
 goal planner prefilled with that description + target so the suppressing state is one
 click away.
