@@ -190,7 +190,7 @@ test('the emergency fund is offered as a goal only once the goals are known', as
   const sent = await serve(page, state);
   await page.goto('/recommendation?tool=emergency');
   await expect(page.getByText('Could not load your goals.')).toBeVisible();
-  await page.getByPlaceholder('4,000,000').fill('1000');
+  await page.getByLabel(/Monthly essential expenses/).fill('1000');
   await page.getByRole('button', { name: 'Check My Fund' }).click();
   await expect(page.getByText('3-Month Fund')).toBeVisible();
   const track = page.getByRole('button', { name: /Track this as a goal/ });
