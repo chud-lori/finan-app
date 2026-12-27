@@ -1,5 +1,4 @@
 import "./globals.css";
-import GoogleProvider from "@/components/GoogleProvider";
 import { ThemeProvider } from "@/components/ThemeContext";
 import { CurrencyProvider } from "@/components/CurrencyContext";
 import { ToastProvider } from "@/components/ToastContext";
@@ -59,17 +58,15 @@ export default function RootLayout({ children }) {
       <body className="bg-gray-50 min-h-screen antialiased flex flex-col">
         <ThemeProvider>
           <CurrencyProvider>
-            <GoogleProvider>
-              <ToastProvider>
-                <ErrorBoundary>
-                  <div className="flex flex-col min-h-screen">
-                    <PageTransition>{children}</PageTransition>
-                    <BottomNav />
-                    <AndroidBackHandler />
-                  </div>
-                </ErrorBoundary>
-              </ToastProvider>
-            </GoogleProvider>
+            <ToastProvider>
+              <ErrorBoundary>
+                <div className="flex flex-col min-h-screen">
+                  <PageTransition>{children}</PageTransition>
+                  <BottomNav />
+                  <AndroidBackHandler />
+                </div>
+              </ErrorBoundary>
+            </ToastProvider>
           </CurrencyProvider>
         </ThemeProvider>
       </body>

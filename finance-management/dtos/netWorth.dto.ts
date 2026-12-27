@@ -1,13 +1,13 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
-import { MAX_AMOUNT } from './transaction.dto';
+import { MAX_AMOUNT, MAX_RAW_TEXT_LENGTH, sanitizeText } from './transaction.dto';
 import { ASSET_TYPES, LIABILITY_TYPES } from '../models/netWorth.model';
 
 const MAX_ROWS   = 50;
 const MAX_LABEL  = 60;
 
-// Same treatment as transaction.dto.js#sanitizeText — a label must never round-trip as markup.
-const sanitizeLabel = (value: any) =>
-    String(value).replace(/<[^>]*>/g, '').replace(/\0/g, '').trim().slice(0, MAX_LABEL);
+// A long label is shortened, not rejected, so it is cut to what sanitizeText cleans: a label must never round-trip as markup.
+const sanitizeLabel = (value: string) =>
+    sanitizeText(value.slice(0, MAX_RAW_TEXT_LENGTH)).slice(0, MAX_LABEL);
 
 // `rows` is only meaningful when `errors` is empty.
 const parseHoldings = (input: any, field: string, allowedTypes: string[]) => {

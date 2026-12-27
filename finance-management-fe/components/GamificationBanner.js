@@ -367,7 +367,7 @@ const GOAL_DISMISS_KEY    = 'gam_goal_dismissed_';     // + goalId_milestone
 // "Log today" and the milestone it leads to are dismissed separately, on the user's own calendar day.
 const streakKey = (logged) =>
   `gam_streak_dismissed_${new Date().toLocaleDateString('sv')}_${logged ? 'done' : 'open'}_${lsGet('username')}`;
-const thisMonth = () => new Date().toISOString().slice(0, 7);   // YYYY-MM
+const thisMonth = () => new Date().toLocaleDateString('sv').slice(0, 7);   // YYYY-MM
 
 const MILESTONE_DAYS = new Set([7, 14, 30, 60, 100, 365]);
 

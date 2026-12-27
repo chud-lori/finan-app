@@ -9,6 +9,8 @@
  *   order?: string, page?: number, limit?: number, type?: string, scope?: string }} TransactionQuery
  */
 
+import { isPublicPath } from '@/lib/publicPaths';
+
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
 const browserTz = () => {
@@ -40,10 +42,7 @@ const handleResponse = async (res) => {
     if ((res.status === 401 || res.status === 403) && data.code !== 'EMAIL_NOT_VERIFIED') {
       if (typeof window !== 'undefined') {
         const p = window.location.pathname;
-        const isPublic = p === '/' || p === '/login' || p === '/register' ||
-          p === '/forgot-password' || p.startsWith('/reset-password') ||
-          p.startsWith('/verify-email') || p.startsWith('/auth/');
-        if (!isPublic) {
+        if (!isPublicPath(p)) {
           try { localStorage.removeItem('username'); } catch {}
           const next = `${p}${window.location.search}`;
           // Hard navigation on purpose: a full document load drops the client state

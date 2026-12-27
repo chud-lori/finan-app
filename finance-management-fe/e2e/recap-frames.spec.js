@@ -49,7 +49,7 @@ test.describe('Frames of the year story', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a frame is drawn well within its time', async ({ page }) => {
+  test('a frame is drawn well within its time', { tag: '@timing' }, async ({ page }) => {
     await openModules(page);
     const { late } = await page.evaluate(async () => {
       const { timeFrames } = await import(/** @type {any} */ ('/e2e/support/inspectFrame.js'));

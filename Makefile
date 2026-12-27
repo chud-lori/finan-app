@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 .PHONY: help setup keyfile dev-be dev-fe build up down restart restart-be restart-fe \
-        logs logs-be logs-fe test seed clean
+        logs logs-be logs-fe test clean
 
 # ── colours ────────────────────────────────────────────────────────────────────
 BOLD  := \033[1m
@@ -41,11 +41,9 @@ help:
 	@echo ""
 	@echo "  $(CYAN)Utilities$(RESET)"
 	@echo "    $(GREEN)test$(RESET)           Run backend test suite"
-	@echo "    $(GREEN)seed$(RESET)           Seed transaction categories  (requires TOKEN=<jwt>)"
 	@echo "    $(GREEN)clean$(RESET)          Stop containers and delete volumes  $(BOLD)⚠ destructive$(RESET)"
 	@echo ""
 	@echo "  $(GRAY)Example: make up$(RESET)"
-	@echo "  $(GRAY)Example: make seed TOKEN=eyJhbGci...$(RESET)"
 	@echo ""
 
 # ── setup ──────────────────────────────────────────────────────────────────────
@@ -132,17 +130,6 @@ logs-fe:
 test:
 	@echo "$(CYAN)→ Running backend tests…$(RESET)"
 	cd $(BE_DIR) && bun run test
-
-seed:
-ifndef TOKEN
-	@echo "$(BOLD)Error:$(RESET) TOKEN is required"
-	@echo "Usage: make seed TOKEN=<your_jwt_token>"
-	@exit 1
-endif
-	@echo "$(CYAN)→ Seeding categories…$(RESET)"
-	@curl -s -X POST http://localhost:3001/api/transaction/category \
-		-H "Authorization: Bearer $(TOKEN)" | python3 -m json.tool
-	@echo "$(GREEN)✓ Done$(RESET)"
 
 clean:
 	@echo "$(BOLD)⚠  This will delete all containers and the MongoDB volume.$(RESET)"

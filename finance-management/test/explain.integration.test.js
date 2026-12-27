@@ -43,6 +43,12 @@ const addExpenseDaysAgo = (cookie, { description, category, amount, daysAgo }) =
 };
 
 describe('GET /api/transaction/explain — volatility & pace', () => {
+    const realNow = moment.now;
+
+    // Day 3 at noon in Jakarta: early in a month is where a pace reading goes wrong most.
+    beforeEach(() => { moment.now = () => Date.UTC(2026, 5, 3, 5); });
+    afterEach(() => { moment.now = realNow; });
+
     it('classifies a steady monthly charge as fixed and a swinging one as flexible', async () => {
         const cookie = await register('vol');
 

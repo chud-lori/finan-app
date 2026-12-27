@@ -128,6 +128,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
+│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -176,6 +177,8 @@ finan-app/                          ← monorepo root
     │   └── ...
     ├── lib/
     │   ├── api.js                  ← typed fetch wrappers for all backend endpoints
+    │   ├── publicPaths.js          ← pages that open without a session
+    │   ├── rangePresets.js         ← Range tab presets, as local calendar days
     │   ├── analyticsFilters.js     ← pure filter predicate, URL encode/decode, client-side chart re-aggregation
     │   ├── spendingCalendar.js     ← pure day bucketing / grid / intensity math for SpendingCalendar
     │   ├── moneyFlow.js            ← pure money-flow aggregation + SVG geometry for MoneyFlow
@@ -187,8 +190,11 @@ finan-app/                          ← monorepo root
     │   └── format.js               ← formatCurrency(), date helpers
     └── e2e/
         ├── public-pages.spec.js
+        ├── analytics.spec.js       ← late replies and range dates; answers every API call itself
+        ├── back-button.spec.js     ← Back outside and inside the installed Android app
         ├── year-recap.spec.js      ← answers every API call itself, so it needs no backend
         ├── recap-frames.spec.js    ← measures the drawn frames of the year in review; needs no server
+        ├── page-weight.spec.js     ← chart code on demand, Google script on login only
         └── auth-flow.spec.js
 ```
 
@@ -549,8 +555,10 @@ Collection: transactions
 | `updatedAt` | Date | auto | |
 
 **Indexes:**
-- `{ user: 1, time: -1 }` — dashboard list, analytics, anomalies
-- `{ user: 1, type: 1, time: -1 }` — expense-only queries
+- `{ user: 1, time: -1, _id: -1 }`: dashboard list, analytics, anomalies. `_id` breaks ties between equal times so pages never overlap
+- `{ user: 1, type: 1, time: -1, _id: -1 }`: expense-only queries
+
+The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
 
 ---
 
@@ -1555,11 +1563,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 cd finance-management
 
 bun run test            # all suites (mocha runs via `bun x mocha` under the hood)
-bun run test:auth
-bun run test:transaction
-bun run test:goal
-bun run test:e2e
-bun run test:app
+bun run test:file test/auth.integration.test.js   # one file
 ```
 
 | File | What it covers |
@@ -1568,11 +1572,16 @@ bun run test:app
 | `auth.integration.test.js` | Register, login, JWT, tokenVersion, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
+| `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
+| `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
+| `sessions.integration.test.js` | Logout, password change and log out everywhere end sessions; listing and revoking stay inside one user |
+| `categoryRules.integration.test.js` | A category in use cannot be deleted; group totals for a month |
 | `insightDismissal.integration.test.js` | Insight dismissal: typed record, expiry windows, per-user isolation, undo, pace suppression in `/explain` |
 
 Tests run against `mongodb-memory-server` — no real DB connection required. Rate limiting is disabled in `NODE_ENV=test`.
@@ -1591,6 +1600,7 @@ npm run test:watch        # Vitest watch mode
 
 npm run test:e2e          # requires running app on localhost:3000
 npm run test:e2e:ui       # Playwright UI mode
+                          # with CI=1, tests tagged @timing are left out
 
 # Authenticated tests
 TEST_EMAIL=you@example.com TEST_PASSWORD=yourpass npm run test:e2e
@@ -1666,7 +1676,8 @@ Conversion rules, settled while converting `services/ml`:
   the harness reports mismatches: a differential that reports zero without a
   passing negative control proves nothing.
 
-To run a single mocha file, pass `--no-config --file ./test/setup.js`. The
+To run a single mocha file, use `bun run test:file test/<file>`. It passes
+`--no-config` because the
 `spec` glob in `.mocharc.json` is merged with positional arguments rather than
 overridden by them, so naming one test file otherwise runs the whole suite.
 
@@ -1790,7 +1801,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 | `get_ledger_range` | total count, first/last date, how many export pages it will take |
 | `export_transactions` | the whole ledger for analysis, oldest first, cursor-paged |
 
-`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's timestamp, not a numeric offset** — an offset skips or repeats rows when the ledger changes mid-walk. `get_ledger_range` exists so a caller can size the job before starting it.
+`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's time and id, not a numeric offset**: an offset skips or repeats rows when the ledger changes mid-walk, and a time alone skips rows that share it. `get_ledger_range` exists so a caller can size the job before starting it.
 
 Everything a tool returns travels to the model provider, so **`list_transactions` and `export_transactions` withhold `description` unless `include_descriptions: true` is passed.** Amounts and categories are aggregate-ish; free-text descriptions carry merchant names, people and places. Spend figures exclude savings-group outflow via `getSavingsCategoryNames`, so a tool cannot disagree with the app.
 
@@ -1806,7 +1817,7 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | GET | `/.well-known/oauth-authorization-server` | — | — | RFC 8414 metadata |
 | GET | `/oauth/authorize` | 20/min per IP | session cookie | Consent screen. Logged out → `FE_URL/login?next=…`. An unregistered `redirect_uri` renders an error rather than redirecting |
 | POST | `/oauth/authorize` | 20/min per IP | session cookie | Approval. Requires the HMAC `consent_token` from the page; mints a 60s single-use code |
-| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating) |
+| POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
 | POST | `/oauth/register` | 5/min per IP | — | RFC 7591 dynamic registration. Redirect URIs must be https, or localhost for development |
 | POST | `/oauth/revoke` | 20/min per IP | — | Revokes one token. Always 200, so it cannot be used to probe which tokens exist |
 | POST | `/mcp` | 120/min per user | Bearer | JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get 202 |
@@ -1869,8 +1880,8 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/transaction` | 30/min | ✓ | Add transaction; body: `{ description, amount, category, type, time, transaction_timezone, currency? }` |
-| GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search |
-| PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
+| GET | `/api/transaction/:type?` | — | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
+| PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction, measured from the values the update itself replaced, so overlapping edits stay correct; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
 | DELETE | `/api/transaction/:id` | — | ✓ | Delete transaction; balance updated atomically |
 | GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group` |
 | GET | `/api/transaction/merchants` | 60/min | ✓ | Top merchants for a period; query: `?year=YYYY&month=M&limit=N&tz=` (`month` omitted = whole year, `limit` defaults to 12 and is clamped to 50). Returns `{ merchants[], oneOff, total, merchantCount, year, month, limit }`. Merchants are grouped on read by the shared `merchantKey()`, savings-group outflow is excluded, and single-transaction merchants are collapsed into `oneOff` — see Merchant analytics |
@@ -1954,7 +1965,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/group-budget` | 30/min | ✓ | The four cappable groups, each with `cap`, current-month `spent`, `pct`, `remaining`, `over`; query: `?month=YYYY-MM&tz=IANA`. `hasCaps` is false until the user sets one |
-| PUT | `/api/group-budget/:group` | 30/min | ✓ | Set or clear a soft cap; body: `{ amount }`. `:group` ∈ essential/discretionary/savings/social. `amount ≤ 0`/null clears (deletes the row) |
+| PUT | `/api/group-budget/:group` | 30/min | ✓ | Set or clear a soft cap; body: `{ amount }`, a number, a numeric string or null (400 for any other type). `:group` ∈ essential/discretionary/savings/social. `amount ≤ 0`/null clears (deletes the row) |
 
 ### Projects (cross-category cost grouping)
 
@@ -2099,7 +2110,15 @@ Multi-document writes go through `helpers/withOptionalTransaction.js`. The norma
 
 ### Input sanitization
 
-`sanitizeText()` in `transaction.dto.js` strips HTML tags (`/<[^>]*>/g`) and null bytes (`/\0/g`) from all `description` and `category` fields before they reach the database. Prevents stored XSS.
+`sanitizeText()` in `transaction.dto.js` strips HTML tags and null bytes from `description`, `category`, project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
+
+Text over `MAX_RAW_TEXT_LENGTH` (10,000 characters, counted before cleaning) is returned uncleaned, so every caller must check the length of the result and reject it. A net worth label is shortened to that length first, because it is truncated to 60 characters instead of rejected.
+
+### Errors outside a handler's `try`
+
+Express 4 ignores the promise a handler returns. `helpers/requestErrors.js` replaces the one internal method that runs every route, nested router and middleware, so a rejection goes to the error handlers like a synchronous throw. New routes need nothing extra. Sentry receives the original error as the `cause`, and the client gets `500 { status: 0, message: 'Internal server error' }`. Errors with a 4xx status, such as a malformed JSON body, keep Express's own reply. The process-level `unhandledRejection` handler stays for work that no request is waiting on.
+
+The method is internal to Express 4. Express 5 forwards rejections itself, so remove the replacement on that upgrade; the `require` fails at startup if it is left in.
 
 ### String length caps
 
@@ -2167,11 +2186,17 @@ An empty list means the user has no entries at all. Only then does the form show
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
 
+Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden. Add a new public page to that list.
+
 ### Currency
 
 The app is multi-currency. Never hardcode `Rp`, `IDR`, or `jt` in UI text. Use `formatAmount()` / `useCurrency()` from `CurrencyContext` for all amounts. The provider loads preferences once at app start, so anything that signs a user in without a page load must `await refreshCurrency()` before it navigates.
 
 Cents show only when an amount has some, and never for IDR or a currency without minor units. An amount field uses `formatAmountInput()` while typing, `parseAmountInput()` on submit and `amountInputMode()` for the phone keypad, all from `lib/format.js`.
+
+### Page weight
+
+Charts load through `next/dynamic` with a placeholder of the chart's exact height, never by a direct import, so a page does not download Recharts before a chart is on screen and does not move when it arrives. Google's sign-in script comes from `GoogleProvider`, which wraps the login page alone. Any other page that gets a Google button needs its own `GoogleProvider`. `e2e/page-weight.spec.js` checks both.
 
 ### Spending calendar is derived client-side
 
@@ -2314,7 +2339,7 @@ Two workflows in `.github/workflows/`:
 
 **`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. CI installs Bun via `oven-sh/setup-bun@v1`.
 
-**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
+**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
 
 **Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — those changes require a manual `git pull` + `docker compose up -d` on the server.
 

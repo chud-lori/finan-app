@@ -1,10 +1,16 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import Tooltip from '@/components/Tooltip';
+import { chartFailed } from '@/components/charts/chartFailed';
 import { runwayBreakdown, forecastBreakdown, budgetStatus, billSchedule } from '@/lib/cashFlow';
 import { cadenceLabel } from '@/lib/format';
-import BalanceProjectionChart from '@/components/charts/BalanceProjectionChart';
+
+const BalanceProjectionChart = dynamic(() => import('@/components/charts/BalanceProjectionChart').catch(chartFailed), {
+  ssr: false,
+  loading: () => <div className="h-[150px] rounded-xl bg-gray-100 dark:bg-slate-800 animate-pulse" />,
+});
 
 const STATUS = {
   healthy:  { label: 'On track', bg: 'bg-emerald-50 dark:bg-emerald-950/30', border: 'border-emerald-200 dark:border-emerald-800', dot: 'bg-emerald-400', text: 'text-emerald-700 dark:text-emerald-400' },
@@ -60,7 +66,7 @@ function Projection({ projection, cadence, expectedIncome, formatAmount }) {
         <p className="text-[11px] text-gray-400 dark:text-slate-500 whitespace-nowrap">projected balance</p>
       </div>
 
-      <BalanceProjectionChart points={projection.points} checkpoints={projection.checkpoints} />
+      <BalanceProjectionChart points={projection.points} checkpoints={projection.checkpoints} height={150} />
 
       <ul className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
         {projection.checkpoints.map((c) => {

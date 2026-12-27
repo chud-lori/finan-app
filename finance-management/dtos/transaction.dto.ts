@@ -5,10 +5,15 @@ export const MAX_DESCRIPTION_LENGTH = 500;
 export const MAX_CATEGORY_LENGTH = 100;
 export const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
+// Must stay above every field cap: longer text comes back uncleaned, and the caller's own length check rejects it.
+export const MAX_RAW_TEXT_LENGTH = 10_000;
+
 // Strip HTML tags and null bytes from text — prevents stored XSS
-export const sanitizeText = (s: any) => typeof s === 'string'
-  ? s.replace(/<[^>]*>/g, '').replace(/\0/g, '').trim()
-  : s;
+export const sanitizeText = (s: any) => {
+  if (typeof s !== 'string' || s.length > MAX_RAW_TEXT_LENGTH) return s;
+  // Matching an unclosed '<' through to the end, then putting it back, keeps this to one pass over the text.
+  return s.replace(/<[^>]*(>|$)/g, (match, close) => (close ? '' : match)).replace(/\0/g, '').trim();
+};
 
 /**
  * Add Transaction Request DTO

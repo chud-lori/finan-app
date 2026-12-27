@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { GoogleLogin } from '@react-oauth/google';
 import { login, verifyGoogleToken, resendVerification } from '@/lib/api';
+import GoogleProvider from '@/components/GoogleProvider';
 import { useTheme } from '@/components/ThemeContext';
 import { useCurrency } from '@/components/CurrencyContext';
 
@@ -249,8 +250,10 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense>
-      <LoginForm />
-    </Suspense>
+    <GoogleProvider>
+      <Suspense>
+        <LoginForm />
+      </Suspense>
+    </GoogleProvider>
   );
 }

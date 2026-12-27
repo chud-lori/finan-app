@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { isPublicPath } from '@/lib/publicPaths';
 
 const TABS = [
   {
@@ -48,12 +49,10 @@ const TABS = [
   },
 ];
 
-const PUBLIC_ROUTES = ['/', '/login', '/register', '/forgot-password', '/privacy', '/terms', '/unsubscribe'];
-
 export default function BottomNav() {
   const pathname = usePathname();
 
-  if (PUBLIC_ROUTES.includes(pathname) || pathname === '/recap' || pathname.startsWith('/reset-password') || pathname.startsWith('/verify-email')) {
+  if (isPublicPath(pathname) || pathname === '/recap') {
     return null;
   }
 

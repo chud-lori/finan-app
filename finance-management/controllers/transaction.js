@@ -95,38 +95,13 @@ const addTransaction = async (req, res, next) => {
             return res.status(400).json(BaseResponseDTO.error('Validation failed', validationErrors));
         }
 
-        // Find or create the category scoped to this user
         const nameLower = (transactionDTO.category || '').trim().toLowerCase();
         if (!nameLower) {
             return res.status(400).json(BaseResponseDTO.error('Category is required'));
         }
-        let category;
-        try {
-            category = await Category.findOneAndUpdate(
-                { user: user.id, name: nameLower },
-                { $setOnInsert: { user: user.id, name: nameLower, type: transactionDTO.type } },
-                { upsert: true, returnDocument: 'after' }
-            );
-        } catch (e) {
-            if (e.code === 11000) {
-                category = await Category.findOne({ user: user.id, name: nameLower });
-            } else {
-                throw e;
-            }
-        }
-        const resolvedCategory = category.name;
-
-        // Fire-and-forget: classify new/unclassified categories so group is available for insights
-        if (category.group === 'other' || !category.group) {
-            track(classifyCategories([nameLower], user.id).then(results => {
-                const r = results[nameLower];
-                if (r && r.group && r.group !== 'other') {
-                    return Category.updateOne(
-                        { _id: category._id },
-                        { $set: { group: r.group, groupConfidence: r.confidence } }
-                    ).catch(() => {});
-                }
-            }).catch(() => {}));
+        // Checked again because lowercasing can lengthen a name.
+        if (nameLower.length > MAX_CATEGORY_LENGTH) {
+            return res.status(400).json(BaseResponseDTO.error(`category must be ${MAX_CATEGORY_LENGTH} characters or fewer`));
         }
 
         // Validate currency
@@ -146,6 +121,36 @@ const addTransaction = async (req, res, next) => {
         if (!transactionTime) {
             logger.error(`Add transaction ${user.id} invalid time or timezone format`);
             return res.status(400).json(BaseResponseDTO.error('Invalid time or timezone format'));
+        }
+
+        // Created only once every check has passed, so a refused entry leaves no category behind.
+        let category;
+        try {
+            category = await Category.findOneAndUpdate(
+                { user: user.id, name: nameLower },
+                { $setOnInsert: { user: user.id, name: nameLower, type: transactionDTO.type } },
+                { upsert: true, returnDocument: 'after' }
+            );
+        } catch (e) {
+            if (e.code === 11000) {
+                category = await Category.findOne({ user: user.id, name: nameLower });
+            } else {
+                throw e;
+            }
+        }
+        const resolvedCategory = category.name;
+
+        // Fire-and-forget: classify new/unclassified categories so group is available for insights
+        if (!category.groupOverridden && (category.group === 'other' || !category.group)) {
+            track(classifyCategories([nameLower], user.id).then(results => {
+                const r = results[nameLower];
+                if (r && r.group && r.group !== 'other') {
+                    return Category.updateOne(
+                        { _id: category._id, groupOverridden: { $ne: true } },
+                        { $set: { group: r.group, groupConfidence: r.confidence } }
+                    ).catch(() => {});
+                }
+            }).catch(() => {}));
         }
 
         // Create new transaction
@@ -264,7 +269,7 @@ const getUserTransaction = async (req, res, next) => {
         const [total, transactions, balance, monthTotals, savingsNames, monthlyBudget] = await Promise.all([
             Transaction.countDocuments(filter),
             Transaction.find(filter)
-                .sort({ [sortBy]: order })
+                .sort({ [sortBy]: order, _id: order })
                 .skip((page - 1) * limit)
                 .limit(limit)
                 .exec(),
@@ -415,8 +420,6 @@ const patchTransaction = async (req, res) => {
             return res.status(400).json(BaseResponseDTO.error('Provide description, category, amount or time to update'));
         }
 
-        // Read the current doc first: amount and time edits need the old values to
-        // compute the balance delta and to know which month snapshots to refresh.
         const existing = await Transaction.findOne({ _id: id, user: req.user.id }).lean();
         if (!existing) {
             return res.status(404).json(BaseResponseDTO.error('Transaction not found'));
@@ -447,7 +450,6 @@ const patchTransaction = async (req, res) => {
             update.category = category.trim().toLowerCase();
         }
 
-        let balanceDelta = 0;
         if (amount !== undefined) {
             const nextAmount = Number(amount);
             if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
@@ -457,10 +459,6 @@ const patchTransaction = async (req, res) => {
                 return res.status(400).json(BaseResponseDTO.error(`amount must be ${MAX_AMOUNT} or less`));
             }
             update.amount = nextAmount;
-            // Income adds to the balance, expense subtracts — so the correction is
-            // the signed difference between the new and old amount.
-            const sign = existing.type === 'income' ? 1 : -1;
-            balanceDelta = sign * (nextAmount - Number(existing.amount));
         }
 
         const nextTz = transaction_timezone || existing.transaction_timezone || 'UTC';
@@ -476,42 +474,35 @@ const patchTransaction = async (req, res) => {
             if (transaction_timezone !== undefined) update.transaction_timezone = nextTz;
         }
 
-        // Amount edits move the balance, so the doc update and the $inc must land
-        // together — same atomicity rule as addTransaction/deleteTransaction.
-        let txn;
-        if (balanceDelta !== 0) {
-            ({ txn } = await withOptionalTransaction(async (session) => {
-                const updated = await Transaction.findOneAndUpdate(
-                    { _id: id, user: req.user.id },
-                    { $set: update },
-                    { ...(session ? { session } : {}), returnDocument: 'after' }
-                ).lean();
-                if (!updated) throw Object.assign(new Error('Transaction not found'), { statusCode: 404 });
-                const bal = await Balance.findOneAndUpdate(
-                    { user: req.user.id },
-                    { $inc: { amount: balanceDelta } },
-                    { ...(session ? { session } : {}), returnDocument: 'after' }
-                );
-                if (!bal) throw Object.assign(new Error('User balance not found'), { statusCode: 404 });
-                return { txn: updated };
-            }));
-        } else {
-            txn = await Transaction.findOneAndUpdate(
+        update.updatedAt = new Date();
+        // The old values come from the update itself: `existing` can be stale by now if another edit overlapped.
+        const before = await withOptionalTransaction(async (session) => {
+            const old = await Transaction.findOneAndUpdate(
                 { _id: id, user: req.user.id },
                 { $set: update },
-                { returnDocument: 'after' }
+                { ...(session ? { session } : {}), returnDocument: 'before', timestamps: false }
             ).lean();
-            if (!txn) {
-                return res.status(404).json(BaseResponseDTO.error('Transaction not found'));
+            if (!old) throw Object.assign(new Error('Transaction not found'), { statusCode: 404 });
+
+            const change = update.amount === undefined ? 0 : update.amount - Number(old.amount);
+            if (change !== 0) {
+                const bal = await Balance.findOneAndUpdate(
+                    { user: req.user.id },
+                    { $inc: { amount: old.type === 'income' ? change : -change } },
+                    session ? { session } : {}
+                );
+                if (!bal) throw Object.assign(new Error('User balance not found'), { statusCode: 404 });
             }
-        }
+            return old;
+        });
+        const txn = { ...before, ...update };
 
         // A patch can change the category, the amount, or move the transaction into
         // another month — all of which invalidate the cached analytics and both the
         // old and new month's snapshot.
         cache.invalidateUser(req.user.id);
-        const oldTz        = existing.transaction_timezone || 'UTC';
-        const oldYearMonth = moment(existing.time).tz(oldTz).format('YYYY-MM');
+        const oldTz        = before.transaction_timezone || 'UTC';
+        const oldYearMonth = moment(before.time).tz(oldTz).format('YYYY-MM');
         const newYearMonth = moment(txn.time).tz(txn.transaction_timezone || 'UTC').format('YYYY-MM');
 
         track(refreshSnapshot(req.user.id, oldYearMonth, oldTz)); // fire-and-forget
@@ -740,7 +731,8 @@ const getSuggestedCategories = async (req, res, next) => {
     try {
         const userId = req.user.id;
         // Client sends its local hour (0-23) so we score against the user's actual time of day
-        const hour = Math.min(23, Math.max(0, parseInt(req.query.hour) || new Date().getHours()));
+        const askedHour = parseInt(req.query.hour, 10);
+        const hour = Number.isNaN(askedHour) ? new Date().getHours() : Math.min(23, Math.max(0, askedHour));
         // Optional type filter — suggestions are scoped to income or expense separately
         const type = ['income', 'expense'].includes(req.query.type) ? req.query.type : null;
 
