@@ -178,6 +178,11 @@ describe('analyticsFilters — savings rate honesty', () => {
     expect(savingsRateOf({ income: 10_000, expense: 8_000 }, EMPTY_FILTERS)).to.equal(20);
   });
 
+  it('counts money put into savings as kept', () => {
+    const categories = [{ group: 'essential', total: 6_000 }, { group: 'savings', total: 2_000 }];
+    expect(savingsRateOf({ income: 10_000, expense: 8_000 }, EMPTY_FILTERS, categories)).to.equal(40);
+  });
+
   it('refuses a rate for a filtered subset instead of reading 100%', () => {
     const incomeOnly = { income: 10_000, expense: 0 };
     expect(savingsRateOf(incomeOnly, { ...EMPTY_FILTERS, type: 'income' })).to.equal(null);
