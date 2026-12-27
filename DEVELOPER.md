@@ -1732,6 +1732,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, a lost reply, a move on another device, a failed project load, and the row's width |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `content-policy.spec.js` | Every page, the login button's frame, and the year in review with its image and video, with no violation of either content policy |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
 | `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
@@ -2352,6 +2353,14 @@ The server stores budgets, group caps, project budgets, holdings and goal alloca
 ### Page weight
 
 Charts load through `next/dynamic` with a placeholder of the chart's exact height, never by a direct import, so a page does not download Recharts before a chart is on screen and does not move when it arrives. Google's sign-in script comes from `GoogleProvider`, which wraps the login page alone. Any other page that gets a Google button needs its own `GoogleProvider`. `e2e/page-weight.spec.js` checks both.
+
+### Content Security Policy
+
+`next.config.mjs` sends two policies with every page. The enforced one holds only rules that cannot break the app: nobody may frame it, no `<base>` from another site, no plugins, and forms post only to the app itself. The full one, for scripts, styles, images, connections, workers and frames, is report-only: the browser writes each violation to its console and blocks nothing. No report is collected anywhere. The connector's consent page comes from the backend, so neither policy reaches it.
+
+The API and Sentry addresses in the policy come from `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SENTRY_DSN` at build time. A new outside address (script, image, API) has to be added there, and `e2e/content-policy.spec.js` fails when a page asks for one that is missing. The spec answers all API calls itself, so it does not see screens that need richer data, and a stand-in replaces Google's script. Open `/login` with a real client ID and look at the console before you enforce the full policy.
+
+Inline scripts stay allowed, so the policy limits where scripts load from but does not stop an injected inline one. Next writes different inline scripts into every page, and only a nonce covers those. A nonce must be new for each request, so all 19 page routes that are static today would be rendered on the server every time.
 
 ### Spending calendar is derived client-side
 

@@ -106,7 +106,7 @@ Built-in financial planning tools, no external apps needed:
 - **Per-address password-reset throttle** — at most one reset email per address every 10 minutes, on top of the per-IP cap, so a single attacker can't spam victim inboxes
 - **CSRF-resistant API** — JSON-only body parser + CORS origin allow-list. Cross-site form posts can't reach the API
 - **CORS** — restricted to the frontend origin with `credentials: true`
-- **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`
+- **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and a Content Security Policy whose script and connection rules are report-only for now
 - **Input sanitization** — HTML tags and null bytes stripped from descriptions and categories when adding, editing and importing
 - **No caching of API responses**: every `/api` reply is sent with `Cache-Control: no-store`
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy

@@ -1,5 +1,35 @@
 import { withSentryConfig } from '@sentry/nextjs';
 
+const GOOGLE = 'https://accounts.google.com/gsi';
+const DEV = process.env.NODE_ENV === 'development';
+
+// Both addresses are fixed at build time, like everywhere else in the app.
+const connect = [
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
+  process.env.NEXT_PUBLIC_SENTRY_DSN,
+].map(address => URL.parse(address)?.origin).filter(Boolean);
+
+const ENFORCED_POLICY = [
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "form-action 'self'",
+].join('; ');
+
+// Only reported to the browser console for now. Inline scripts stay allowed: Next writes them into every
+// page, and a nonce would make each static page render again on every request.
+const REPORTED_POLICY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${DEV ? " 'unsafe-eval'" : ''} ${GOOGLE}/client`,
+  `style-src 'self' 'unsafe-inline' ${GOOGLE}/style`,
+  `connect-src 'self' ${connect.join(' ')} ${GOOGLE}/`,
+  // Google's script loads an image from a data address.
+  "img-src 'self' data:",
+  // The video library starts its timer worker from a blob address.
+  "worker-src 'self' blob:",
+  `frame-src ${GOOGLE}/`,
+].join('; ');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone', // enables minimal Docker image via .next/standalone
@@ -14,6 +44,8 @@ const nextConfig = {
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options',        value: 'DENY'    },
+          { key: 'Content-Security-Policy',             value: ENFORCED_POLICY },
+          { key: 'Content-Security-Policy-Report-Only', value: REPORTED_POLICY },
           { key: 'Referrer-Policy',        value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy',     value: 'camera=(), microphone=(), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
