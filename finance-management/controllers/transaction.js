@@ -566,16 +566,18 @@ const getRecommendation = async (req, res, next) => {
         // A net worth cash row is seeded from Balance, so the two are alternatives and never summed.
         const assets = netWorth?.assets || [];
         const cashRows = assets.filter(a => a.type === 'cash');
-        const cashOnHand = cashRows.length
-            ? cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)
-            : Math.max(toCents(balanceDoc?.amount ?? 0), 0);
+        const liveBalance = toCents(balanceDoc?.amount ?? 0);
+        const cashSource = cashRows.length
+            ? { from: 'networth', amount: toCents(cashRows.reduce((sum, a) => sum + (a.amount || 0), 0)), savedAt: netWorth.updatedAt }
+            : { from: 'balance', amount: Math.max(liveBalance, 0), savedAt: null };
+        const cashOnHand = cashSource.amount;
         // Property, vehicle and receivable rows stay out: none turns into money on the timescale of a purchase decision.
-        const investments = assets
+        const investments = toCents(assets
             .filter(a => a.type === 'investment')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
-        const emergencyFund = assets
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
+        const emergencyFund = toCents(assets
             .filter(a => a.type === 'emergency_fund')
-            .reduce((sum, a) => sum + (a.amount || 0), 0);
+            .reduce((sum, a) => sum + (a.amount || 0), 0));
 
         const coveredByCash = desiredSpend <= cashOnHand;
         const coveredByInvestments = !coveredByCash && desiredSpend <= cashOnHand + investments;
@@ -624,6 +626,8 @@ const getRecommendation = async (req, res, next) => {
             canAfford,
             verdict,
             cashOnHand,
+            cashSource,
+            liveBalance,
             investments,
             emergencyFund,
             knowsBalances,

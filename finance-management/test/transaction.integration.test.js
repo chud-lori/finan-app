@@ -408,6 +408,25 @@ describe('Transaction Integration Tests', () => {
             expect(res.body.data.verdict).to.equal('not_enough');
         });
 
+        it('says which cash it used, when that was saved, and what the balance is now', async () => {
+            const ask = async () => (await chai.request(server)
+                .post('/api/transaction/recommendation')
+                .set('Cookie', authCookie)
+                .send({ monthly: 1000, spend: 200 })).body.data;
+            await Balance.updateOne({ user: userId }, { $set: { amount: 512.75 } });
+            expect(await ask()).to.deep.include({
+                cashSource: { from: 'balance', amount: 512.75, savedAt: null }, liveBalance: 512.75, cashOnHand: 512.75,
+            });
+
+            const saved = await NetWorth.create({
+                user: userId,
+                assets: [{ label: 'Wallet', amount: 80.1, type: 'cash' }, { label: 'Bank', amount: 0.2, type: 'cash' }],
+            });
+            expect(await ask()).to.deep.include({
+                cashSource: { from: 'networth', amount: 80.3, savedAt: saved.updatedAt.toISOString() }, liveBalance: 512.75, cashOnHand: 80.3,
+            });
+        });
+
         it('spends investments before the emergency fund', async () => {
             await NetWorth.create({
                 user: userId,
