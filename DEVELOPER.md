@@ -168,6 +168,8 @@ finan-app/                          ← monorepo root
     │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
     │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips
+    │   ├── Dialog.js               ← native <dialog> shell: focus stays inside, Escape closes, taps are ignored until 600 ms after the last one when it opens, and messages show inside it. Every new dialog uses it
+    │   ├── useEscape.js            ← Escape closes an open menu and gives focus back to its button
     │   ├── TransactionDrilldownModal.js ← the single drill-down surface for every chart click
     │   ├── SpendingCalendar.js     ← day-level spend heatmap for the selected month
     │   ├── MoneyFlow.js            ← income → group → category flow (hand-rolled SVG on lg+, composition bar below)
@@ -2180,6 +2182,8 @@ Theme preference is stored in `localStorage`. The root layout injects a blocking
 ### Tooltip (fixed mode)
 
 `Tooltip.js` supports a `fixed` prop that renders the bubble via `createPortal` at `position: fixed`, escaping any `overflow: hidden` / `overflow: auto` container. Always use `<Tooltip text="..." fixed />` in dashboards and tight layouts to prevent viewport clipping on mobile.
+
+It opens on mouse hover, on keyboard focus and on tap; a second tap or Escape closes it. The press decides whether it was a mouse, because Safari reports the click after a tap as `pointerType: 'mouse'`.
 
 ### Charts on mobile
 

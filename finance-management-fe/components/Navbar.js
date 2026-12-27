@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useState, useEffect, useRef } from 'react';
 import { useTheme } from '@/components/ThemeContext';
+import useEscape from '@/components/useEscape';
 import { useLogout } from '@/lib/useLogout';
 
 const NAV_LINKS = [
@@ -45,6 +46,7 @@ function ThemeToggle() {
 function UserMenu({ username, leaving, onLogout }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const buttonRef = useRef(null);
   const pathname = usePathname();
   const initial = username.charAt(0).toUpperCase() || '?';
 
@@ -56,9 +58,12 @@ function UserMenu({ username, leaving, onLogout }) {
 
   useEffect(() => { setOpen(false); }, [pathname]);
 
+  useEscape(open, () => setOpen(false), buttonRef);
+
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         aria-label={`${username}, account menu`}
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
@@ -161,6 +166,7 @@ export default function Navbar() {
               <Link
                 key={href}
                 href={href}
+                aria-current={active ? 'page' : undefined}
                 className={`relative flex items-center px-2.5 lg:px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 ${
                   active
                     ? 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40'

@@ -1,12 +1,14 @@
 'use client';
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 
 const ToastCtx = createContext(null);
+const ToastListCtx = createContext(null);
 
 let _id = 0;
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const [openDialogs, setOpenDialogs] = useState(0);
   const timers = useRef({});
 
   const dismiss = useCallback((id) => {
@@ -23,10 +25,22 @@ export function ToastProvider({ children }) {
 
   return (
     <ToastCtx.Provider value={toast}>
-      {children}
-      <ToastContainer toasts={toasts} onDismiss={dismiss} />
+      <ToastListCtx.Provider value={{ toasts, dismiss, setOpenDialogs }}>
+        {children}
+      </ToastListCtx.Provider>
+      <ToastContainer toasts={openDialogs ? [] : toasts} onDismiss={dismiss} />
     </ToastCtx.Provider>
   );
+}
+
+/** Shows the messages inside an open dialog, because everything behind it is covered and inert. */
+export function DialogToasts() {
+  const { toasts, dismiss, setOpenDialogs } = useContext(ToastListCtx);
+  useLayoutEffect(() => {
+    setOpenDialogs(n => n + 1);
+    return () => setOpenDialogs(n => n - 1);
+  }, [setOpenDialogs]);
+  return <ToastContainer toasts={toasts} onDismiss={dismiss} />;
 }
 
 export function useToast() {
@@ -66,9 +80,10 @@ const ICONS = {
 };
 
 function ToastContainer({ toasts, onDismiss }) {
-  if (toasts.length === 0) return null;
+  // Always mounted: a screen reader only announces changes inside a live region it already knows.
   return (
-    <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none">
+    <div role="status" aria-atomic="false" data-toasts
+      className="fixed inset-x-4 sm:left-auto sm:w-full sm:max-w-sm bottom-[calc(6rem+env(safe-area-inset-bottom))] md:bottom-4 z-[9999] flex flex-col gap-2 pointer-events-none">
       {toasts.map(t => (
         <div
           key={t.id}
