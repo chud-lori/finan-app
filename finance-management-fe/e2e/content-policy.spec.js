@@ -8,7 +8,7 @@ const { yearRecap } = require('../lib/recap/fixtures');
 const APP = join(__dirname, '../app');
 const PATHS = readdirSync(APP, { recursive: true, encoding: 'utf8' })
   .filter(file => /(^|\/)page\.js$/.test(file))
-  .map(file => `/${file.replace(/\/?page\.js$/, '').replace('[token]', 'test-token')}`);
+  .map(file => `/${file.replace(/\/?page\.js$/, '').replace(/\([^)]*\)\/?/, '').replace('[token]', 'test-token')}`);
 
 /** Collects what either policy objects to, on every page this tab opens. @param {import('@playwright/test').Page} page */
 async function watchPolicy(page) {
