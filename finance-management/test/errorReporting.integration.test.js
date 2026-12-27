@@ -240,6 +240,24 @@ describe('Reporting a failed request', () => {
     });
 });
 
+describe('Session last seen', () => {
+    const MINUTE = 60_000;
+    const seenAfterRequest = async (cookie, before) => {
+        await Session.updateMany({}, { lastSeen: before });
+        await call(cookie, ['get', '/api/goal/goals']);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return (await Session.findOne().lean()).lastSeen.getTime();
+    };
+
+    it('is written at most every 5 minutes', async () => {
+        const cookie = await signIn();
+        const recent = new Date(Date.now() - 4 * MINUTE);
+        expect(await seenAfterRequest(cookie, recent)).to.equal(recent.getTime());
+        const old = new Date(Date.now() - 6 * MINUTE);
+        expect(await seenAfterRequest(cookie, old)).to.be.above(Date.now() - MINUTE);
+    });
+});
+
 describe('Flushing reports on shutdown', () => {
     // A stand-in for the report service: it records what arrives, and can be told never to answer.
     const startReceiver = async (answers) => {

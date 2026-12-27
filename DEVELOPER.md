@@ -260,7 +260,7 @@ Express
   │    ├─ SHA-256 hashes the token
   │    ├─ Looks up Session document by tokenHash
   │    ├─ Returns 403 if session not found (revoked or expired)
-  │    └─ Attaches req.user, req.token, req.sessionId; fires lastSeen update
+  │    └─ Attaches req.user, req.token, req.sessionId; updates lastSeen at most every 5 minutes
   ├─ Rate limiter (sliding-window, byUser)
   ├─ Controller handler
   │    ├─ Reads/writes MongoDB via Mongoose
@@ -289,7 +289,7 @@ req.cookies.token
     → SHA-256 hash
     → Session.findOne({ tokenHash })
         not found → 403 (revoked or expired)
-        found     → attach req.user; fire lastSeen update (non-blocking)
+        found     → attach req.user; update lastSeen at most every 5 minutes (non-blocking)
 ```
 
 **Revocation paths:**
@@ -527,7 +527,7 @@ Collection: sessions
 | `device.os` | String | | |
 | `device.ip` | String | | |
 | `createdAt` | Date | default now | |
-| `lastSeen` | Date | default now | updated fire-and-forget on each request |
+| `lastSeen` | Date | default now | updated in the background, at most every 5 minutes |
 | `expiresAt` | Date | required, TTL index | MongoDB auto-deletes after expiry |
 
 **Indexes:** `{ tokenHash: 1 }` unique, `{ user: 1 }`, `{ expiresAt: 1 }` (TTL)
