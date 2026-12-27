@@ -20,11 +20,13 @@
     "lib/analyticsFilters.js",
     "lib/backupReminder.js",
     "lib/categorySpendRow.js",
+    "lib/csvPreview.js",
     "lib/dailyAllowance.js",
     "lib/inTime.js",
     "lib/insightFeed.js",
     "lib/moneyFlow.js",
     "lib/monthTurn.js",
+    "lib/nudgeDismissals.js",
     "lib/pickerPlacement.js",
     "lib/pieData.js",
     "lib/plannerPrefill.js",
@@ -63,6 +65,7 @@
     "lib/ruleSplit.js",
     "lib/savingsCategories.js",
     "lib/spendingCalendar.js",
+    "lib/spendingGroups.js",
     "lib/windfallSplit.js",
     "playwright.config.js"
   ]

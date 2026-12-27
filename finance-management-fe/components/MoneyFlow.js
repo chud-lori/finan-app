@@ -89,8 +89,8 @@ export default function MoneyFlow({ categories, income, expense, periodLabel, on
           {box.groups.map((g) => (
             <g key={g.key}>
               <rect x={g.x} y={g.y} width={g.w} height={Math.max(g.h, 1)} rx="2" fill={g.color} />
-              {g.labelled && <text x={g.x} y={g.labelY} className="text-gray-600" fill="currentColor" fontSize="10" fontWeight="600">
-                {g.label} · {formatAmount(g.value)} · {pct(flow, g.value)}%
+              {g.labelled && <text x={g.x + g.w + 8} y={g.labelY + 4} className="text-gray-700" fill="currentColor" fontSize="12" fontWeight="600">
+                {g.label}
               </text>}
             </g>
           ))}

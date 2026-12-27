@@ -145,6 +145,18 @@ describe('insightFeed — formatChange', () => {
 });
 
 describe('insightFeed — buildInsights', () => {
+  it('says top expense only for the largest category', () => {
+    const topLine = (categories) => buildInsights(explainWith(categories, 2_300), null, null, null, null, fmt)
+      .filter(i => i.kind === 'category-top-expense').map(i => i.text);
+    const rent = category({ category: 'rent', total: 950, pct: 41, volatility: 'fixed', delta: null, baseline: null });
+    const gadget = category({ category: 'gadget', total: 640, pct: 28, delta: null, baseline: null });
+    const travel = category({ category: 'travel', total: 500, pct: 22, delta: null, baseline: null });
+    expect(topLine([gadget])[0]).to.match(/^Gadget is your top expense at /);
+    const [second, third] = topLine([rent, gadget, travel]);
+    expect(second).to.match(/^Gadget is your biggest expense after Rent at /);
+    expect(third).to.match(/^Travel is your biggest expense after Rent and Gadget at /);
+  });
+
   it('never states a pace for a category with no pace, and calls a single purchase what it is', () => {
     const chair = category({
       category: 'furniture', total: 550_000, windowTotal: 550_000, count: 1, pct: 25,

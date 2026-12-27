@@ -1,4 +1,6 @@
 // @ts-check
+import { SPENDING_GROUPS } from './spendingGroups';
+
 // Money flow for one period: income → spending group → category, plus whatever
 // was left over. Pure — no React, no fetch — so the thing that actually matters
 // here can be unit-tested: every unit of money entering the diagram terminates
@@ -38,12 +40,11 @@ const SPEND_GROUPS = ['essential', 'discretionary', 'social', 'other'];
 
 /** @type {Record<string, NodeMeta>} */
 export const GROUP_META = {
-  essential:     { label: 'Essential',     color: '#6366f1' },
-  discretionary: { label: 'Discretionary', color: '#f59e0b' },
-  social:        { label: 'Social',        color: '#a855f7' },
-  other:         { label: 'Other',         color: '#94a3b8' },
-  savings:       { label: 'Savings',       color: '#10b981', retained: true },
-  surplus:       { label: 'Surplus',       color: '#34d399', retained: true },
+  ...Object.fromEntries(['essential', 'discretionary', 'social', 'other', 'savings'].map((key) => {
+    const { label, color } = SPENDING_GROUPS[key];
+    return [key, { label, color, ...(key === 'savings' && { retained: true }) }];
+  })),
+  surplus: { label: 'Surplus', color: '#34d399', retained: true },
 };
 
 /** @type {Record<string, NodeMeta>} */
