@@ -570,18 +570,7 @@ Collection: transactions
 - `{ user: 1, time: -1, _id: -1 }`: dashboard list, analytics, anomalies. `_id` breaks ties between equal times so pages never overlap
 - `{ user: 1, type: 1, time: -1, _id: -1 }`: expense-only queries
 
-The two older indexes without `_id` stay in an existing database until they are dropped by hand. They are harmless, only redundant: `db.transactions.dropIndex('user_1_time_-1')` and `db.transactions.dropIndex('user_1_type_1_time_-1')`.
-
-These six are in the same position, each covered by a longer or unique index on the same fields (`test/indexes.test.js` keeps the schemas free of them):
-
-```js
-db.snapshots.dropIndex('user_1_yearMonth_-1')
-db.networthsnapshots.dropIndex('user_1_yearMonth_-1')
-db.allocations.dropIndex('user_1')
-db.emailreports.dropIndex('user_1')
-db.projects.dropIndex('user_1')
-db.oauthtokens.dropIndex('user_1')
-```
+Eight indexes that older versions created are dropped at startup by `helpers/dropDuplicateIndexes.js`: the two ledger indexes without `_id`, `user_1_yearMonth_-1` on snapshots and net worth snapshots, and `user_1` on allocations, email reports, projects and OAuth tokens. Each is dropped by name, and only when the index that covers it exists on the same collection. A failure logs a warning and startup goes on. `test/indexes.test.js` keeps the schemas free of new ones.
 
 ---
 
@@ -1630,6 +1619,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
 | `yearlyTotals.integration.test.js` | Yearly totals on each entry's own clock, suggestions from the last 180 days |
 | `indexes.test.js` | No schema declares an index that another one already covers |
+| `dropDuplicateIndexes.test.js` | Old duplicate indexes are dropped once, and only when the covering index exists |
 | `twoDecimalFigures.integration.test.js` | Snapshots, assistant tools, analytics, recaps and group budgets keep cents, and whole amounts stay whole |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
