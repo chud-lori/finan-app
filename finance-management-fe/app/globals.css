@@ -239,7 +239,7 @@ body {
 /* ── react-day-picker overrides ── */
 /* Set on .rdp-root itself: the library declares its own colours there. */
 .rdp-themed .rdp-root {
-  --rdp-accent-color: #0d9488;
+  --rdp-accent-color: #0f766e;
   --rdp-accent-background-color: #f0fdfa;
   font-family: inherit;
   font-size: 0.875rem;
