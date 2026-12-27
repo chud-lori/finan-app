@@ -1,11 +1,14 @@
 import crypto from 'crypto';
 import type { Types } from 'mongoose';
+import OAuthClient from '../models/oauthClient.model';
 import OAuthToken from '../models/oauthToken.model';
 import { PUBLIC_URL, SECRET_TOKEN } from '../config/keys';
 
 export const ACCESS_TTL_MS  = 60 * 60 * 1000;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const CODE_TTL_MS    = 60 * 1000;
+// How long a dynamic client is kept once it holds no live token.
+export const CLIENT_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const ISSUER       = PUBLIC_URL.replace(/\/+$/, '');
 export const MCP_RESOURCE = `${ISSUER}/mcp`;
@@ -21,7 +24,7 @@ export const hashToken = (raw: string): string => crypto.createHash('sha256').up
 export const parseScope = (raw: unknown): string[] => {
   const requested = String(raw || '').split(/\s+/).filter(Boolean);
   if (!requested.length) return ['finan:read'];
-  return requested.filter(scope => scope in SCOPES);
+  return [...new Set(requested)].filter(scope => Object.hasOwn(SCOPES, scope));
 };
 
 // S256 only — OAuth 2.1 drops `plain`, and accepting it would make the
@@ -50,6 +53,11 @@ export const issueTokenPair = async ({ user, clientId, scope, resource, authoris
   // Revoking either half must kill the other, so they carry the same pair id.
   const pairId = randomToken();
 
+  // Before the tokens exist, so a live refresh token never outlasts its client.
+  await OAuthClient.updateOne(
+    { clientId, registered: 'dynamic' },
+    { $max: { expiresAt: new Date(now + REFRESH_TTL_MS + CLIENT_IDLE_MS) } },
+  );
   await OAuthToken.create([
     { tokenHash: hashToken(access), type: 'access', user, clientId, scope, resource, pairId, authorisedAt, lastUsedAt, expiresAt: new Date(now + ACCESS_TTL_MS) },
     { tokenHash: hashToken(refresh), type: 'refresh', user, clientId, scope, resource, pairId, authorisedAt, lastUsedAt, expiresAt: new Date(now + REFRESH_TTL_MS) },

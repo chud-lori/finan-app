@@ -397,6 +397,35 @@ describe('MCP — the token leg', () => {
     expect(reused).to.have.status(400);
   });
 
+  it('keeps a registered client for 30 days after its last refresh token ends', async () => {
+    const { cookie } = await registerAndLogin('keep');
+    const client = await registerClient();
+    const { verifier, challenge } = pkce();
+    const { code } = await authorize(cookie, client, challenge);
+    const clientEnd = async () => (await OAuthClient.findOne({ clientId: client.client_id }).lean()).expiresAt.getTime();
+    const tokenEnd = async () => (await OAuthToken.findOne({ type: 'refresh', revokedAt: null }).lean()).expiresAt.getTime();
+    const month = 30 * 24 * 60 * 60 * 1000;
+
+    const first = await exchange(client, code, verifier);
+    expect(await clientEnd() - await tokenEnd()).to.be.closeTo(month, 1000);
+
+    await OAuthClient.updateOne({ clientId: client.client_id }, { expiresAt: new Date(Date.now() + 1000) });
+    await chai.request(server).post('/oauth/token').type('form').send({
+      grant_type: 'refresh_token', refresh_token: first.body.refresh_token, client_id: client.client_id,
+    });
+    expect(await clientEnd() - await tokenEnd()).to.be.closeTo(month, 1000);
+  });
+
+  it('never sets a manually added client to be removed', async () => {
+    const { cookie } = await registerAndLogin('manual');
+    const client = await registerClient();
+    await OAuthClient.updateOne({ clientId: client.client_id }, { $set: { registered: 'manual' }, $unset: { expiresAt: 1 } });
+    const { verifier, challenge } = pkce();
+    const { code } = await authorize(cookie, client, challenge);
+    expect(await exchange(client, code, verifier)).to.have.status(200);
+    expect((await OAuthClient.findOne({ clientId: client.client_id }).lean()).expiresAt).to.equal(undefined);
+  });
+
   it('will not let one client spend another client code', async () => {
     const clientA = await registerClient();
     const clientB = await registerClient();

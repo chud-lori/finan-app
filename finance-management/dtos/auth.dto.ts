@@ -2,6 +2,15 @@ import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
 
 // The bound controllers/profile.js#updateIdentity already applies, so creation and update agree.
 const MAX_NAME_LENGTH = 100;
+const MAX_USERNAME_LENGTH = 100;
+// The longest address that can receive mail (RFC 5321). Also bounds the text used as a rate limit key.
+export const MAX_EMAIL_LENGTH = 254;
+
+// bcrypt reads 72 bytes and ignores the rest. Only for a new password: an older, longer one must still sign in.
+const MAX_PASSWORD_BYTES = 72;
+export const isPasswordTooLong = (password: unknown): boolean =>
+    typeof password === 'string' && Buffer.byteLength(password) > MAX_PASSWORD_BYTES;
+export const PASSWORD_TOO_LONG = `Password is too long. The limit is ${MAX_PASSWORD_BYTES} characters, and accented letters or emoji count as more than one.`;
 
 export class RegisterRequestDTO extends BaseRequestDTO {
     declare name: any;
@@ -27,14 +36,20 @@ export class RegisterRequestDTO extends BaseRequestDTO {
         }
         if (!this.username || typeof this.username !== 'string') {
             errors.push('Username is required and must be a string');
+        } else if (this.username.length > MAX_USERNAME_LENGTH) {
+            errors.push(`Username must be ${MAX_USERNAME_LENGTH} characters or fewer`);
         }
         if (!this.email || typeof this.email !== 'string') {
             errors.push('Email is required and must be a string');
         } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email.trim())) {
             errors.push('Email must be a valid email address');
+        } else if (this.email.length > MAX_EMAIL_LENGTH) {
+            errors.push(`Email must be ${MAX_EMAIL_LENGTH} characters or fewer`);
         }
         if (!this.password || typeof this.password !== 'string') {
             errors.push('Password is required and must be a string');
+        } else if (isPasswordTooLong(this.password)) {
+            errors.push(PASSWORD_TOO_LONG);
         }
         return errors;
     }
@@ -55,6 +70,8 @@ export class LoginRequestDTO extends BaseRequestDTO {
         const errors: string[] = [];
         if (!this.identifier || typeof this.identifier !== 'string') {
             errors.push('Username or email is required');
+        } else if (this.identifier.length > MAX_EMAIL_LENGTH) {
+            errors.push(`Username or email must be ${MAX_EMAIL_LENGTH} characters or fewer`);
         }
         if (!this.password || typeof this.password !== 'string') {
             errors.push('Password is required and must be a string');

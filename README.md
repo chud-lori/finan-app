@@ -24,7 +24,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Smart category suggestions** — predicts your most likely category based on time of day and past habits
 - **Past entries as you type**: start typing a description and pick one you used before to fill in its usual category too
 - **Inline editing** — fix transaction description or category directly in the dashboard table
-- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once. Rows you already have are skipped, so importing a file twice adds nothing
+- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once, up to 20,000 rows and 5 MB per file and 15 MB together. Rows you already have are skipped, so importing a file twice adds nothing
 - **CSV export** — download your full transaction history at any time
 - **Full timezone support** — records each transaction in the timezone it was made
 
@@ -80,7 +80,7 @@ Built-in financial planning tools, no external apps needed:
 | Insights | Cash Flow (safe-to-spend before next income plus month-end spend against budget), anomaly detection (seasonal- and lumpy-category aware — an expected Ramadan/Lebaran or social-spending spike isn't flagged), an insight feed ranked by how much money is at stake (changes are measured over two complete 30-day windows rather than a part-finished month, stated in currency rather than as percentages, amounts too small to change your month are left out, and a category you only buy from occasionally is never accused of running above a "pace"), spending explainability, smart category classification, category management (rename / delete), optional envelope-lite group budgets (soft caps per essential / discretionary / savings / social), and dismissable insights — mark a category's insight as expected or unhelpful and it stops repeating, with a "hidden insights" list to bring any of them back. Savings & investment visibility: investing logged as a savings-group expense is treated as saved (not spent) across savings rate, 50/30/20 and anomaly baselines |
 | Recommendation | Planning tools: data-connected 50/30/20, net-worth tracking, tax estimator, windfall planner, zakat estimator, and more, plus a Seasonal Radar heads-up before a month in which you spent more in the past, with a suggested set-aside. A Ramadan and Lebaran reminder that needs no history is off until you turn it on |
 | Analytics → Custom range | Any custom date range (income/expense summary + breakdown) — folded into Analytics as a tab (no separate Reports page) |
-| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, list what is tagged, and set an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
+| Projects | What one trip, renovation or medical episode actually cost, across every category it touched. Tag transactions by date range or individually, list what is tagged, take an entry out of the project without deleting it, and set an optional budget. Spending stays in its own categories and months: a project is a view over the ledger, not a second copy of it |
 | Profile | Financial identity, year in review, currency & format preferences, CSV import/export, danger zone |
 | Year in review | Full-screen story with music, built from your own totals, with a text view, a picture and a video to save. Needs at least 3 complete months |
 | Settings | Theme toggle, change password, logout all devices, delete account |
@@ -107,7 +107,8 @@ Built-in financial planning tools, no external apps needed:
 - **CSRF-resistant API** — JSON-only body parser + CORS origin allow-list. Cross-site form posts can't reach the API
 - **CORS** — restricted to the frontend origin with `credentials: true`
 - **Security headers** — `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`
-- **Input sanitization** — HTML tags and null bytes stripped from all transaction fields
+- **Input sanitization** — HTML tags and null bytes stripped from descriptions and categories when adding, editing and importing
+- **No caching of API responses**: every `/api` reply is sent with `Cache-Control: no-store`
 - **Rate limiting** — IP-based for auth endpoints, user-based for authenticated routes; correctly bound to the real client IP behind the reverse proxy
 - **PII-scrubbed error reporting**: Sentry error and timing reports pass through one filter that drops passwords, email addresses, identifiers, cookies and auth headers before any payload leaves the process. The frontend hides link secrets and cookies the same way, and the browser reports errors only, with no session recording
 - **No PII in login logs**: the user-supplied email/username is never logged on failure; only the resolved user id is logged on success

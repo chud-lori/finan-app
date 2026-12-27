@@ -28,6 +28,7 @@ const {
     MAX_DESCRIPTION_LENGTH,
     MAX_CATEGORY_LENGTH,
     MAX_AMOUNT,
+    sanitizeText,
     AddTransactionRequestDTO,
     AddTransactionResponseDTO,
     GetTransactionsResponseDTO,
@@ -419,27 +420,32 @@ const patchTransaction = async (req, res) => {
 
         const update = {};
         if (description !== undefined) {
-            if (typeof description !== 'string' || !description.trim()) {
+            const cleaned = sanitizeText(description);
+            if (typeof cleaned !== 'string' || !cleaned) {
                 return res.status(400).json(BaseResponseDTO.error('description must be a non-empty string'));
             }
             // findOneAndUpdate skips schema validators, so the cap has to be checked here too.
-            if (description.trim().length > MAX_DESCRIPTION_LENGTH) {
+            if (cleaned.length > MAX_DESCRIPTION_LENGTH) {
                 return res.status(400).json(BaseResponseDTO.error(`description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer`));
             }
-            update.description = description.trim();
+            update.description = cleaned;
         }
         if (category !== undefined) {
-            if (typeof category !== 'string' || !category.trim()) {
+            const exists = (name) => Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(name)}$`, 'i') } }).lean();
+            const typed = typeof category === 'string' ? category.trim() : '';
+            // As typed first: a name stored before names were cleaned can hold a tag.
+            const isStored = typed && typed.length <= MAX_CATEGORY_LENGTH && await exists(typed);
+            const name = isStored ? typed : sanitizeText(typed);
+            if (!name) {
                 return res.status(400).json(BaseResponseDTO.error('category must be a non-empty string'));
             }
-            if (category.trim().length > MAX_CATEGORY_LENGTH) {
+            if (name.length > MAX_CATEGORY_LENGTH) {
                 return res.status(400).json(BaseResponseDTO.error(`category must be ${MAX_CATEGORY_LENGTH} characters or fewer`));
             }
-            const catExists = await Category.findOne({ user: req.user.id, name: { $regex: new RegExp(`^${escapeRegex(category.trim())}$`, 'i') } }).lean();
-            if (!catExists) {
-                return res.status(400).json(BaseResponseDTO.error(`Category "${category}" not found`));
+            if (!isStored && !await exists(name)) {
+                return res.status(400).json(BaseResponseDTO.error(`Category "${name}" not found`));
             }
-            update.category = category.trim().toLowerCase();
+            update.category = name.toLowerCase();
         }
 
         if (amount !== undefined) {
@@ -818,13 +824,21 @@ const getPastDescriptions = async (req, res, next) => {
 // so the real header has to be found before parsing or every column key is wrong.
 const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
 
+const MAX_IMPORT_ROWS = 20_000;
+const MAX_ROW_BYTES = 64 * 1024;
+// Larger pieces were no faster and doubled peak memory on a file of blank lines.
+const PIECE_LENGTH = 4 * 1024;
+
 const stripPreamble = (text) => {
-    const lines = text.split(/\r?\n/);
-    const headerAt = lines.findIndex((line) => {
+    // Lines and their line breaks take turns, so what comes before the header can be measured.
+    const parts = text.split(/(\r?\n)/, 2 * MAX_IMPORT_ROWS);
+    const headerAt = parts.findIndex((line) => {
+        if (line.length > MAX_ROW_BYTES) return false;
         const cells = line.toLowerCase().split(',').map((c) => c.replace(/"/g, '').trim());
         return HEADER_HINTS.filter((h) => cells.includes(h)).length >= 2;
     });
-    return headerAt > 0 ? lines.slice(headerAt).join('\n') : text;
+    if (headerAt <= 0) return text;
+    return text.slice(parts.slice(0, headerAt).join('').length).replace(/\r\n/g, '\n');
 };
 
 // A failed row costs one message, so an all-invalid file would otherwise return one per row.
@@ -836,15 +850,45 @@ const pushError = (results, message) => {
     else results.errorsOmitted = (results.errorsOmitted || 0) + 1;
 };
 
-const parseCsvBuffer = (buffer) => {
-    return new Promise((resolve, reject) => {
-        const rows = [];
-        Readable.from(stripPreamble(buffer.toString('utf8')))
-            .pipe(csv())
-            .on('data', (row) => rows.push(row))
-            .on('end', () => resolve(rows))
-            .on('error', reject);
-    });
+// Cuts only at line breaks: csv-parser misreads a doubled quote that falls across two pieces.
+const inPieces = function* (text) {
+    const lineBreak = /\n|\r(?!\n)/g;
+    let start = 0;
+    while (start < text.length) {
+        lineBreak.lastIndex = start + PIECE_LENGTH;
+        const end = lineBreak.exec(text) ? lineBreak.lastIndex : text.length;
+        yield text.slice(start, end);
+        start = end;
+    }
+};
+
+const refuseFile = (file, problem) =>
+    Object.assign(new Error(`"${file.originalname}" ${problem} Nothing was imported.`), { statusCode: 400 });
+
+const isBlank = (row) => Object.values(row).every((cell) => !cell.trim());
+
+// Yields each row with its number in the file. Blank rows are left out but still numbered.
+const readCsvRows = async function* (file) {
+    // csv-parser turns a whole piece into rows before handing over the first, so pieces keep the row limit effective.
+    const parser = Readable.from(inPieces(stripPreamble(file.buffer.toString('utf8')))).pipe(csv({ maxRowBytes: MAX_ROW_BYTES }));
+    let count = 0;
+    let rowNum = 1; // the header
+    try {
+        for await (const row of parser) {
+            rowNum++;
+            // A file of blank lines has millions, so other requests get a turn.
+            if (rowNum % MAX_IMPORT_ROWS === 0) await new Promise(resolve => setImmediate(resolve));
+            if (isBlank(row)) continue;
+            if (++count > MAX_IMPORT_ROWS) break;
+            yield { row, rowNum };
+        }
+    } catch (err) {
+        logger.warn(`Import CSV: could not read a file: ${err.message}`);
+        throw refuseFile(file, `has a row over ${MAX_ROW_BYTES / 1024} KB, which is too long to read. A missing closing quote can cause this.`);
+    }
+    if (count > MAX_IMPORT_ROWS) {
+        throw refuseFile(file, `has more than ${MAX_IMPORT_ROWS.toLocaleString('en-US')} rows. Split it into smaller files.`);
+    }
 };
 
 const TIME_FORMATS_IMPORT = [
@@ -893,9 +937,11 @@ const importedType = (raw) => {
 const shortCell = (text) => text.slice(0, 40);
 
 // Returns the fields to save, or { rowNum, error } for a row that cannot be used.
-const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
-    const description = (row['Title'] || row['Description'] || row['title'] || row['description'] || '').trim();
-    const category = (row['Category'] || row['category'] || '').trim().toLowerCase();
+const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency, storedCategories }) => {
+    const description = sanitizeText(row['Title'] || row['Description'] || row['title'] || row['description'] || '');
+    const categoryRaw = (row['Category'] || row['category'] || '').trim().toLowerCase();
+    // As written first: a name stored before names were cleaned can hold a tag.
+    const category = storedCategories.has(categoryRaw) ? categoryRaw : sanitizeText(categoryRaw);
     const amountRaw = row['Amount'] || row['amount'] || '0';
     const typeRaw = (row['Type'] || row['type'] || '').trim();
     const timeRaw = (row['Date & Time'] || row['Timestamp'] || row['Date'] || row['Time'] || row['date & time'] || row['time'] || '').trim();
@@ -943,7 +989,8 @@ const readImportRow = (row, rowNum, { fallbackTz, fallbackCurrency }) => {
 // The export writes whole seconds and quotes a leading = + - or @, and the import joins lines with \n, so none of these count.
 const wholeSecond = (time) => Math.floor(time.getTime() / 1000);
 const entryKey = ({ time, amount, currency, type, description }) => {
-    const text = description.trim().replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
+    // Cleaned here as well, because entries saved by older imports were not.
+    const text = sanitizeText(description).replace(/^'(?=[=+\-@])/, '').replace(/\r\n?/g, '\n');
     return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
 };
 
@@ -1045,6 +1092,7 @@ const importCsv = async (req, res, next) => {
         const fallbacks = {
             fallbackTz: validTz(req.body.userTimezone),
             fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
+            storedCategories: new Set(await Category.distinct('name', { user: user.id })),
         };
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
@@ -1122,20 +1170,23 @@ const importCsv = async (req, res, next) => {
         };
 
         try {
+            // Read once without keeping anything, so a file that is refused leaves the others unsaved too.
             for (const file of files) {
-                const rows = await parseCsvBuffer(file.buffer);
-                const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
+                for await (const _row of readCsvRows(file));
+            }
 
-                for (let i = 0; i < rows.length; i++) {
+            for (const file of files) {
+                const rows = [];
+                for await (const { row, rowNum } of readCsvRows(file)) {
                     // Reading dates is slow, so other requests get a turn between batches.
-                    if (i % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
-                    const rowNum = i + 2; // 1-indexed + header row
+                    if (rows.length % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
                     try {
-                        rows[i] = readImportRow(rows[i], rowNum, fallbacks);
+                        rows.push(readImportRow(row, rowNum, fallbacks));
                     } catch (rowErr) {
-                        rows[i] = { rowNum, error: rowErr.message };
+                        rows.push({ rowNum, error: rowErr.message });
                     }
                 }
+                const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
                 const inLedger = await countLedgerEntries(user.id, rows);
                 while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, results);
@@ -1163,7 +1214,7 @@ const importCsv = async (req, res, next) => {
         res.status(200).json(BaseResponseDTO.success('CSV import completed', { files: fileResults, ...totals }));
 
     } catch (error) {
-        logger.error(`Import CSV error: ${error.message}`);
+        if (error.statusCode === 400) return res.status(400).json(BaseResponseDTO.error(error.message));
         fail(res, error);
     } finally {
         importsRunning.delete(user.id);

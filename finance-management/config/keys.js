@@ -11,6 +11,9 @@ if (process.env.NODE_ENV === 'production') {
       process.exit(1);
     }
   }
+  if (process.env.SECRET_TOKEN.length < 32) {
+    console.warn('WARNING: SECRET_TOKEN is shorter than 32 characters. Create a longer one with: openssl rand -hex 32');
+  }
 }
 
 module.exports = {

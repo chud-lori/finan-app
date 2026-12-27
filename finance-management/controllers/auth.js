@@ -27,7 +27,10 @@ const {
     LoginRequestDTO,
     RegisterResponseDTO,
     AuthCheckResponseDTO,
-    BaseResponseDTO
+    BaseResponseDTO,
+    MAX_EMAIL_LENGTH,
+    PASSWORD_TOO_LONG,
+    isPasswordTooLong,
 } = require('../dtos/auth.dto');
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -87,7 +90,7 @@ const registerUser = async (req, res, next) => {
     const registerDTO = new RegisterRequestDTO(req.body);
     const validationErrors = registerDTO.validate();
     if (validationErrors.length > 0) {
-      return res.status(400).json(BaseResponseDTO.error('Validation failed', validationErrors));
+      return res.status(400).json(BaseResponseDTO.error(validationErrors[0], validationErrors));
     }
 
     // One reply for every conflict: naming the field that clashed confirms which
@@ -354,6 +357,7 @@ const changePassword = async (req, res) => {
     if (!newPassword || newPassword.length < 8) {
       return res.status(400).json(BaseResponseDTO.error('New password must be at least 8 characters'));
     }
+    if (isPasswordTooLong(newPassword)) return res.status(400).json(BaseResponseDTO.error(PASSWORD_TOO_LONG));
 
     const user = await User.findById(userId).select('password googleId');
     if (!user) return res.status(404).json(BaseResponseDTO.error('User not found'));
@@ -506,6 +510,7 @@ const forgotPassword = async (req, res) => {
   try {
     const rawEmail = (req.body.email || '').trim().toLowerCase();
     if (!rawEmail) return res.status(400).json(BaseResponseDTO.error('Email is required'));
+    if (rawEmail.length > MAX_EMAIL_LENGTH) return res.status(400).json(BaseResponseDTO.error(`Email must be ${MAX_EMAIL_LENGTH} characters or fewer`));
 
     // Per-email throttle, checked before the existence lookup so it can't leak account presence.
     const allowed = limiter.check(`forgot-pw:${rawEmail}`, 1, 10 * 60 * 1000);
@@ -539,6 +544,7 @@ const resetPassword = async (req, res) => {
     if (newPassword.length < 8) {
       return res.status(400).json(BaseResponseDTO.error('Password must be at least 8 characters'));
     }
+    if (isPasswordTooLong(newPassword)) return res.status(400).json(BaseResponseDTO.error(PASSWORD_TOO_LONG));
 
     const record = await PasswordReset.findOne({
       tokenHash: hashToken(token),
@@ -595,6 +601,7 @@ const resendVerification = async (req, res) => {
   try {
     const rawEmail = (req.body.email || '').trim().toLowerCase();
     if (!rawEmail) return res.status(400).json(BaseResponseDTO.error('Email is required'));
+    if (rawEmail.length > MAX_EMAIL_LENGTH) return res.status(400).json(BaseResponseDTO.error(`Email must be ${MAX_EMAIL_LENGTH} characters or fewer`));
 
     // Per-email throttle, checked before the existence lookup so it can't leak account presence.
     if (!limiter.check(`resend-verify:${rawEmail}`, 1, 10 * 60 * 1000)) return OK();

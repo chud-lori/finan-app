@@ -9,7 +9,7 @@ const User = require('../models/user.model');
 const { reportError } = require('../helpers/requestErrors');
 const { SECRET_TOKEN, FE_URL } = require('../config/keys');
 const {
-  CODE_TTL_MS, ISSUER, MCP_RESOURCE, SCOPES,
+  CLIENT_IDLE_MS, CODE_TTL_MS, ISSUER, MCP_RESOURCE, SCOPES,
   randomToken, hashToken, parseScope, verifyPkce,
   issueTokenPair, protectedResourceMetadata, authorizationServerMetadata,
   consentToken, verifyConsentToken,
@@ -360,12 +360,17 @@ const postToken = async (req, res) => {
   }
 };
 
+const MAX_REDIRECT_URIS = 10;
+const MAX_REDIRECT_URI_LENGTH = 2000;
 const HTTPS_OR_LOCALHOST = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)([:/]|$))/;
 
 const postRegister = async (req, res) => {
   try {
     const redirectUris = Array.isArray(req.body.redirect_uris) ? req.body.redirect_uris : [];
     if (!redirectUris.length) return tokenError(res, 400, 'invalid_redirect_uri', 'redirect_uris is required');
+    if (redirectUris.length > MAX_REDIRECT_URIS || redirectUris.some(uri => uri?.length > MAX_REDIRECT_URI_LENGTH)) {
+      return tokenError(res, 400, 'invalid_redirect_uri', `At most ${MAX_REDIRECT_URIS} redirect URIs of ${MAX_REDIRECT_URI_LENGTH} characters each`);
+    }
     if (!redirectUris.every(uri => typeof uri === 'string' && HTTPS_OR_LOCALHOST.test(uri))) {
       return tokenError(res, 400, 'invalid_redirect_uri', 'Redirect URIs must be https, or localhost for development');
     }
@@ -381,6 +386,7 @@ const postRegister = async (req, res) => {
       redirectUris,
       scopes: parseScope(req.body.scope),
       registered: 'dynamic',
+      expiresAt: new Date(Date.now() + CLIENT_IDLE_MS),
     });
 
     return res.status(201).json({
