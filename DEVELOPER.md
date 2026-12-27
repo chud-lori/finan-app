@@ -48,7 +48,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Frontend testing | Playwright E2E |
 | Smart insights | `finance-management/services/ml/` — zero-dep JS modules: keyword + TF-IDF classifier, median/MAD anomaly detector, month-end spend forecast, gated recurring/subscription detector |
 | Container | Docker + Docker Compose |
-| CI/CD | GitHub Actions → GHCR → Watchtower (auto-deploy) |
+| CI/CD | GitHub Actions → GHCR → deploy over SSH |
 
 ---
 
@@ -1196,7 +1196,7 @@ Copy `.env.example` → `.env` and fill in values:
 
 ```env
 NODE_ENV=development
-PORT=3000
+PORT=3001
 HOST=0.0.0.0
 DB_URI=mongodb://localhost:27017/finan
 SECRET_TOKEN=your_jwt_secret_here
@@ -1224,7 +1224,7 @@ NEXT_PUBLIC_SENTRY_DSN=<optional>
 | Node.js | 22 | Frontend (Next.js still uses Node) |
 | npm | 10 | Frontend |
 | MongoDB | 7 | Backend |
-| Docker | 24 | Container deployment |
+| Docker | 25 | Container deployment (`start_interval` in the health check) |
 | Docker Compose | v2 | Container deployment |
 
 ### 1. Start MongoDB
@@ -1248,11 +1248,11 @@ mongosh --eval "rs.initiate()"
 cd finance-management
 cp docker.env.template .env   # fill in values
 bun install
-bun run dev                   # bun --watch, http://localhost:3000
+bun run dev                   # bun --watch, http://localhost:3001
 # or: make dev-be
 ```
 
-Swagger UI (non-production): `http://localhost:3000/api-docs`
+Swagger UI (non-production): `http://localhost:3001/api-docs`
 
 ### 3. Frontend
 
@@ -1260,7 +1260,7 @@ Swagger UI (non-production): `http://localhost:3000/api-docs`
 cd finance-management-fe
 # create .env.local — see above
 npm install
-npm run dev                   # http://localhost:3001
+npm run dev                   # http://localhost:3000
 # or: make dev-fe
 ```
 
@@ -1286,7 +1286,6 @@ make down    # stop everything
 | `finan-mongo-init` | `mongo:7` | — | — | — (exits after init) |
 | `finan-be` | `ghcr.io/.../finan-app-backend` | 3000 | **3001** | 512 MB |
 | `finan-fe` | `ghcr.io/.../finan-app-frontend` | 3000 | **3000** | 256 MB |
-| `finan-watchtower` | `containrrr/watchtower` | — | — | 64 MB |
 
 MongoDB is capped at 256 MB WiredTiger cache (`--wiredTigerCacheSizeGB 0.25`) to prevent it consuming all RAM on a small VPS.
 
@@ -1298,7 +1297,7 @@ Mongo runs with `--auth` and `--keyFile /etc/mongo/keyfile`. The keyfile is what
 - `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` are required. Compose fails to parse without them rather than starting an unauthenticated database, which is the one failure mode worth being loud about.
 - Mongo receives them as `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`. The image's entrypoint drops `--auth`, `--keyFile` and `--replSet` for the one-off startup that creates this user, and skips the whole step on a non-empty `/data/db`, so an existing deployment is unaffected.
 - `mongo-init` reads the same two variables from its environment rather than from its command line, so `docker inspect finan-mongo-init --format '{{.Config.Cmd}}'` holds variable names and no credential. Without them its `rs.status()` fails and `backend`'s `depends_on` never clears.
-- The `mongo` healthcheck stays a plain `db.adminCommand('ping')`, which MongoDB allows before authentication.
+- The `mongo` healthcheck is a plain `db.adminCommand('ping')`, which MongoDB allows before authentication. It runs every 5 seconds while the container boots and every 60 seconds after that, because each check starts a full `mongosh`. It connects to `mongo` rather than `localhost`, so the temporary server that creates the root user on a first boot does not count as ready.
 
 To rotate the password, change it in MongoDB with `changeUserPassword` on the `admin`
 database, update `MONGO_ROOT_PASSWORD` in the host's `.env`, then `docker compose up -d mongo`.
@@ -1306,24 +1305,27 @@ Confirm with `getUser(...).roles` which user actually holds root first: a user s
 `admin` database can still hold narrowly scoped roles, so `authSource=admin` in `DB_URI` does
 not mean the application connects as root.
 
-### Watchtower auto-deploy
+### Deploy over SSH
 
-Watchtower polls GHCR every 300 seconds (`WATCHTOWER_POLL_INTERVAL`). Only containers with label `com.centurylinklabs.watchtower.enable=true` are watched (backend, frontend). On a new `:latest` image, Watchtower pulls and recreates the container in-place.
+The last job in `cd.yml` logs in to the server and runs, in `/opt/finan-app`:
 
-The GHCR packages are private, so every poll needs registry credentials. Watchtower reads them from `$DOCKER_CONFIG/config.json`, which means `DOCKER_CONFIG` must name a **directory**: compose mounts the host's `/root/.docker/config.json` at `/config/config.json` and sets `DOCKER_CONFIG: /config`. Before that fix it was set to the file itself, so the resolved path was `/config.json/config.json`, Watchtower queried the registry anonymously, took a 401 on every manifest request and skipped the container instead of erroring. The symptom was silence: correct labels, correct interval, container never cycled, and every deploy needed a manual `docker compose pull`.
+1. `docker compose pull backend frontend`
+2. `docker compose up -d --wait --wait-timeout 120 backend`, which passes only once `/ready` answers
+3. the same for the frontend, with 60 seconds. It has no health check, so this only proves the container is running
+4. `docker image prune -f`
 
-**The deployed `/opt/finan-app/docker-compose.yml` is maintained by hand**, and CD never touches it (see [CI/CD pipeline](#cicd-pipeline)). Merging the repo-side fix therefore does **not** fix production. Edit the same two lines on the server, then recreate the container:
+The first command that fails stops the script and fails the job. After a failed backend wait, the new backend container is still there (restarting or unhealthy), the frontend keeps running its previous version, and no image is pruned. Compose has already replaced the old backend by then, so the API stays down until you fix or roll back. Every image is also tagged with its commit, so a rollback is one line on the server:
 
 ```bash
-# In /opt/finan-app/docker-compose.yml, watchtower service:
-#   volumes:     - /root/.docker/config.json:/config/config.json:ro
-#   environment: DOCKER_CONFIG: /config
 cd /opt/finan-app
-docker compose up -d watchtower
-docker logs --tail 50 finan-watchtower | grep -iE "401|unauthorized|credential|denied"
+IMAGE_TAG=<full commit hash> docker compose up -d --no-deps --wait --wait-timeout 120 backend
 ```
 
-The credentials have to exist as well. `/root/.docker/config.json` must be the file written by `docker login ghcr.io` with a `read:packages` PAT, not an empty `{}` and not the directory Docker auto-creates when a bind-mount source is missing.
+Use a commit that changed `finance-management/`, since only those have a backend image. The next deploy goes back to `latest`.
+
+The job reads four repository secrets: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER` and `DEPLOY_SSH_KEY`. The GHCR packages are private, so the deploy user on the server needs a `docker login ghcr.io` with a `read:packages` token.
+
+**The deployed `/opt/finan-app/docker-compose.yml` is maintained by hand**, and CD never touches it. Merging a change to the file in this repository does not change production: make the same edit on the server, then run `docker compose up -d`. The rollback line needs the server's file to use `${IMAGE_TAG:-latest}` as this one does.
 
 ---
 
@@ -1337,11 +1339,11 @@ The credentials have to exist as well. `/root/.docker/config.json` must be the f
 # → ./backups/finan-YYYYMMDD-HHMMSSZ.tar.gz
 
 # Or pull from a remote server to your laptop in one shot:
-./scripts/backup.sh --from root@vps.example:/root/finan-app
+./scripts/backup.sh --from root@vps.example:/opt/finan-app
 # Same output path, but on your laptop.
 ```
 
-The script uses `mongodump`'s live archive stream — no container downtime needed. `.env` keys matching `SECRET|TOKEN|PASSWORD|KEY|CLIENT_ID|DSN` are replaced with `<redacted>` so the tarball is safe to `scp` around. Non-secret keys (`DB_URI`, URLs, `FROM_EMAIL`) are preserved.
+The script uses `mongodump`'s live archive stream — no container downtime needed. It logs in with the root user the mongo container was started with. In `.env`, only a short list of plain settings keeps its value (`NODE_ENV`, the public URLs, the sender addresses, `MONGO_ROOT_USER`, `IMAGE_TAG`). Every other value becomes `<redacted>`, `DB_URI` included because it holds the database password, and comments are dropped. `docker-compose.yml` is copied as it is, so keep secrets out of it.
 
 ### What's in the tarball
 
@@ -1367,13 +1369,13 @@ Each run:
 
 `Persistent=true` on the timer means a run missed while the host was down fires at the next boot.
 
-Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup.env.example`). All are optional:
+Settings live in `/etc/finan-backup.env` (template: `scripts/mongo-backup/backup.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `MONGO_CONTAINER` | `finan-mongo` | Container that runs mongod |
 | `MONGO_DB` | `finan` | Database to dump |
-| `MONGO_BACKUP_URI` | empty (no auth) | Connection string once Mongo has auth, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
+| `MONGO_BACKUP_URI` | empty (no login) | **Required with this compose file**, because its Mongo needs a login. Connection string, e.g. `mongodb://backup:<password>@localhost:27017/?authSource=admin&directConnection=true`. No database in the path; percent-encode special characters in the password. It reaches mongodump through a config file on stdin, so it never appears in `ps` or the journal |
 | `BACKUP_DIR` | `/var/backups/finan` | Where dumps land on the host |
 | `BACKUP_RETENTION_DAYS` | `14` | Local dumps older than this many days are deleted |
 | `BACKUP_RCLONE_REMOTE` | empty (local only) | rclone destination, e.g. `r2:finan-backups` |
@@ -1398,6 +1400,12 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now finan-backup.timer
 ```
 
+The dump needs a database user. Create one that can only read for backups and put it in `MONGO_BACKUP_URI`. Open a root shell with `sudo docker exec -it finan-mongo mongosh -u <root user> --authenticationDatabase admin`, which asks for the password, then:
+
+```js
+db.getSiblingDB('admin').createUser({ user: 'backup', pwd: passwordPrompt(), roles: ['backup'] })
+```
+
 To update later, repeat the `scp` and the first two `install` lines, then `sudo systemctl daemon-reload`.
 
 #### Run it manually and verify
@@ -1410,24 +1418,36 @@ systemctl list-timers finan-backup.timer           # NEXT should be 03:00 WIB
 sudo ls -lh /var/backups/finan/
 ```
 
+Reading a dump back needs the root login, which the mongo container already holds. Paste this function into the server shell first. The restore steps below use it too:
+
+```bash
+finan_restore() {
+  sudo docker exec -i finan-mongo bash -c '
+    exec mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --authenticationDatabase admin \
+      --config <(printf "password: \"%s\"\n" "$MONGO_INITDB_ROOT_PASSWORD") --archive --gzip "$@"' _ "$@"
+}
+```
+
 Check that the newest dump is readable and lists the expected collections. `--dryRun` writes nothing:
 
 ```bash
 F=$(sudo sh -c 'ls -t /var/backups/finan/finan-*.archive.gz | head -1')
 sudo gzip -t "$F" && echo gzip ok
-sudo cat "$F" | sudo docker exec -i finan-mongo mongorestore --archive --gzip --dryRun --verbose 2>&1 | grep 'found collection'
+sudo cat "$F" | finan_restore --dryRun --verbose 2>&1 | grep 'found collection'
 ```
 
 #### Restore
 
-`--drop` replaces every `finan.*` collection with the dump's contents. Stop the backend first so nothing writes mid-restore:
+`--drop` replaces every `finan.*` collection with the dump's contents. Stop the backend first so nothing writes mid-restore. Define `finan_restore` from the section above, then:
 
 ```bash
 F=/var/backups/finan/finan-YYYYMMDD-HHMMSSZ.archive.gz
 cd /opt/finan-app && sudo docker compose stop backend
-sudo cat "$F" | sudo docker exec -i finan-mongo mongorestore --archive --gzip --drop --nsInclude='finan.*'
+sudo cat "$F" | finan_restore --drop --nsInclude='finan.*'     # last line should say 0 document(s) failed
 sudo docker compose start backend
 ```
+
+Rehearsed on 27 December 2026 on a throwaway MongoDB 7.0 with a login and invented data: a dump from each script was restored, one over damaged data and one into an empty database with a different root password, and the database hash matched the original both times.
 
 To restore an off-site copy, fetch it first with `sudo rclone copy r2:finan-backups/finan-YYYYMMDD-HHMMSSZ.archive.gz /var/backups/finan/` and use the same commands.
 
@@ -1462,36 +1482,34 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 1. **Take a fresh backup just before the move:**
    ```bash
    ssh root@vpsA
-   cd /root/finan-app
+   cd /opt/finan-app
    ./scripts/backup.sh
    exit
    ```
 2. **Pull the tarball to your laptop:**
    ```bash
    # From your laptop
-   scp root@vpsA:/root/finan-app/backups/finan-*.tar.gz ~/finan-migration/
+   scp root@vpsA:/opt/finan-app/backups/finan-*.tar.gz ~/finan-migration/
    ```
 3. **(Optional) Stop accepting new writes** if data consistency matters more than uptime — `docker compose stop backend` on VPS A. Otherwise leave it running and accept that the few minutes of writes after the backup may be lost.
 
 #### Phase B — On VPS B (the fresh target)
 
-4. **Provision the VPS** with enough resources to match the [2 GB constraint](#docker-compose-full-stack) (mongo 1G + backend 512M + frontend 256M + watchtower 64M = ~2 GB stack ceiling). Ubuntu 22.04 LTS or 24.04 LTS works.
+4. **Provision the VPS** with enough resources to match the [2 GB constraint](#docker-compose-full-stack) (mongo 1G + backend 512M + frontend 256M = 1.75 GB stack ceiling). Ubuntu 22.04 LTS or 24.04 LTS works.
 5. **Install Docker + Compose:**
    ```bash
    curl -fsSL https://get.docker.com | sh
    # Compose is bundled with the modern docker-ce package — verify:
    docker compose version
    ```
-6. **Authenticate to GHCR** so Docker (and Watchtower) can pull the private `ghcr.io/chud-lori/finan-app-*` images. Generate a GitHub PAT with `read:packages` scope at https://github.com/settings/tokens, then:
+6. **Authenticate to GHCR** so Docker can pull the private `ghcr.io/chud-lori/finan-app-*` images. Generate a GitHub PAT with `read:packages` scope at https://github.com/settings/tokens, then:
    ```bash
    echo "<your-pat>" | docker login ghcr.io -u <your-github-username> --password-stdin
-   # Watchtower reads /root/.docker/config.json (the file `docker login` just wrote);
-   # the compose mount `/root/.docker/config.json:/config/config.json:ro` handles the rest.
    ```
 7. **Clone the repo:**
    ```bash
-   cd /root
-   git clone https://github.com/chud-lori/finance-management.git finan-app
+   cd /opt                       # the deploy job expects /opt/finan-app
+   git clone https://github.com/chud-lori/finan-app.git
    cd finan-app
    ```
 8. **Extract the backup and restore `.env`:**
@@ -1499,29 +1517,33 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
    mkdir -p /tmp/finan-restore
    tar -xzf ~/finan-migration/finan-YYYYMMDD-HHMMSSZ.tar.gz -C /tmp/finan-restore
    cp /tmp/finan-restore/env.redacted .env
-   # Hand-fill every <redacted> value:
-   #   SECRET_TOKEN, RESEND_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
-   #   NEXT_PUBLIC_GOOGLE_CLIENT_ID, SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN
-   nano .env
+   nano .env                     # hand-fill every <redacted> value
    ```
-9. **Boot mongo only and wait for it to be healthy:**
+   `MONGO_ROOT_PASSWORD` becomes the root password of the new database, so it can be a new one (`openssl rand -hex 24`). Delete the `DB_URI` line to connect as root, or fill it in and create its user in step 10: database users are not part of the dump.
+9. **Boot mongo only and wait until it accepts writes:**
    ```bash
-   docker compose up -d mongo mongo-init
-   until docker exec finan-mongo mongosh --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1; do sleep 1; done
+   make keyfile                  # Mongo does not start without it (apt-get install make)
+   docker compose up -d --wait mongo
+   docker compose up mongo-init  # prints "replica set initiated"
+   until docker exec finan-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; do sleep 1; done
    ```
-10. **Restore the database:**
+10. **Restore the database.** Define `finan_restore` from [Run it manually and verify](#run-it-manually-and-verify), then:
     ```bash
-    docker exec -i finan-mongo mongorestore --archive --gzip --drop --nsInclude='finan.*' \
-      < /tmp/finan-restore/finan.archive.gz
+    finan_restore --drop --nsInclude='finan.*' < /tmp/finan-restore/finan.archive.gz
     ```
     `--drop` is destructive — it wipes existing `finan.*` collections before restoring. On a fresh VPS there's nothing to drop, but if you're re-running the restore for any reason, double-check you're on the right host.
+
+    If `DB_URI` names its own user, create it now in the same kind of root shell as in [Install on the server](#install-on-the-server):
+    ```js
+    db.getSiblingDB('admin').createUser({ user: '<user>', pwd: passwordPrompt(), roles: [{ role: 'readWrite', db: 'finan' }] })
+    ```
 11. **Bring up the rest of the stack:**
     ```bash
     docker compose up -d
     ```
 12. **Smoke test locally on the VPS** (before touching DNS):
     ```bash
-    curl -s http://localhost:3001/ -w '\n%{http_code}\n'        # backend health
+    curl -s http://localhost:3001/ready -w '\n%{http_code}\n'   # backend and its database
     curl -s http://localhost:3000/ -o /dev/null -w '%{http_code}\n'  # frontend
     docker compose ps                                          # all services healthy
     docker compose logs --tail 50 backend                      # no errors
@@ -1551,7 +1573,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 - **Cloudflare WAF rules**: per-zone, follow the domain — no action needed.
 - **TLS certificates**: terminated at Cloudflare, also follows the domain.
 - **GHCR rate limits**: anonymous pulls are limited; the `docker login` in step 6 raises your quota.
-- **Watchtower's docker config**: the file at `/root/.docker/config.json` is created by `docker login` (step 6). If it's missing, Watchtower silently fails to pull and you'll never get auto-deploys.
+- **Deploy target**: point the `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER` and `DEPLOY_SSH_KEY` repository secrets at the new server, or the next merge deploys to the old one.
 
 ---
 
@@ -2347,11 +2369,11 @@ The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance
 
 Two workflows in `.github/workflows/`:
 
-**`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. CI installs Bun via `oven-sh/setup-bun@v1`.
+**`ci.yml`** — runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
 
-**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. Watchtower on the server polls GHCR every 300s and recreates the labelled containers, provided its GHCR credentials resolve (see [Watchtower auto-deploy](#watchtower-auto-deploy)).
+**`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. The deploy job then restarts the server over SSH and fails if the backend does not become ready (see [Deploy over SSH](#deploy-over-ssh)).
 
-**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — those changes require a manual `git pull` + `docker compose up -d` on the server.
+**Important:** Changing `docker-compose.yml` or other root-level files does **not** trigger an image rebuild — the server keeps its own copy of the compose file, so make the same edit there and run `docker compose up -d`.
 
 ---
 
