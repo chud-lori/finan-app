@@ -1,5 +1,6 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
+import useEscape from '@/components/useEscape';
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
                       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -30,6 +31,8 @@ export default function MonthCalendarPicker({ value, onChange, placeholder = 'Se
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
+  useEscape(open, () => setOpen(false), btnRef);
+
   const handleOpen = () => {
     if (!open && value) setViewYear(selYear);
     if (!open && btnRef.current) {
@@ -59,6 +62,7 @@ export default function MonthCalendarPicker({ value, onChange, placeholder = 'Se
       <button
         ref={btnRef}
         type="button"
+        aria-expanded={open}
         onClick={handleOpen}
         className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-sm transition-all focus:outline-none focus:ring-2 focus:ring-teal-500 ${
           open
@@ -92,6 +96,7 @@ export default function MonthCalendarPicker({ value, onChange, placeholder = 'Se
               type="button"
               onClick={() => setViewYear(y => y - 1)}
               disabled={viewYear <= 2000}
+              aria-label="Previous year"
               className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -105,6 +110,7 @@ export default function MonthCalendarPicker({ value, onChange, placeholder = 'Se
               type="button"
               onClick={() => setViewYear(y => y + 1)}
               disabled={viewYear >= currentYear}
+              aria-label="Next year"
               className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -1,5 +1,7 @@
 // The figures behind the year-in-review story. Numbers only: the frontend writes the sentences.
 
+import { toCents } from '../../helpers/toCents';
+
 const STANDOUT_OVER_SECOND = 1.05;
 const EXCEPTION_OVER_USUAL = 1.3;
 const EVEN_RANGE = 0.25;
@@ -57,7 +59,6 @@ interface StoryInput extends StoryExtras {
   netWorth: { start?: number | null; end?: number | null };
 }
 
-const round = (n: number): number => Math.round(n);
 const sumOf = (rows: MonthSnap[], field: 'income' | 'expense' | 'txCount'): number =>
   rows.reduce((acc, m) => acc + (m[field] || 0), 0);
 
@@ -95,7 +96,7 @@ const causeOf = (top: MonthSnap, others: MonthSnap[], rise: number) => {
     const excess = amount - median(others.map((m) => categoryIn(m, category)));
     if (!best || excess > best.excess) best = { category, amount, excess };
   }
-  return best && best.excess > rise / 2 ? { category: best.category, amount: round(best.amount) } : null;
+  return best && best.excess > rise / 2 ? { category: best.category, amount: toCents(best.amount) } : null;
 };
 
 export const findStandout = (months: MonthSnap[]) => {
@@ -105,8 +106,8 @@ export const findStandout = (months: MonthSnap[]) => {
   if (!top || !second || usual <= 0 || top.expense < second.expense * STANDOUT_OVER_SECOND) return null;
   return {
     yearMonth: top.yearMonth,
-    amount: round(top.expense),
-    usual: round(usual),
+    amount: toCents(top.expense),
+    usual: toCents(usual),
     cause: causeOf(top, ranked.slice(1), top.expense - usual),
   };
 };
@@ -126,15 +127,15 @@ export const pickLabel = (months: MonthSnap[], run: number) => {
     : share >= REGULAR_SHARE ? 'regular_saver'
       : run >= CAREFUL_RUN_DAYS ? 'careful_recorder'
         : even ? 'even_spender' : null;
-  return key && { key, monthsAhead, low: round(low), high: round(high), leavesOut };
+  return key && { key, monthsAhead, low: toCents(low), high: toCents(high), leavesOut };
 };
 
-const inSeries = (m: MonthSnap) => ({ yearMonth: m.yearMonth, income: round(m.income), expense: round(m.expense) });
+const inSeries = (m: MonthSnap) => ({ yearMonth: m.yearMonth, income: toCents(m.income), expense: toCents(m.expense) });
 
 export const buildYearStory = (input: StoryInput) => {
   const { year, months, priorMonths, categories, netWorth } = input;
-  const income = round(sumOf(months, 'income'));
-  const expense = round(sumOf(months, 'expense'));
+  const income = toCents(sumOf(months, 'income'));
+  const expense = toCents(sumOf(months, 'expense'));
   const run = longestRun(input.loggedDays || []);
   const invested = (input.invested || []).filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
   const most = categories.reduce<CategoryTotal | null>(
@@ -143,36 +144,36 @@ export const buildYearStory = (input: StoryInput) => {
   return {
     income,
     expense,
-    kept: income - expense,
+    kept: toCents(income - expense),
     txCount: sumOf(months, 'txCount'),
     longestRun: run,
-    otherSpending: Math.max(expense - input.topCategories.reduce((acc, c) => acc + c.total, 0), 0),
+    otherSpending: toCents(Math.max(expense - input.topCategories.reduce((acc, c) => acc + c.total, 0), 0)),
     mostRecorded: most ? { category: most.category, count: most.count || 0 } : null,
     standout: findStandout(months),
     invested: invested.length ? {
-      amount: round(invested.reduce((acc, c) => acc + c.total, 0)),
-      categories: invested.map((c) => ({ category: c.category, total: round(c.total) })),
+      amount: toCents(invested.reduce((acc, c) => acc + c.total, 0)),
+      categories: invested.map((c) => ({ category: c.category, total: toCents(c.total) })),
     } : null,
     netWorth: netWorth.end == null ? null : {
-      start: netWorth.start == null ? null : round(netWorth.start),
-      end: round(netWorth.end),
+      start: netWorth.start == null ? null : toCents(netWorth.start),
+      end: toCents(netWorth.end),
     },
     projects: (input.projects || [])
       .filter((p) => p.spent > 0)
       .sort((a, b) => b.spent - a.spent)
       .slice(0, LISTED)
-      .map((p) => ({ ...p, spent: round(p.spent) })),
+      .map((p) => ({ ...p, spent: toCents(p.spent) })),
     goals: (input.goals || [])
       .filter((g) => g.target > 0)
       .sort((a, b) => Number(b.reached) - Number(a.reached) || b.saved / b.target - a.saved / a.target)
       .slice(0, LISTED),
     prior: priorMonths && {
       year: year - 1,
-      income: round(sumOf(priorMonths, 'income')),
-      expense: round(sumOf(priorMonths, 'expense')),
+      income: toCents(sumOf(priorMonths, 'income')),
+      expense: toCents(sumOf(priorMonths, 'expense')),
       months: priorMonths.map(inSeries),
       topCategories: input.priorCategories.slice(0, PRIOR_CATEGORIES)
-        .map((c) => ({ category: c.category, total: round(c.total) })),
+        .map((c) => ({ category: c.category, total: toCents(c.total) })),
     },
     label: pickLabel(months, run),
   };

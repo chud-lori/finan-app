@@ -5,6 +5,7 @@ const Transaction = require('../models/transaction.model');
 const { estimateZakat } = require('../helpers/zakat');
 
 const validTz = require('../helpers/validTz');
+const { fail } = require('../helpers/requestErrors');
 
 const getZakat = async (req, res) => {
     const userId   = req.user.id;
@@ -46,7 +47,7 @@ const getZakat = async (req, res) => {
             },
         });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to estimate zakat' });
+        return fail(res, err, 'Failed to estimate zakat');
     }
 };
 

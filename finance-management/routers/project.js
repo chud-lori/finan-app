@@ -4,6 +4,7 @@ const authenticateJWT = require('../middleware/authJWT');
 const limiter = require('../middleware/rateLimit');
 const {
     listProjects,
+    listProjectTransactions,
     createProject,
     updateProject,
     deleteProject,
@@ -12,6 +13,8 @@ const {
 } = require('../controllers/project');
 
 router.get('/', authenticateJWT, limiter.byUser(60), listProjects);
+
+router.get('/:id/transactions', authenticateJWT, limiter.byUser(60), listProjectTransactions);
 
 router.post('/', authenticateJWT, limiter.byUser(30), createProject);
 

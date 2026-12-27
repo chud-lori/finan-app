@@ -4,6 +4,7 @@ const { expect } = require('chai');
 const server = require('./server');
 const Snapshot = require('../models/snapshot.model');
 const NetWorthSnapshot = require('../models/netWorthSnapshot.model');
+const MLInsight = require('../models/mlinsight.model');
 
 chai.use(chaiHttp);
 
@@ -46,6 +47,17 @@ describe('Money Recap Integration Tests', () => {
     expect(res.body.data.tiles).to.be.an('array').that.is.not.empty;
     const net = res.body.data.tiles.find(t => t.key === 'net');
     expect(net.value).to.equal(4_000_000);
+  });
+
+  it('says nothing about unusual purchases, whose check covers only the running month', async () => {
+    for (const yearMonth of ['2026-06', '2026-07']) {
+      await Snapshot.create({ user: userId, yearMonth, income: 900, expense: 500, txCount: 4, byCategory: [{ category: 'food', total: 500, count: 4 }] });
+    }
+    await MLInsight.create({ user: userId, yearMonth: '2026-07', generatedAt: new Date(), txCountSnapshot: 4, anomalyCount: 3 });
+
+    const res = await chai.request(server).get('/api/transaction/recap?month=2026-07').set('Cookie', authCookie);
+    expect(res.body.data.tiles.map(t => t.key)).to.not.include('anomalies');
+    expect(res.body.data.narrative.join(' ')).to.not.include('unusual');
   });
 
   it('reports not-enough-history for a month with no prior snapshot', async () => {

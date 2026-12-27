@@ -7,6 +7,7 @@ const server = require('./server');
 
 const Category = require('../models/category.model');
 const Goal = require('../models/goal.model');
+const MLInsight = require('../models/mlinsight.model');
 const Snapshot = require('../models/snapshot.model');
 const Transaction = require('../models/transaction.model');
 
@@ -122,5 +123,28 @@ describe('Nudges say what is true', () => {
 
         await Goal.create({ user: userId, description: cta.prefill.name, price: cta.prefill.target });
         expect(byId(await getNudges(cookie), 'seasonal_lookahead')).to.equal(undefined);
+    });
+
+    it('counts unusual purchases from the running month only', async () => {
+        const { cookie, userId } = await register('unusual');
+        const row = (monthsAgo, anomalyCount) => MLInsight.create({
+            user: userId, yearMonth: moment.tz(TZ).startOf('month').subtract(monthsAgo, 'months').format('YYYY-MM'),
+            generatedAt: new Date(), txCountSnapshot: 1, anomalyCount,
+        });
+        await row(1, 4);
+        expect(byId(await getNudges(cookie), 'ml_anomaly')).to.equal(undefined);
+        await row(0, 2);
+        expect(byId(await getNudges(cookie), 'ml_anomaly').title).to.contain('2 unusual');
+    });
+
+    it('names a one-off purchase as the reason its category is high, not the month', async () => {
+        const { cookie, userId } = await register('oneoff');
+        for (const monthsAgo of [1, 2, 3]) await log(userId, 'expense', 100, 'fashion', monthsAgo);
+        await log(userId, 'expense', 900, 'rent');
+        await log(userId, 'expense', 400, 'fashion');
+
+        const nudge = byId(await getNudges(cookie), 'overspend_fashion');
+        expect(nudge.title).to.equal('One fashion purchase put fashion above its usual');
+        expect(nudge.body).to.not.contain('this month above');
     });
 });

@@ -1,4 +1,5 @@
 'use client';
+import Dialog from '@/components/Dialog';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { SkeletonLine } from '@/components/Skeleton';
 
@@ -8,18 +9,9 @@ export default function TransactionDrilldownModal({ title, subtitle, transaction
   const txns = transactions ?? [];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
-      onClick={onClose}
-      role="presentation"
-    >
-      <div
-        className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col"
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
+    <Dialog onClose={onClose} closeOnBackdrop aria-label={title}
+      className="mt-auto mb-4 sm:my-auto max-w-lg backdrop:bg-black/40 backdrop:backdrop-blur-sm">
+      <div className="max-h-[80vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 gap-3">
           <div className="min-w-0">
             <h3 className="font-semibold text-gray-900 truncate capitalize">{title}</h3>
@@ -71,6 +63,6 @@ export default function TransactionDrilldownModal({ title, subtitle, transaction
 
         {footer && <div className="px-5 py-3 border-t border-gray-100">{footer}</div>}
       </div>
-    </div>
+    </Dialog>
   );
 }

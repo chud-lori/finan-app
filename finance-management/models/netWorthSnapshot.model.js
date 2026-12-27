@@ -11,7 +11,6 @@ const NetWorthSnapshotSchema = new Schema({
 }, { timestamps: true });
 
 NetWorthSnapshotSchema.index({ user: 1, yearMonth: 1 }, { unique: true });
-NetWorthSnapshotSchema.index({ user: 1, yearMonth: -1 });
 
 const NetWorthSnapshot = mongoose.model('NetWorthSnapshot', NetWorthSnapshotSchema);
 module.exports = NetWorthSnapshot;

@@ -102,6 +102,24 @@ describe('helpers/seasonalRadar', () => {
             expect(ahead.suggestedSetAside).to.equal(null);
         });
 
+        it('without the calendar, skips a season the user never spent more in', () => {
+            const flat = buildSnapshots([2026], 1000, 7, 1000);
+            expect(lookAhead(flat, { year: 2027, month: 1 }, 2, { calendar: false })).to.equal(null);
+        });
+
+        it('without the calendar, still finds a rise one month later', () => {
+            // March 2027 is on the calendar but was flat for this user; April was not.
+            const snaps = buildSnapshots([2026], 1000, 4, 3000);
+            expect(lookAhead(snaps, { year: 2027, month: 2 }, 2, { calendar: false }).monthName).to.equal('April');
+        });
+
+        it('reads the past season even though it fell in other months', () => {
+            // The season covers February and March in 2027 and moves to January and February in 2028.
+            const snaps = buildSnapshots([2027], 1000, 3, 3000);
+            const ahead = lookAhead(snaps, { year: 2027, month: 12 }, 1, { calendar: false });
+            expect(ahead).to.include({ monthName: 'January', ownRise: true, suggestedSetAside: null });
+        });
+
         it('returns null when nothing seasonal is coming up', () => {
             const snaps = buildSnapshots([2025, 2026], 1_000_000, 3, 3_000_000);
             // Now July → Aug/Sep, neither a spike nor on the Hijri calendar

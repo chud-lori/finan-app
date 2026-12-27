@@ -5,6 +5,7 @@ const GroupBudget = require('../models/groupBudget.model');
 
 const validTz = require('../helpers/validTz');
 const { toCents } = require('../helpers/toCents');
+const { fail } = require('../helpers/requestErrors');
 const CAPPABLE = GroupBudget.CAPPABLE_GROUPS;
 
 // Same name→group join as getGroupSummary, kept local so the two features stay independent.
@@ -49,14 +50,14 @@ const getGroupBudgets = async (req, res) => {
 
         const groups = CAPPABLE.map(g => {
             const cap   = capByGroup[g] ?? null;
-            const spent = Math.round(totals[g] || 0);
+            const spent = toCents(totals[g] || 0);
             const pct   = cap && cap > 0 ? Math.round((spent / cap) * 100) : null;
             return {
                 group:     g,
                 cap,
                 spent,
                 pct,
-                remaining: cap != null ? Math.round(cap - spent) : null,
+                remaining: cap != null ? toCents(cap - spent) : null,
                 over:      cap != null ? spent > cap : false,
             };
         });
@@ -70,7 +71,7 @@ const getGroupBudgets = async (req, res) => {
             },
         });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to load group budgets' });
+        return fail(res, err, 'Failed to load group budgets');
     }
 };
 
@@ -107,7 +108,7 @@ const setGroupBudget = async (req, res) => {
         );
         return res.json({ status: 1, data: { group, cap: rounded } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to set group budget' });
+        return fail(res, err, 'Failed to set group budget');
     }
 };
 

@@ -2,6 +2,9 @@ const crypto  = require('crypto');
 const jwt     = require('jsonwebtoken');
 const { SECRET_TOKEN } = require('../config/keys');
 const Session = require('../models/session.model');
+const { fail } = require('../helpers/requestErrors');
+
+const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
 
 const authenticateJWT = async (req, res, next) => {
     const token = req.cookies?.token;
@@ -19,15 +22,17 @@ const authenticateJWT = async (req, res, next) => {
     let session;
     try {
         session = await Session.findOne({ tokenHash }).lean();
-    } catch {
-        return res.status(500).json({ message: 'Auth check failed' });
+    } catch (error) {
+        return fail(res, error, 'Auth check failed');
     }
 
     if (!session) {
         return res.status(403).json({ message: 'Session expired. Please log in again.' });
     }
 
-    Session.updateOne({ _id: session._id }, { lastSeen: new Date() }).catch(() => {});
+    if (!session.lastSeen || Date.now() - session.lastSeen.getTime() > LAST_SEEN_THROTTLE_MS) {
+        Session.updateOne({ _id: session._id }, { lastSeen: new Date() }).catch(() => {});
+    }
 
     req.user      = decoded;
     req.token     = token;          // used by logout to find & delete this session
