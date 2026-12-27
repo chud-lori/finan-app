@@ -295,9 +295,10 @@ export default function DashboardPage() {
   };
 
   const startEdit = (t) => {
-    if (!projects) loadProjects();
+    loadProjects();
     setEditingId(t.id || t._id);
     setEditValues({
+      id:          t.id || t._id,
       description: t.description,
       category:    t.category,
       amount:      t.amount,
@@ -318,8 +319,7 @@ export default function DashboardPage() {
       const res = await tagProjectTransactions(to, { transactionIds: [id] });
       if (!res.data?.tagged) throw new Error('Transaction not found');
     } else {
-      // 404 means it already left the project, on another device or in a try whose answer was lost.
-      await untagProjectTransaction(from, id).catch(err => { if (err.status !== 404) throw err; });
+      await untagProjectTransaction(from, id);
     }
     patchRow(id, { project: to || null });
   };
@@ -349,7 +349,7 @@ export default function DashboardPage() {
     let projectSaved = false;
     setEditSaving(true);
     try {
-      // The project goes first: it moves no figures, so if it fails the form stays open with nothing half saved.
+      // The project goes first: it moves no figures, so if it fails no other edit has been sent.
       if (projectChanged) {
         await moveToProject(id, original?.project, editValues.project);
         projectSaved = true;
@@ -365,8 +365,16 @@ export default function DashboardPage() {
       }
     } catch (err) {
       const reason = err.message || 'Failed to update transaction';
-      toast(projectSaved ? `The project is saved, but your other edits are not. ${reason}`
-        : projectChanged ? 'Could not change the project, so nothing was saved. Try again.' : reason, 'error');
+      if (projectChanged && !projectSaved) {
+        // The change may have reached the server, or another device made one, so read the entry again before the next try.
+        const saved = (await load())?.find(t => (t.id || t._id) === id);
+        const moved = !editValues.project && err.status === 404;
+        if (moved && saved) setEditValues(v => (v.id === id ? { ...v, project: saved.project ?? '' } : v));
+        toast(moved ? 'This entry is no longer in that project. Check its project and save again. No other edit was saved.'
+          : 'Could not confirm the project change. No other edit was saved. Try again.', 'error', 7000);
+      } else {
+        toast(projectSaved ? `The project is saved, but your other edits are not. ${reason}` : reason, 'error');
+      }
     } finally {
       setEditSaving(false);
     }
@@ -406,6 +414,7 @@ export default function DashboardPage() {
         type: typeFilter === 'all' ? undefined : typeFilter,
       });
       if (thisLoad === latestLoad.current) setData({ ...res.data, month });
+      return res.data?.transactions;
     } catch (err) {
       if (thisLoad === latestLoad.current) setError(err.message);
     } finally {
@@ -702,7 +711,7 @@ export default function DashboardPage() {
                             ))}
                           </select>
                         </div>
-                        <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects} className="text-base py-2"
+                        <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects}
                           value={editValues.project} onChange={project => setEditValues(v => ({ ...v, project }))} />
                         <div className="flex gap-2">
                           <button onClick={() => saveEdit(tid)} disabled={editSaving}
@@ -814,7 +823,7 @@ export default function DashboardPage() {
                                     <option key={c} value={c.toLowerCase()}>{toTitleCase(c)}</option>
                                   ))}
                                 </select>
-                                <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects} className="py-1 max-w-20 lg:max-w-36"
+                                <ProjectField projects={projects} failed={projectsFailed} onRetry={loadProjects} stacked
                                   value={editValues.project} onChange={project => setEditValues(v => ({ ...v, project }))} />
                               </div>
                             ) : (

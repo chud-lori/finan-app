@@ -1675,7 +1675,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/csvPreview.test.js` | The import preview finds the header under the title block our own export writes |
 | `lib/nudgeDismissals.test.js` | A hidden nudge returns next month, and two users of one browser do not share it |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
-| `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, and a failed project load |
+| `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, a lost reply, a move on another device, a failed project load, and the row's width |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
@@ -2050,7 +2050,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | POST | `/api/projects/:id/tag` | 30/min | ✓ | Tag by `{ transactionIds }` (max 500) or `{ from, to }`, never both. Send `?tz=IANA` with the range form or the day boundaries are read as UTC |
 | DELETE | `/api/projects/:id/tag/:txId` | 30/min | ✓ | Untag one transaction |
 
-The dashboard's edit form sets one entry's project through these two calls, before the `PATCH` for the other fields and without it when only the project changed. A project moves no figures, so if its call fails nothing else has been saved.
+The dashboard's edit form sets one entry's project through these two calls, before the `PATCH` for the other fields and without it when only the project changed. A project moves no figures, so if its call fails no other edit has been sent. The form then reads the list again before the next try, because the change may have been saved without a reply or made on another device. A 404 on removal means the entry has moved, and is reported as that.
 
 ### Insight dismissals
 
