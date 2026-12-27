@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const InsightDismissal = require('../models/insightDismissal.model');
 const cache = require('../helpers/cache');
-const logger = require('../helpers/logger');
+const { fail } = require('../helpers/requestErrors');
 const {
     DismissInsightRequestDTO,
     InsightDismissalResponseDTO,
@@ -22,8 +22,7 @@ const listDismissals = async (req, res) => {
             dismissals: docs.map(doc => new InsightDismissalResponseDTO(doc)),
         }));
     } catch (error) {
-        logger.error(`List insight dismissals error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -57,8 +56,7 @@ const dismissInsight = async (req, res) => {
             dismissal: new InsightDismissalResponseDTO(dismissal),
         }));
     } catch (error) {
-        logger.error(`Dismiss insight error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 
@@ -76,8 +74,7 @@ const restoreInsight = async (req, res) => {
         cache.invalidateUser(req.user.id);
         res.status(200).json(BaseResponseDTO.success('Insight restored', { id: removed._id }));
     } catch (error) {
-        logger.error(`Restore insight error: ${error.message}`);
-        res.status(500).json(BaseResponseDTO.error('Internal server error'));
+        return fail(res, error);
     }
 };
 

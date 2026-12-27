@@ -274,6 +274,7 @@ describe('Unhandled errors in a request', () => {
 
   it('covers the middleware and routers of the real app', async () => {
     const cookie = await signIn();
+    await Session.updateMany({}, { lastSeen: new Date(0) });
     const original = Session.updateOne;
     Session.updateOne = () => { throw new Error('private detail'); };
     let res;

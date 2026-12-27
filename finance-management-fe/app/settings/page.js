@@ -1,7 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AuthGuard from '@/components/AuthGuard';
 import { Card } from '@/components/SectionCard';
@@ -19,8 +18,8 @@ import {
   revokeConnector,
   deleteAccount,
 } from '@/lib/api';
+import { clearSession } from '@/lib/clearSession';
 import { timeAgo } from '@/lib/format';
-import { useCurrency } from '@/components/CurrencyContext';
 
 function DeleteModal({ username, onCancel, onConfirmed }) {
   const [input,   setInput]   = useState('');
@@ -112,8 +111,6 @@ function DeleteModal({ username, onCancel, onConfirmed }) {
 }
 
 export default function SettingsPage() {
-  const router = useRouter();
-  const { clearCurrency } = useCurrency();
 
   const [profile,      setProfile]      = useState(null);
   const [profileFailed, setProfileFailed] = useState(false);
@@ -180,11 +177,7 @@ export default function SettingsPage() {
       await changePassword({ currentPassword: pwForm.current, newPassword: pwForm.next });
       setPwMsg({ ok: true, text: 'Password changed. Please log in again.' });
       setPwForm({ current: '', next: '', confirm: '' });
-      setTimeout(() => {
-        try { localStorage.removeItem('username'); } catch {}
-        clearCurrency();
-        router.replace('/login');
-      }, 1500);
+      setTimeout(clearSession, 1500);
     } catch (err) {
       setPwMsg({ ok: false, text: err.message || 'Failed to change password' });
     } finally {
@@ -198,9 +191,7 @@ export default function SettingsPage() {
     setLogoutAllError(null);
     try {
       await logoutAllDevices();
-      try { localStorage.removeItem('username'); } catch {}
-      clearCurrency();
-      router.replace('/login');
+      clearSession();
     } catch (e) {
       setLogoutAllError(e.message || 'Failed to sign out all devices');
       setLogoutAllLoading(false);
@@ -235,12 +226,6 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDeleteConfirmed = () => {
-    try { localStorage.removeItem('username'); } catch {}
-    clearCurrency();
-    router.replace('/login');
-  };
-
   const user        = profile?.user || {};
   const hasPassword = profile?.account?.hasPassword !== false;
 
@@ -250,7 +235,7 @@ export default function SettingsPage() {
         <DeleteModal
           username={user.username || ''}
           onCancel={() => setShowDeleteModal(false)}
-          onConfirmed={handleDeleteConfirmed}
+          onConfirmed={() => clearSession()}
         />
       )}
       {showLogoutAllConfirm && (

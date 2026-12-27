@@ -41,7 +41,7 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Error monitoring | Sentry (`@sentry/node` + `@sentry/nextjs`) |
 | File upload | Multer (`upload.array` for multi-file CSV) |
 | Rate limiting | Custom in-process sliding-window (no Redis dependency) |
-| Logging | Winston + Morgan (JSON access log + daily-rotate file) |
+| Logging | Winston + Morgan, one line per request, console only. Docker keeps and rotates the output |
 | Testing | Mocha + Chai + mongodb-memory-server |
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
@@ -101,8 +101,7 @@ finan-app/                          ← monorepo root
 │   │   └── emailVerification.model.js
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
-│   │   ├── rateLimit.js            ← sliding-window limiter (byIp / byUser)
-│   │   └── log.js                  ← Morgan request logger
+│   │   └── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   ├── dtos/
 │   │   ├── base.dto.js
 │   │   ├── transaction.dto.js      ← request validation + sanitizeText()
@@ -128,7 +127,7 @@ finan-app/                          ← monorepo root
 │   │   ├── merchantKey.js         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.js     ← computeFinancialHealth() — 0-100 score from 4 pillars
 │   │   ├── cache.js                ← in-process request cache
-│   │   ├── requestErrors.js        ← sends a rejected handler to the Express error handler, generic JSON 500
+│   │   ├── requestErrors.js        ← rejected handlers, fail() for caught errors, reportAndExit() for a crash
 │   │   └── logger.js               ← Winston logger
 │   ├── config/
 │   │   ├── db.js                   ← Mongoose connection (maxPoolSize 10)
@@ -263,7 +262,7 @@ Express
   │    ├─ SHA-256 hashes the token
   │    ├─ Looks up Session document by tokenHash
   │    ├─ Returns 403 if session not found (revoked or expired)
-  │    └─ Attaches req.user, req.token, req.sessionId; fires lastSeen update
+  │    └─ Attaches req.user, req.token, req.sessionId; updates lastSeen at most every 5 minutes
   ├─ Rate limiter (sliding-window, byUser)
   ├─ Controller handler
   │    ├─ Reads/writes MongoDB via Mongoose
@@ -292,7 +291,7 @@ req.cookies.token
     → SHA-256 hash
     → Session.findOne({ tokenHash })
         not found → 403 (revoked or expired)
-        found     → attach req.user; fire lastSeen update (non-blocking)
+        found     → attach req.user; update lastSeen at most every 5 minutes (non-blocking)
 ```
 
 **Revocation paths:**
@@ -329,7 +328,7 @@ req.cookies.token
 
 A database leak therefore cannot be replayed against the auth endpoints — every consumer-side handler SHA-256s the user-supplied token before `findOne`. The schema migration helper at `helpers/migrateTokenIndexes.js` drops the legacy `token_1` unique index on first startup after this change is deployed.
 
-The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by both request loggers and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in `middleware/log.js`, in the Morgan stream in `app.js`, and to `event.request.url` in Sentry's `beforeSend`. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
+The password-reset token reaches the backend in a POST body, but the email-verification token is a path parameter of `GET /api/auth/verify-email/:token`, so it would otherwise be written verbatim by the request log and reported to Sentry. `helpers/redactUrl.js#redactUrl` rewrites any `/verify-email/<segment>` to `/verify-email/[redacted]`, and it is applied in the Morgan stream in `app.js` and to the request address in Sentry reports. It matches the path pattern rather than the route, so moving the endpoint does not reopen the leak.
 
 ---
 
@@ -530,7 +529,7 @@ Collection: sessions
 | `device.os` | String | | |
 | `device.ip` | String | | |
 | `createdAt` | Date | default now | |
-| `lastSeen` | Date | default now | updated fire-and-forget on each request |
+| `lastSeen` | Date | default now | updated in the background, at most every 5 minutes |
 | `expiresAt` | Date | required, TTL index | MongoDB auto-deletes after expiry |
 
 **Indexes:** `{ tokenHash: 1 }` unique, `{ user: 1 }`, `{ expiresAt: 1 }` (TTL)
@@ -1577,6 +1576,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `ledgerEntries.integration.test.js` | Manual Other group kept, stable paging and its index, refused entries create no category, midnight suggestions |
 | `csvAmountParsing.integration.test.js` | CSV amount separators: decimal vs thousands, rejected values |
+| `errorReporting.integration.test.js` | A failed request is logged, reported once and answered with a generic 500; unreadable values get a 400; reports are flushed on shutdown |
 | `requestErrors.integration.test.js` | Input types on the token, authorize, category and group budget routes, text length limits, and the generic 500 for an unhandled error |
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
@@ -1616,6 +1616,8 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/spendingCalendar.test.js` | Spending-calendar day bucketing (per-transaction timezone), month-boundary fetch window across east/west zones, weekday alignment for both `weekStartsOn` values, savings-group exclusion and its failure path, intensity scaling |
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
+| `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
@@ -2186,6 +2188,16 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 An empty list means the user has no entries at all. Only then does the form show the currency picker, which saves through `PATCH /api/profile/preferences`. A failed request shows neither.
 
+### Ending a session in the browser
+
+`lib/clearSession.js` is the only way out: log out, log out everywhere, a changed password, a deleted account, and a refused request in `lib/api.js`. It removes what was saved for the person (name, currency settings, dismissed banners), keeps what belongs to the device (theme), and opens the login page with a full load so nothing stays in memory for the next person. A new `localStorage` key that is not tied to an account id belongs in its list. It does not remove `last_export_at_*`, or the backup reminder would call every returning user late.
+
+The session cookie is HttpOnly, so only the server can end the session. `lib/useLogout.js` leaves the page only when the server confirms, or answers 401 or 403. Otherwise it stays and says the user is still signed in.
+
+### Email verification needs a press
+
+Opening `/verify-email/<token>` changes nothing. The address is confirmed by the button on the page, because mail scanners open links too.
+
 ### A failed session check is not a logout
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
@@ -2368,9 +2380,13 @@ Two separate Sentry projects:
 | Backend (Express) | `@sentry/node` | `SENTRY_DSN` | Runtime — add to `.env`, recreate container |
 | Frontend (Next.js) | `@sentry/nextjs` | `NEXT_PUBLIC_SENTRY_DSN` | **Build-time** — set as GitHub Actions variable, triggers on next image build |
 
-**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` also calls `Sentry.captureException()`. `beforeSend` drops the `authorization`, `cookie` and `set-cookie` headers, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer — verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
+**Backend:** `Sentry.init()` runs before all other imports in `app.js`, guarded by `NODE_ENV === 'production' && SENTRY_DSN`. `Sentry.setupExpressErrorHandler(app)` registered after all routes. `uncaughtException` and `unhandledRejection` report through `helpers/requestErrors.js#reportAndExit`, which waits up to 2 seconds for the report to leave before it exits. A controller that catches an error answers with `fail(res, error, message)` from the same file: the reason goes to the log and Sentry with the route pattern and the user id, the client gets only `message`, and a value Mongoose cannot read as an id, date or number is answered with a 400 instead. Code that shapes its own reply, such as the MCP controller, calls `reportError()`. `cleanReport` runs on error reports and on timing reports (`beforeSend`, `beforeSendTransaction`). It drops the `authorization`, `cookie`, `set-cookie` and `referer` headers and the parsed cookies, replaces any `SCRUB_KEYS` field in the body or query string with `[redacted]`, and redacts the token segment of `request.url`. The body and the query string need **different** scrubbers: `scrub()` mutates an object in place, which a query string cannot be, so `scrubQueryString()` parses it with `URLSearchParams` and the result is reassigned onto the event. Passing a string to `scrub()` is a silent no-op. Bun runtime is supported by `@sentry/node` via its Node compatibility layer, verify AsyncLocalStorage-based request context still tags errors with `req.user.id` after any future SDK upgrade.
 
-**Frontend:** `sentry.client.config.js` initialises Session Replay (5% of sessions, 100% on error). `instrumentation.js` initialises the server SDK via the Next.js instrumentation hook.
+**Frontend server:** `instrumentation.js` initialises the SDK via the Next.js instrumentation hook. Every event and trace passes through `lib/redactEvent.js`, which hides the secrets in reset, verification and unsubscribe links, in addresses and in the router's state header, and drops cookies and authorization headers.
+
+**Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser and server events use the same redaction, which also removes everything after `?` or `#` in an address. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
+
+A new link that carries a secret needs its path or query name in `lib/redactEvent.js`.
 
 ---
 

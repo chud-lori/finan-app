@@ -5,6 +5,7 @@ const Transaction = require('../models/transaction.model');
 const Snapshot = require('../models/snapshot.model');
 const { classifyCategories } = require('../helpers/categoryClassifier');
 const cache = require('../helpers/cache');
+const { fail } = require('../helpers/requestErrors');
 const validTz = require('../helpers/validTz');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
@@ -36,7 +37,7 @@ const classifyAll = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { classified: ops.length, total: names.length } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Classification failed' });
+        return fail(res, err, 'Classification failed');
     }
 };
 
@@ -103,7 +104,7 @@ const getGroupSummary = async (req, res) => {
             },
         });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to compute group summary' });
+        return fail(res, err, 'Failed to compute group summary');
     }
 };
 
@@ -132,7 +133,7 @@ const setCategoryGroup = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: updated._id, name: updated.name, group: updated.group } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to update category group' });
+        return fail(res, err, 'Failed to update category group');
     }
 };
 
@@ -145,7 +146,7 @@ const listCategories = async (req, res) => {
             .lean();
         return res.json({ status: 1, data: { categories: cats } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to fetch categories' });
+        return fail(res, err, 'Failed to fetch categories');
     }
 };
 
@@ -172,7 +173,7 @@ const deleteCategory = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, name: cat.name } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to delete category' });
+        return fail(res, err, 'Failed to delete category');
     }
 };
 
@@ -215,7 +216,7 @@ const renameCategory = async (req, res) => {
         cache.invalidateUser(userId);
         return res.json({ status: 1, data: { _id: id, oldName: cat.name, name: newName } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to rename category' });
+        return fail(res, err, 'Failed to rename category');
     }
 };
 
@@ -256,7 +257,7 @@ const repairTypes = async (req, res) => {
 
         return res.json({ status: 1, data: { updated } });
     } catch (err) {
-        return res.status(500).json({ status: 0, message: 'Failed to repair category types' });
+        return fail(res, err, 'Failed to repair category types');
     }
 };
 
