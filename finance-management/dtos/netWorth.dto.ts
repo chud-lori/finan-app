@@ -1,7 +1,7 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
-import { toCents } from '../helpers/toCents';
 import { sanitizeText, MAX_RAW_TEXT_LENGTH } from './transaction.dto';
 import { ASSET_TYPES, LIABILITY_TYPES } from '../models/netWorth.model';
+import { toCents } from '../helpers/toCents';
 
 const MAX_ROWS   = 50;
 const MAX_LABEL  = 60;
