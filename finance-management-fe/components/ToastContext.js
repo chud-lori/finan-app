@@ -1,12 +1,14 @@
 'use client';
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 
 const ToastCtx = createContext(null);
+const ToastListCtx = createContext(null);
 
 let _id = 0;
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const [openDialogs, setOpenDialogs] = useState(0);
   const timers = useRef({});
 
   const dismiss = useCallback((id) => {
@@ -23,10 +25,22 @@ export function ToastProvider({ children }) {
 
   return (
     <ToastCtx.Provider value={toast}>
-      {children}
-      <ToastContainer toasts={toasts} onDismiss={dismiss} />
+      <ToastListCtx.Provider value={{ toasts, dismiss, setOpenDialogs }}>
+        {children}
+      </ToastListCtx.Provider>
+      <ToastContainer toasts={openDialogs ? [] : toasts} onDismiss={dismiss} />
     </ToastCtx.Provider>
   );
+}
+
+/** Shows the messages inside an open dialog, because everything behind it is covered and inert. */
+export function DialogToasts() {
+  const { toasts, dismiss, setOpenDialogs } = useContext(ToastListCtx);
+  useLayoutEffect(() => {
+    setOpenDialogs(n => n + 1);
+    return () => setOpenDialogs(n => n - 1);
+  }, [setOpenDialogs]);
+  return <ToastContainer toasts={toasts} onDismiss={dismiss} />;
 }
 
 export function useToast() {
