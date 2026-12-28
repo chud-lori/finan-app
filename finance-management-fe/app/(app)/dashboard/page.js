@@ -16,6 +16,7 @@ import { useToast } from '@/components/ToastContext';
 import ConfirmModal from '@/components/ConfirmModal';
 import useEscape from '@/components/useEscape';
 import SwipeToDelete from '@/components/SwipeToDelete';
+import AskMoneyLink from '@/components/AskMoneyLink';
 import BannerSlot from '@/components/BannerSlot';
 import LoadFailed from '@/components/LoadFailed';
 
@@ -483,6 +484,8 @@ export default function DashboardPage() {
               <BudgetCard expense={expense} budget={budget} perDay={perDay} month={month} onSaved={load} />
             </div>
           )}
+
+          <AskMoneyLink />
 
           {/* Shortcuts to the pages the bottom bar has no room for. Hidden at md, where the desktop nav carries them. */}
           <div className="md:hidden grid grid-cols-2 gap-3 mb-6">

@@ -8,7 +8,8 @@ import {
 } from '@/lib/askAnswer';
 import { capitalizeFirst as cap, formatDay } from '@/lib/format';
 
-const EXAMPLES = ['How much did I spend on food in the last 3 months?', 'Did I spend more than last month?', 'What was my biggest expense this year?'];
+const EXAMPLES = ['Did I spend more than last month?', 'How much did I spend on food in the last 3 months?', 'What was my biggest expense this year?'];
+const FIELD = 'ask-question';
 const FIRST_ROWS = 5;
 
 const Heading = ({ children }) => <h3 className="text-sm font-semibold text-gray-800">{children}</h3>;
@@ -169,6 +170,10 @@ export default function AskMoney() {
 
   useEffect(() => { getAiStatus().then(res => setStatus(res.data)).catch(() => setStatus(null)); }, []);
 
+  // The homepage link lands here before the field exists.
+  const ready = Boolean(status?.available && status.enabled);
+  useEffect(() => { if (ready && window.location.hash === `#${FIELD}`) field.current?.focus(); }, [ready]);
+
   if (!status?.available) return null;
 
   // Only the newest request may change the screen.
@@ -207,25 +212,27 @@ export default function AskMoney() {
   };
 
   return (
-    <section aria-labelledby="ask-title" className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mb-6">
-      <h2 id="ask-title" className="text-base font-bold text-gray-900">Ask your money a question</h2>
+    <section aria-labelledby="ask-title" className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 sm:px-5 mb-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="ask-title" className="text-base font-bold text-gray-900">Ask your money a question</h2>
+        {status.enabled && status.limit !== null && (
+          <p className="text-xs text-gray-500 tabular-nums">{status.left} of {status.limit} questions left today{status.left === 0 && '. They come back tomorrow.'}</p>
+        )}
+      </div>
       {!status.enabled ? (
         <p className="mt-1 text-sm text-gray-600 leading-relaxed">
           Ask in your own words what you spent, when, or how often. It is off until you <Link href="/settings" className="font-medium text-teal-700 hover:underline">turn it on in Settings</Link>.
         </p>
       ) : (
         <>
-          <form onSubmit={ask} className="mt-3">
-            <label htmlFor="ask-question" className="block text-sm font-medium text-gray-700 mb-1.5">Your question</label>
-            <div className="flex flex-col sm:flex-row items-stretch gap-2">
-              <input ref={field} id="ask-question" value={question} onChange={e => setQuestion(e.target.value)} required minLength={3} maxLength={200} autoComplete="off"
+          <form onSubmit={ask} className="mt-2.5">
+            <label htmlFor={FIELD} className="sr-only">Your question</label>
+            <div className="flex items-stretch gap-2">
+              <input ref={field} id={FIELD} value={question} onChange={e => setQuestion(e.target.value)} required minLength={3} maxLength={200} autoComplete="off"
                 className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" />
               <button type="submit" aria-disabled={!!asking} className="px-5 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors">Ask</button>
             </div>
           </form>
-          {status.limit !== null && (
-            <p className="text-xs text-gray-500 mt-2 tabular-nums">{status.left} of {status.limit} questions left today{status.left === 0 && '. They come back tomorrow.'}</p>
-          )}
 
           <p role="status" className="sr-only">{news}</p>
           {error && <p role="alert" className="text-sm text-red-600 mt-4">{error}</p>}
@@ -239,12 +246,12 @@ export default function AskMoney() {
                     <span className="font-semibold text-gray-900">I can&apos;t answer that one.</span> I can add up, count, average or compare your own entries, or find the biggest, the latest or the top category.
                   </p>
                 )}
-                <p className="mt-4 text-xs text-gray-500">For example</p>
-                <ul className="mt-1.5 flex flex-col sm:flex-row sm:flex-wrap items-stretch gap-2">
+                {/* One row that scrolls sideways on a phone, so the card stays short. */}
+                <ul aria-label="Example questions" className="-mx-4 px-4 sm:mx-0 sm:px-0 py-1 mt-1.5 flex sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible">
                   {EXAMPLES.map(text => (
-                    <li key={text} className="flex">
+                    <li key={text} className="shrink-0">
                       <button type="button" onClick={() => { setQuestion(text); field.current?.focus(); }}
-                        className="w-full text-left px-3 py-2 pointer-coarse:min-h-11 rounded-xl border border-gray-200 text-sm text-gray-700 hover:bg-gray-50">{text}</button>
+                        className="px-3 py-1.5 pointer-coarse:min-h-11 rounded-xl border border-gray-200 text-xs text-gray-700 hover:bg-gray-50">{text}</button>
                     </li>
                   ))}
                 </ul>

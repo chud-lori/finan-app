@@ -2122,7 +2122,7 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | POST | `/api/ai/ask` | 10/min | ✓ | Body: `question` (3 to 200 characters), `tz`. Waits for the AI, at most 30 seconds. `{ status: answered or cannot, answer, limit, left }`. 409 `AI_OFF`, 429 `AI_LIMIT`, 502 `AI_FAILED`, 503 `AI_UNAVAILABLE` |
 | POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
 
-**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented.
+**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field.
 
 - **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
 - **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
