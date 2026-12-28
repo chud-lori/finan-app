@@ -69,6 +69,37 @@ const ask = async (page, question) => {
 };
 const card = (/** @type {import('@playwright/test').Page} */ page) => page.getByRole('region', { name: 'Ask your money a question' });
 
+const homeLink = (/** @type {import('@playwright/test').Page} */ page) => page.getByRole('link', { name: 'Ask your money a question' });
+/** @param {import('@playwright/test').Page} page */
+const noLink = async (page) => {
+  const answered = page.waitForResponse(/\/ai\/status/);
+  await page.goto('/dashboard');
+  await answered;
+  await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible();
+  await expect(homeLink(page)).toHaveCount(0);
+};
+
+test('the homepage link opens the field, ready to type', async ({ page }, info) => {
+  await serve(page, (_m, path) => (path === '/ai/status' ? status({}) : undefined));
+  await page.goto('/dashboard');
+  await expect(homeLink(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: info.outputPath('home.png') });
+  await homeLink(page).click();
+  await expect(page.getByLabel('Your question')).toBeFocused();
+  await expect(page.getByLabel('Your question')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('Food is your biggest category.')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const height = (await card(page).boundingBox())?.height ?? 0;
+  expect(height).toBeGreaterThan(80);
+  expect(height).toBeLessThan(200);
+  await page.screenshot({ path: info.outputPath('insights.png') });
+  // Opening Insights the normal way leaves the keyboard alone.
+  await page.goto('/insights');
+  await expect(page.getByLabel('Your question')).toBeVisible();
+  await expect(page.getByLabel('Your question')).not.toBeFocused();
+});
+
 test('AI is off at first, says what it sends, and turns on in Settings', async ({ page }, info) => {
   let enabled = false;
   /** @type {any[]} */
@@ -103,6 +134,7 @@ test('nothing about AI shows on a server without it', async ({ page }) => {
   await page.goto('/insights');
   await expect(page.getByText('Food is your biggest category.')).toBeVisible();
   await expect(card(page)).toHaveCount(0);
+  await noLink(page);
 });
 
 test('Insights points to Settings while AI is off', async ({ page }) => {
@@ -110,6 +142,7 @@ test('Insights points to Settings while AI is off', async ({ page }) => {
   await page.goto('/insights');
   await expect(card(page).getByRole('link', { name: 'turn it on in Settings' })).toHaveAttribute('href', '/settings');
   await expect(page.getByLabel('Your question')).toHaveCount(0);
+  await noLink(page);
 });
 
 for (const theme of ['light', 'dark']) {
