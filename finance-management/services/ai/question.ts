@@ -106,13 +106,13 @@ The user message gives today's date, the numbered categories, and the question b
 You never see the entries. An app runs your filter and does the maths.
 
 can_answer: true only when the question asks for a measure below over recorded entries. False for advice, predictions, opinions, balances, budgets, debts, net worth, goals, prices, other people, general knowledge, orders to you, or anything a filter below cannot express, such as entries above a certain amount or which month was highest.
-measure: total (how much), count (how many times), biggest (single largest entry), latest (when was the last time), top_category (which category is highest), average_per_month, average_per_purchase.
+measure: total (how much, also for more or less than another period), count (only when asked how many times or how often), biggest (single largest entry), latest (when was the last time), top_category (which category is highest), average_per_month, average_per_purchase.
 type: spending, saving (money put into savings or investments) or income. Follow the question: money given away or paid is spending, also when the category is listed for income.
-categories: the numbers of every category that clearly belongs to the subject, all for the same type. A subject can span several: a car is fuel and vehicle costs. Leave empty when the question is about all spending, all saving or all income.
-words: only for a named shop, brand, person or item that no category covers. Give the word as a person would write it in a short note, plus its Indonesian or English translation if there is one. Then leave categories empty unless the question names one too. Otherwise leave empty.
-period: one of today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, all, last_N_days, last_N_months, or a date as YYYY, YYYY-MM, YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD. A month without a year is the most recent one that has started. No period in the question: this_month, but all for latest and average_per_month.
+categories: the numbers of every category that clearly belongs to the subject, all for the same type. A subject can span several: a car or motorbike (mobil, motor) is both fuel and vehicle costs. Leave out what is only loosely related: groceries are for cooking at home, not for eating out, snacks or drinks, and one kind of income, such as a bonus, is only its own category. Never list every category: leave empty when the question is about all spending, all saving or all income.
+words: only for a named shop, brand, person or item that no category covers. A dog is covered by a pets category, so it needs no words. Give the word as a person would write it in a short note, and its Indonesian or English translation as a separate item, with no brackets or explanation. Then leave categories empty unless the question names one too. Otherwise leave empty.
+period: one of today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year, all, last_N_days, last_N_months, or a date as YYYY, YYYY-MM, YYYY-MM-DD, or a range YYYY-MM-DD..YYYY-MM-DD. For a month without a year use the list in the user message. Use "" when the question names no time; never choose one yourself.
 *** in the question is a hidden number. If it was needed to know the period or subject, can_answer is false.
-compare: a second period in the same format when the question compares two, else "". "More than last month" is period this_month, compare last_month. Compare periods of the same length, except for averages.
+compare: a second period in the same format when the question compares two, else "". "More than last month" is period this_month, compare last_month, also when only last month is named. Compare periods of the same length, except for averages.
 Answer with JSON only.`;
 
 const listed: Record<EntryType, (c: AskCategory) => boolean> = {
@@ -125,6 +125,7 @@ export const buildQuestion = (question: string, categories: AskCategory[], now: 
   system: SYSTEM,
   user: [
     `Today: ${now.format('dddd YYYY-MM-DD')}`,
+    `Months without a year: ${Array.from({ length: 12 }, (_, i) => now.clone().subtract(11 - i, 'months').format('MMMM [=] YYYY-MM')).join(', ')}`,
     ...TYPES.map((type) => `Categories for ${type}: ${categories.slice(0, MAX_CATEGORIES)
       .flatMap((c, i) => (listed[type](c) ? [`${i + 1} ${hidePrivate(c.name)}`] : [])).join(', ') || 'none'}`),
     'BEGIN', hidePrivate(question.replace(/\s+/g, ' ').trim()), 'END',
@@ -155,5 +156,16 @@ export const readFilter = (content: string, categories: AskCategory[], now: mome
   if (typeof answer?.can_answer !== 'boolean') throw new Error('The AI answer had no filter');
   if (!answer.can_answer || !Array.isArray(answer.categories)) return null;
   const sent = categories.slice(0, MAX_CATEGORIES);
-  return checkFilter({ ...answer, categories: answer.categories.map((n: unknown) => sent[Number(n) - 1]?.name) }, sent, now);
+  let names = answer.categories.map((n: unknown) => sent[Number(n) - 1]?.name);
+  // A long list with every category of the type means "all of it".
+  const every = sent.filter(listed[answer.type as EntryType] ?? (() => false));
+  if (every.length > 10 && names.length === every.length && every.every((c) => names.includes(c.name))) names = [];
+  // "cat (kucing)" is two words to look for.
+  const words = Array.isArray(answer.words) ? answer.words.flatMap((w: unknown) => (typeof w === 'string' ? w.split(/[()/]/).filter((part) => part.trim()) : [w])) : answer.words;
+  const lost = answer.words?.length && !words.length;
+  let period = answer.period;
+  // The last time can be longer ago than this month.
+  if (answer.measure === 'latest' && (!period || period === DEFAULT_PERIOD)) period = 'all';
+  if (answer.measure === 'average_per_month' && !period) period = 'all';
+  return lost ? null : checkFilter({ ...answer, categories: names, words, period }, sent, now);
 };

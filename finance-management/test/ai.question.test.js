@@ -43,6 +43,18 @@ describe('services/ai/question', () => {
         expect(read({ words: [' Netflix ', 'netflix', 5] }).words).to.deep.equal(['netflix']);
     });
 
+    it('decides the period, all categories and split words itself', () => {
+        expect(read({ period: '' }).period).to.equal('this_month');
+        for (const measure of ['latest', 'average_per_month']) expect(read({ measure, period: '' }).period).to.equal('all');
+        expect(read({ measure: 'latest', period: 'this_month' }).period).to.equal('all');
+        expect(read({ words: ['cat (kucing)', 'a/b shop'] }).words).to.deep.equal(['cat', 'kucing', 'b shop']);
+        expect(read({ words: ['()'] })).to.equal(null);
+        const many = Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, income: false, saving: false }));
+        const all = (n) => readFilter(JSON.stringify({ can_answer: true, ...raw({ categories: Array.from({ length: n }, (_, i) => i + 1) }) }), many, NOW).categories.length;
+        expect([all(12), all(11)]).to.deep.equal([0, 11]);
+        expect(buildQuestion('in October', CATS, NOW).user).to.include('October = 2025-10').and.include('May = 2026-05').and.not.include('2025-05');
+    });
+
     it('compares only periods of about the same length, except for averages', () => {
         expect(read({ compare: 'last_month' })).to.include({ compare: 'last_month' });
         for (const compare of ['all', 'last_3_months', 'last_year']) {
