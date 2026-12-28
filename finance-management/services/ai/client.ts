@@ -4,7 +4,7 @@ import keys from '../../config/keys';
 const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const NEURONS_PER_INPUT_TOKEN = 9091 / 1e6;
 const NEURONS_PER_OUTPUT_TOKEN = 27273 / 1e6;
-export const AI_TIMEOUT_MS = 45_000;
+export const AI_TIMEOUT_MS = 30_000;
 
 export interface AiRequest {
   system: string;

@@ -1,6 +1,6 @@
 const moment = require('moment-timezone');
 const mongoose = require('mongoose');
-const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = require('../helpers/escapeRegex');
 const { Readable } = require('stream');
 const csv = require('csv-parser');
 const Balance = require('../models/balance.model');

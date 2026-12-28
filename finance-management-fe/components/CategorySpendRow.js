@@ -47,12 +47,10 @@ export default function CategorySpendRow({ rank, name, category, maxPct, explain
           )}
         </p>
       )}
-      {onLookInside && (
-        <button type="button" onClick={onLookInside} aria-label={`See inside ${name}`}
-          className="mt-1 py-1 text-xs font-medium text-teal-700 hover:underline pointer-coarse:min-h-8">
-          See inside
-        </button>
-      )}
+      <button type="button" onClick={onLookInside} aria-label={`See inside ${name}`}
+        className="mt-1 py-1 text-xs font-medium text-teal-700 hover:underline pointer-coarse:min-h-8">
+        See inside
+      </button>
     </div>
   );
 }

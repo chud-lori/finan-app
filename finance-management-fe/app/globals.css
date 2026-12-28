@@ -358,3 +358,12 @@ html:has([data-app-bar]) { scroll-padding-top: 3.75rem; }
 @media (prefers-reduced-motion: no-preference) {
   .recap-bar { transform-origin: bottom; animation: recap-bar 600ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 }
+
+/* Each word of the question is marked in turn, as if read along. */
+@keyframes ask-read { 0%, 45%, 100% { background-size: 0 100%; } 12%, 30% { background-size: 100% 100%; } }
+.ask-word {
+  --ask-mark: #ccfbf1;
+  background: linear-gradient(var(--ask-mark), var(--ask-mark)) left / 0 100% no-repeat;
+  animation: ask-read ease-in-out infinite;
+}
+.dark .ask-word { --ask-mark: #115e59; }

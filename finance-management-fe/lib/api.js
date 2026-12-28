@@ -7,6 +7,12 @@
  * @typedef {Error & { code?: string, status?: number }} ApiError
  * @typedef {{ month?: string, category?: string, search?: string, sortBy?: string,
  *   order?: string, page?: number, limit?: number, type?: string, scope?: string }} TransactionQuery
+ * @typedef {{ measure: 'total'|'count'|'biggest'|'latest'|'top_category'|'average_per_month'|'average_per_purchase',
+ *   type: 'spending'|'saving'|'income', categories: string[], words: string[], period: string, compare: string }} AskFilter
+ * @typedef {{ period: { from: string, to: string }, value: number|null, total: number, count: number }} AskFigures
+ * `value` is null when nothing was found. At most 50 entries are sent, so `count` can be higher.
+ * @typedef {AskFigures & { filter: AskFilter, categories: { name: string, total: number, count: number }[],
+ *   entries: { _id: string, description: string, amount: number, category: string, time: string }[], compare: AskFigures|null }} AskAnswer
  */
 
 import { clearSession } from '@/lib/clearSession';
@@ -365,17 +371,13 @@ export const exportTransactions = (params = {}) => {
 export const getAiStatus = () =>
   apiFetch('/api/ai/status');
 
-/** @param {string} category @param {string} month */
-export const getBreakdown = (category, month) =>
-  apiFetch(`/api/ai/breakdown?${new URLSearchParams({ category, month, tz: browserTz() })}`);
+/** @param {string} question */
+export const askMoney = (question) =>
+  apiFetch('/api/ai/ask', { method: 'POST', body: JSON.stringify({ question, tz: browserTz() }) });
 
-/** Starts sorting in the background; read the result with getBreakdown. @param {{ category: string, month: string }} body */
-export const startBreakdown = (body) =>
-  apiFetch('/api/ai/breakdown', { method: 'POST', body: JSON.stringify({ ...body, tz: browserTz() }) });
-
-/** @param {{ category: string, month: string, key: string, group: string }} body */
-export const moveBreakdownEntry = (body) =>
-  apiFetch('/api/ai/breakdown', { method: 'PATCH', body: JSON.stringify({ ...body, tz: browserTz() }) });
+/** The answer for a corrected filter. Uses no AI and no request. @param {AskFilter} filter */
+export const answerFilter = (filter) =>
+  apiFetch('/api/ai/answer', { method: 'POST', body: JSON.stringify({ filter, tz: browserTz() }) });
 
 // ── Gamification ──────────────────────────────────────────────────────────────
 

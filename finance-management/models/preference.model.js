@@ -12,7 +12,7 @@ const PreferenceSchema = new Schema({
     monthlyEmailReport: { type: Boolean, default: false },
     announcementEmails: { type: Boolean, default: true },
     seasonalTips: { type: Boolean, default: false },
-    aiEnabled: { type: Boolean, default: false },
+    aiQuestions: { type: Boolean, default: false },
 }, { timestamps: true });
 
 const Preference = mongoose.model('Preference', PreferenceSchema);

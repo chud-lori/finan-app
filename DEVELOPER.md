@@ -892,7 +892,7 @@ Collection: preferences
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
 | `announcementEmails` | Boolean | default `true` | occasional news such as the year in review; turned off in Preferences or by the unsubscribe link |
-| `aiEnabled` | Boolean | default `false` | the user's consent to AI features. Turning it off deletes their saved breakdowns |
+| `aiQuestions` | Boolean | default `false` | the user's consent to asking questions with AI |
 | `seasonalTips` | Boolean | default `false` | opt-in for the Ramadan and Lebaran set-aside tip without a rise in the user's own past figures |
 
 ---
@@ -2075,7 +2075,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 |--------|------|-----------|------|-------------|
 | GET | `/api/profile` | 60/min | ✓ | Profile, preferences, and snapshot summary |
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
-| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips, aiEnabled |
+| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips, aiQuestions |
 | POST | `/api/email/unsubscribe?token=` | 20/min per IP | — | Turns off `Preference.announcementEmails` for the user the signed token names. No login, because mail apps call it for the one-press unsubscribe button (RFC 8058). POST only: mail scanners open links |
 | GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
 | POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
@@ -2119,15 +2119,17 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/ai/status` | 60/min | ✓ | `{ available, enabled, limit, left }`. `limit` and `left` are null for an unlimited user |
-| GET | `/api/ai/breakdown` | 60/min | ✓ | Query: `category`, `month` (YYYY-MM), `tz`. Groups, unsorted entries and `status` (`idle`, `pending`, `failed`). Never calls the AI |
-| POST | `/api/ai/breakdown` | 10/min | ✓ | Sorts up to 60 unsorted descriptions in the background; 202, then read it with GET. 409 `AI_OFF`, 429 `AI_LIMIT`, 503 `AI_UNAVAILABLE` |
-| PATCH | `/api/ai/breakdown` | 30/min | ✓ | Body adds `key` and `group`: the user moves one description |
+| POST | `/api/ai/ask` | 10/min | ✓ | Body: `question` (3 to 200 characters), `tz`. Waits for the AI, at most 30 seconds. `{ status: answered or cannot, answer, limit, left }`. 409 `AI_OFF`, 429 `AI_LIMIT`, 502 `AI_FAILED`, 503 `AI_UNAVAILABLE` |
+| POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
 
-**What is inside a category** (`services/ai/`, `controllers/ai.js`). The model only names groups; `buildBreakdown` adds up the ledger on every read, so an amount cannot be invented or go stale.
+**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented.
 
-- **Consent and data.** Nothing is sent until `Preference.aiEnabled` is on and the user presses the button. A request holds the category name, descriptions and group names in use. No amount, date or identity, and the order says nothing about spending. `maskText` hides every number and email address; names of people cannot be recognised, and Settings says so.
-- **Saved labels.** `CategoryBreakdown` maps a description to a group, per category and across months, so a description is sent once. It expires 90 days after the last run.
-- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). Three requests per user per UTC day (`AI_USER_DAILY_LIMIT`), and `AI_DAILY_NEURONS` for the whole app. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed run gives the request back, up to nine tries a day.
+- **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
+- **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
+- **Spending never includes savings.** Categories with `group: savings` are their own type, also when their category type is income. Whether a category like gift means money in or out comes from the question.
+- **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused.
+- **Monthly average.** Counted from the first entry the user has, up to today. For less than one month the answer is a plain total.
+- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). `AI_USER_DAILY_LIMIT` questions per user (10) and `AI_DAILY_NEURONS` for the whole app (3,000), per UTC day. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed one is given back, up to three tries for each question of the limit.
 - **Unlimited user.** `User.aiUnlimited` lifts the per-user limit only. No endpoint can set it: change it in the database.
 - **Never 403** from these routes: the frontend reads 401 and 403 as signed out.
 

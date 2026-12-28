@@ -1,9 +1,8 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
 import { invalidateSavingsCategories } from '@/lib/savingsCategories';
-import { getAiStatus, getTransactions, getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
+import { getTransactions, getAnomalies, getExplainability, getRecurring, getYearOverYear, getRunway, getMLInsights, refreshMLInsights, getGroupSummary, getGamificationSummary, classifyAllCategories, setCategoryGroup, getGroupBudgets, setGroupBudget, getRangeTransactions, getInsightDismissals, dismissInsight, restoreInsight } from '@/lib/api';
 import { setAddPrefill } from '@/lib/addPrefill';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { capitalizeFirst as cap, cadenceLabel, billCadenceLabel, dueLabel } from '@/lib/format';
@@ -14,6 +13,7 @@ import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
 import Tooltip from '@/components/Tooltip';
 import { useToast } from '@/components/ToastContext';
+import AskMoney from '@/components/AskMoney';
 import CashFlowCard from '@/components/CashFlowCard';
 import TransactionDrilldownModal from '@/components/TransactionDrilldownModal';
 import CategorySpendRow from '@/components/CategorySpendRow';
@@ -163,13 +163,6 @@ function InsightFeed({ explain, runway, anomaly, ml, recurring, loading, dismiss
 }
 
 
-// Nothing is shown while this is unknown, or on a server without AI.
-const useAiStatus = () => {
-  const [status, setStatus] = useState(null);
-  useEffect(() => { getAiStatus().then(res => setStatus(res.data)).catch(() => {}); }, []);
-  return status?.available ? status : null;
-};
-
 const thisMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -177,7 +170,6 @@ const thisMonth = () => {
 
 function ExplainCard({ data }) {
   const formatAmount = useFormatAmount();
-  const ai = useAiStatus();
   const [inside, setInside] = useState(null);
   const maxPct = Math.max(...data.topCategories.map(c => c.pct), 1);
   return (
@@ -186,14 +178,9 @@ function ExplainCard({ data }) {
       <div className="space-y-4">
         {data.topCategories.map((c, i) => (
           <CategorySpendRow key={c.category} rank={i + 1} name={cap(c.category)} category={c} maxPct={maxPct} explain={data}
-            onLookInside={ai?.enabled ? () => setInside(c.category) : undefined} />
+            onLookInside={() => setInside(c.category)} />
         ))}
       </div>
-      {ai && !ai.enabled && (
-        <p className="mt-4 text-xs text-gray-500">
-          Want to see what a category is made of? <Link href="/settings" className="font-medium text-teal-700 hover:underline">Turn on AI in Settings</Link>
-        </p>
-      )}
       {inside && <CategoryInside category={inside} title={cap(inside)} month={thisMonth()} onClose={() => setInside(null)} />}
       <div className="mt-5 pt-4 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between">
         <p className="text-xs text-gray-400">Total this month</p>
@@ -1078,6 +1065,8 @@ export default function InsightsPage() {
         <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
           <h1 className="text-xl font-bold text-gray-900 dark:text-slate-100 mb-0.5">Insights</h1>
           <p className="text-sm text-gray-500 dark:text-slate-400 mb-6">Your finances, translated into plain language</p>
+
+          <AskMoney />
 
           {failedKeys.length > 0 && (
             <div className="rounded-2xl border border-gray-200 bg-white shadow-sm mb-6">

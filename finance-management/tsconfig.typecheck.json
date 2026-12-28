@@ -44,7 +44,7 @@
     "helpers/logger.js",
 
     "services/ai/client.ts",
-    "services/ai/breakdown.ts",
+    "services/ai/question.ts",
 
     "services/ml/index.ts",
     "services/ml/keywords.ts",
