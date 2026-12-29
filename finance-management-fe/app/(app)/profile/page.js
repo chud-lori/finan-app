@@ -18,7 +18,7 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { csvPreview, hasKnownColumns } from '@/lib/csvPreview';
+import { csvPreview, csvStart, hasKnownColumns } from '@/lib/csvPreview';
 import { describeHabit } from '@/lib/habitTitle';
 import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
@@ -873,7 +873,7 @@ export default function ProfilePage() {
     if (invalid > 0) setImportError(`${invalid} file(s) skipped — only .csv allowed`);
     else setImportError('');
     if (valid.length === 0) return;
-    const starts = await Promise.all(valid.map(f => f.slice(0, CSV_START_BYTES).text()));
+    const starts = await Promise.all(valid.map(f => f.slice(0, CSV_START_BYTES).arrayBuffer().then(csvStart)));
     const unknown = valid.filter((_, i) => !hasKnownColumns(starts[i]));
     setImportFiles(valid); setImportResult(null);
     setUnknownFiles(unknown);

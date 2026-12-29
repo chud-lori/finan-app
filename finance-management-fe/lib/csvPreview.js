@@ -3,6 +3,13 @@
 // The import finds the header with the same words (stripPreamble in controllers/transaction.js).
 const HEADER_WORDS = ['description', 'title', 'amount', 'type', 'category'];
 
+/** The start of a file as text, read in the same alphabet the import uses. @param {ArrayBuffer} bytes */
+export const csvStart = (bytes) => {
+  // stream: the cut may fall inside a letter, which is not an error.
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true }); }
+  catch { return new TextDecoder('windows-1252').decode(bytes); }
+};
+
 /** @param {string} line */
 const cellsOf = (line) => {
   /** @type {string[]} */

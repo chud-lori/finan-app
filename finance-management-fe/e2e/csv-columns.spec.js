@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 
 const NO_COLUMNS = {
   date: null, description: null, amount: null, moneyOut: null, moneyIn: null, type: null, category: null, currency: null,
-  layout: null, dateOrder: null, decimal: null, minus: null, blank: null, expenseCategory: null, incomeCategory: null,
+  layout: null, dateOrder: null, years: null, decimal: null, minus: null, blank: null, signCurrency: null, expenseCategory: null, incomeCategory: null,
 };
 const GUESS = { ...NO_COLUMNS, date: 0, description: 1, amount: 2, layout: 'sign', incomeCategory: 'other income' };
 const EMPTY = { ready: 0, failed: 0, rows: [], errors: [], income: { count: 0, totals: {} }, expense: { count: 0, totals: {} } };
@@ -13,9 +13,9 @@ const QUESTIONS = [
   { field: 'minus', example: '-4.50', detail: 'Coffee at the corner', options: [{ value: 'expense', type: 'expense' }, { value: 'income', type: 'income' }] },
 ];
 
-/** Answers like the server: asks until everything is chosen, then shows the rows. @param {Record<string, any>} columns */
-const previewOf = (columns) => {
-  const missing = ['date', 'description', 'layout', 'amount', 'dateOrder', 'minus', 'expenseCategory', 'incomeCategory'].filter(field => !columns[field] && columns[field] !== 0);
+/** Answers like the server: asks until everything is chosen, then shows the rows. @param {Record<string, any>} columns @param {any[]} extra */
+const previewOf = (columns, extra) => {
+  const missing = ['date', 'description', 'layout', 'amount', 'dateOrder', 'minus', ...extra.map(({ field }) => field), 'expenseCategory', 'incomeCategory'].filter(field => !columns[field] && columns[field] !== 0);
   const day = columns.dateOrder === 'dmy' ? '2026-12-05' : '2026-05-12';
   const row = (/** @type {number} */ rowNum, /** @type {string} */ type, /** @type {string} */ description, /** @type {number} */ amount) =>
     ({ rowNum, type, day, description, amount, currency: 'usd', category: type === 'expense' ? columns.expenseCategory : columns.incomeCategory });
@@ -23,7 +23,7 @@ const previewOf = (columns) => {
   return {
     names: ['Tanggal', 'Keterangan', 'Mutasi', 'Saldo', 'A column with a rather long name that goes on'],
     sample: [['05/12/2026', 'Coffee at the corner', '-4.50', '1,095.50', ''], ['06/12/2026', 'Pay', '1,200.00', '2,295.50', '']],
-    columns, missing, questions: QUESTIONS, needsCategory: true,
+    columns, missing, questions: [...QUESTIONS, ...extra], needsCategory: true,
     categories: [{ name: 'food', type: 'expense' }, { name: 'other income', type: 'income' }],
     ...(missing.length ? EMPTY : {
       ready: 12, failed: 1, errors: ['Row 14: invalid date "Total"'], rows: [row(2, out, 'Coffee at the corner', 4.5), row(3, inn, 'Pay', 1200)],
@@ -32,8 +32,8 @@ const previewOf = (columns) => {
   };
 };
 
-/** @param {import('@playwright/test').Page} page */
-const serve = async (page) => {
+/** @param {import('@playwright/test').Page} page @param {any[]} [extra] more questions */
+const serve = async (page, extra = []) => {
   /** @type {any[]} */
   const imports = [];
   await page.addInitScript(() => { localStorage.setItem('username', 'sam'); localStorage.setItem('currency', 'USD'); });
@@ -42,7 +42,7 @@ const serve = async (page) => {
     const sent = route.request().postData()?.match(/name="columns"\r\n\r\n(.*)\r\n/)?.[1];
     /** @type {any} */
     let data = { user: { name: 'sam', username: 'sam' }, preferences: { currency: 'USD', numberFormat: 'dot' }, identity: {}, categories: [] };
-    if (pathname.endsWith('/import/csv/preview')) data = previewOf(sent ? JSON.parse(sent) : GUESS);
+    if (pathname.endsWith('/import/csv/preview')) data = previewOf(sent ? JSON.parse(sent) : GUESS, extra);
     else if (pathname.endsWith('/import/csv')) {
       imports.push(sent && JSON.parse(sent));
       data = { files: [{ filename: 'bank.csv', total: 13, success: 10, skipped: 2, failed: 1, errors: ['Row 14: invalid date "Total"'] }], totalSuccess: 10, totalSkipped: 2, totalFailed: 1 };
@@ -105,6 +105,22 @@ test('a wrong choice turns the amounts around on screen, and a new amount column
   await expect(page.getByLabel('Date', { exact: true })).toHaveValue('');
   await expect(page.getByLabel('Money in', { exact: true })).not.toBeChecked();
   await expect(page.getByRole('status').filter({ hasText: 'Still to choose: date, date order, plus or minus' })).toBeVisible();
+});
+
+test('asks for a year from a list, and which currency a sign is', async ({ page }) => {
+  const extra = [
+    { field: 'years', example: '05/12', options: ['2026', '2025', '2024', '2023', '2022', '2025-2026'].map(value => ({ value })) },
+    { field: 'signCurrency', example: '$4.50', options: [{ value: 'usd' }, { value: 'sgd' }] },
+  ];
+  const imports = await serve(page, extra);
+  await choose(page, csv('bank.csv', BANK));
+  await answer(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Still to choose: year, currency of the amounts' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'The dates have no year, such as 05/12. Which year are they from?' }).selectOption({ label: '2025 and 2026' });
+  await page.getByRole('group', { name: 'Which currency is $4.50?' }).getByLabel('SGD').check();
+  await page.getByRole('button', { name: 'Import 12 entries' }).click();
+  await expect(page.getByText('10 of 13 rows imported')).toBeVisible();
+  expect(imports[0][0]).toMatchObject({ years: '2025-2026', signCurrency: 'sgd' });
 });
 
 test('a file with known names imports with no extra step', async ({ page }) => {

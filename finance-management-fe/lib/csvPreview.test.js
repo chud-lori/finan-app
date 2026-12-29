@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { csvPreview, hasKnownColumns } from './csvPreview';
+import { csvPreview, csvStart, hasKnownColumns } from './csvPreview';
 
 describe('csvPreview', () => {
   it('skips the title block our own export writes', () => {
@@ -14,6 +14,15 @@ describe('csvPreview', () => {
   it('shows the first line as the header when none is recognised', () => {
     expect(csvPreview('a,b\r\n1,2\r\n3,4\r\n5,6\r\n7,8')).toEqual({ headers: ['a', 'b'], rows: [['1', '2'], ['3', '4'], ['5', '6']] });
     expect(csvPreview('\n')).toBe(null);
+  });
+});
+
+describe('csvStart', () => {
+  it('reads UTF-8, also when the cut falls inside a letter, and Windows-1252 otherwise', () => {
+    const utf8 = new TextEncoder().encode('Café');
+    expect(csvStart(utf8)).toBe('Café');
+    expect(csvStart(utf8.slice(0, 4))).toBe('Caf');
+    expect(csvStart(new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x96, 0x33]))).toBe('Café\u20133');
   });
 });
 

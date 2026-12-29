@@ -126,6 +126,7 @@ finan-app/                          ← monorepo root
 │   │   ├── validator.ts            ← express-validator rule sets
 │   │   ├── mailer.js               ← Resend SDK (password reset + email verification)
 │   │   ├── csvColumns.ts           ← bank CSVs: finds the header, guesses columns, reads rows for preview and import
+│   │   ├── csvReader.ts            ← CSV text to cells, for every import: file alphabet, quotes, row size
 │   │   ├── snapshot.ts             ← refreshSnapshot() + applySnapshotDelta()
 │   │   ├── spendingVolatility.ts  ← classifyVolatility() — CV-based fixed/flexible category class
 │   │   ├── savingsCategories.ts   ← getSavingsCategoryNames() — group==='savings' names to exclude from spend
@@ -1687,6 +1688,7 @@ bun run test:file test/auth.integration.test.js   # one file
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
 | `csvColumns.integration.test.js` | Bank files with picked columns: made-up samples where the preview must equal the saved rows, questions, refused rows, the `columns` field, limits |
+| `csvBankFiles.integration.test.js` | Harder bank files: broken quotes, other alphabets, currency text, dates without a year, footers, how long reading may take |
 | `requestLimits.integration.test.js` | Field, password, connector registration and CSV upload limits, text cleaning on edit and import, `no-store` on `/api` |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
@@ -1827,7 +1829,7 @@ Currently opted in:
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
 | `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `csvColumns`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `csvColumns`, `csvReader`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
 | `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
@@ -2059,13 +2061,18 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 - **A row without a `Timezone` or `Currency` is matched with the values it is read with**, the browser's zone and the preferred currency, so the same file is not recognised after either one changes. A row timed inside the hour that repeats when clocks go back may not be recognised either.
 - **Older imports read `credit` as an expense.** Those entries are still stored as expenses, so importing the same file again adds the rows as income instead of recognising them. Delete the old entries first.
 - **Each batch of 100 rows and its balance change are saved together** through `withOptionalTransaction`. A row the database refuses undoes its batch, which is then saved again without that row. After an import that did not finish, importing the file again adds only what is missing.
+- **One reader for every file, `helpers/csvReader.ts`.** A quote opens a quoted cell only at the start of the cell, so `TV 24" LG` is text. A quote that does not close where its cell ends refuses the file and names the row. A file that is not UTF-8 is read as Windows-1252.
 - A row the database refuses gets one plain sentence; the original error goes to the log. An error repeats at most 40 characters of a cell.
 - One import per user at a time, held in the backend process.
 
 **Files with other column names** go through `helpers/csvColumns.ts`, for the preview and the import alike, so what the user confirms is what is saved.
 
 - Columns are known by position, never by name, because a name in a file is untrusted and can appear twice.
-- The app guesses from the header and proves the guess with the cells. What it cannot prove, it asks: the date order when every date fits two, `1.234` when no other amount settles it, what a minus sign means, and rows with no CR or DB. An answer counts only while the file leaves that question open.
+- The app guesses from the header and proves the guess with the cells. What it cannot prove, it asks: the date order when every date fits two, `1.234` when no other amount settles it, what a minus sign means, rows with no CR or DB, a year the dates leave out, and which currency a plain `$` is. An answer counts only while the file leaves that question open.
+- Only a row that can be saved proves anything, so a total under the table cannot settle how amounts are written.
+- Dates without a year take it from a period above the table (`01/12/2026 - 31/12/2026`), only when that places every row.
+- Everything beside an amount must be understood (a sign, CR or DB, a known currency), otherwise the row is refused.
+- A row with only a date counts as already saved when an entry has the same local day, so another browser zone adds nothing twice.
 - A row that contradicts the rest is refused with a reason: money in both columns, a sign unlike the other rows, letters that disagree with their column.
 - A row without a category takes the one used most often with the same description, otherwise the category the user picked for money out or money in.
 - `lib/csvPreview.js#hasKnownColumns` decides whether the picker opens. It must accept only names `readImportRow` reads; a wrong "no" just opens the picker.

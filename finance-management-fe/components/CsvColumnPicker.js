@@ -16,19 +16,21 @@ const LAYOUTS = [
 const FIELDS = {
   date: 'Date', description: 'Description', layout: 'Money in and out', amount: 'Amount', moneyOut: 'Money out', moneyIn: 'Money in',
   type: 'In or out', category: 'Category', currency: 'Currency', expenseCategory: 'Category for money out', incomeCategory: 'Category for money in',
-  dateOrder: 'Date order', decimal: 'Thousands or decimals', minus: 'Plus or minus', blank: 'Rows that do not say in or out',
+  dateOrder: 'Date order', decimal: 'Thousands or decimals', minus: 'Plus or minus', blank: 'Rows that do not say in or out', years: 'Year', signCurrency: 'Currency of the amounts',
 };
 const LAYOUT_FIELDS = { sign: ['amount'], two: ['moneyOut', 'moneyIn'], words: ['amount', 'type'], letters: ['amount'] };
+const MOST_RADIOS = 4;
 const ORDER_NAMES = { dmy: 'Day first', mdy: 'Month first', ymd: 'Year first' };
 const TYPE_NAMES = { expense: 'Money out', income: 'Money in' };
 
 // An answer was about the cells of the old column, so a new column asks again.
 const ANSWERS_ABOUT = {
-  date: { dateOrder: null },
-  layout: { decimal: null, minus: null, blank: null },
-  amount: { decimal: null, minus: null, blank: null },
-  moneyOut: { decimal: null }, moneyIn: { decimal: null },
+  date: { dateOrder: null, years: null },
+  layout: { decimal: null, minus: null, blank: null, signCurrency: null },
+  amount: { decimal: null, minus: null, blank: null, signCurrency: null },
+  moneyOut: { decimal: null, signCurrency: null }, moneyIn: { decimal: null, signCurrency: null },
   type: { blank: null },
+  currency: { signCurrency: null },
 };
 
 const count = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -37,10 +39,14 @@ const askFor = ({ field, example, detail }) => {
   const row = `"${example}"${detail ? ` for "${detail}"` : ''}`;
   if (field === 'dateOrder') return example ? `Which day is ${example}?` : 'How are the dates written?';
   if (field === 'decimal') return `How much is ${example}?`;
+  if (field === 'years') return `The dates have no year, such as ${example}. Which year are they from?`;
+  if (field === 'signCurrency') return `Which currency is ${example}?`;
   if (field === 'minus') return `${row} is`;
   return `${row} does not say in or out. It is`;
 };
 const answerText = ({ value, day, amount, type }, field) => {
+  if (field === 'years') return value.replace('-', ' and ');
+  if (field === 'signCurrency') return value.toUpperCase();
   if (field === 'dateOrder') return day ? `${formatDay(`${day}T00:00`, { year: true })} (${ORDER_NAMES[value].toLowerCase()})` : ORDER_NAMES[value];
   if (field === 'decimal') return Number.isInteger(amount) ? `${amount} (thousands)` : `${amount} (decimals)`;
   return TYPE_NAMES[type];
@@ -173,7 +179,13 @@ function FileColumns({ file, start, position, last, busy, error, onDone, onBack,
         <fieldset key={question.field} className="min-w-0">
           <legend className="mb-1 text-sm font-medium text-gray-900 break-words">{askFor(question)}</legend>
           {question.sameForAll && <p className="mb-1.5 text-xs text-gray-500">No amount has a minus sign, so every row is read the same way. Is there a column that says in or out? Choose it above instead.</p>}
-          <div className="flex flex-wrap gap-2">
+          {question.options.length > MOST_RADIOS ? (
+            <select aria-label={askFor(question)} className={CONTROL} value={columns[question.field] ?? ''} required
+              onChange={e => setAsked({ columns: { ...columns, [question.field]: e.target.value || null } })}>
+              <option value="">Choose one</option>
+              {question.options.map(option => <option key={option.value} value={option.value}>{answerText(option, question.field)}</option>)}
+            </select>
+          ) : <div className="flex flex-wrap gap-2">
             {question.options.map(option => (
               <label key={option.value} className="flex items-center gap-2 min-h-11 px-3 rounded-xl border border-gray-300 text-sm text-gray-700 cursor-pointer has-checked:border-teal-600 has-checked:bg-teal-50 dark:has-checked:bg-teal-900/40 has-focus-visible:ring-2 has-focus-visible:ring-teal-500">
                 <input type="radio" name={`${id}-${question.field}`} className="accent-teal-600" checked={columns[question.field] === option.value}
@@ -181,7 +193,7 @@ function FileColumns({ file, start, position, last, busy, error, onDone, onBack,
                 {answerText(option, question.field)}
               </label>
             ))}
-          </div>
+          </div>}
         </fieldset>
       ))}
 
