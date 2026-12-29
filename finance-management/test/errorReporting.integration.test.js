@@ -387,7 +387,7 @@ describe('Flushing reports on shutdown', () => {
         const receiver = await startReceiver(true);
         await runApp(receiver.port, `
             require('mongoose').set('bufferCommands', false);
-            const res = await fetch('http://127.0.0.1:' + listener.address().port + '/mcp?token=query-secret&code=code-secret', {
+            const res = await fetch('http://127.0.0.1:' + listener.address().port + '/mcp?token=query-secret&code=code-secret&search=private-search', {
                 method: 'POST',
                 headers: { authorization: 'Bearer header-secret', cookie: 'token=cookie-secret', referer: 'http://app.test/reset?token=page-secret', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
                 body: JSON.stringify({ password: 'body-secret' }),
@@ -399,8 +399,7 @@ describe('Flushing reports on shutdown', () => {
         expect(sent).to.include('MCP token check');
         expect(sent).to.include('last report');
         expect(sent).to.include('"type":"transaction"');
-        expect(sent).to.include('token=%5Bredacted%5D');
-        for (const secret of ['query-secret', 'code-secret', 'header-secret', 'cookie-secret', 'page-secret', 'body-secret']) expect(sent).to.not.include(secret);
+        for (const secret of ['query-secret', 'code-secret', 'private-search', 'header-secret', 'cookie-secret', 'page-secret', 'body-secret']) expect(sent).to.not.include(secret);
     });
 
     it('gives every report the address of its own request, or none', async () => {
@@ -430,11 +429,11 @@ describe('Flushing reports on shutdown', () => {
             (seen[tags.where] ??= []).push(address);
         }
         expect(seen).to.deep.equal({
-            'POST /api/auth/login': Array(3).fill('POST /api/auth/login?n=1'),
-            'GET /api/auth/verify-email/:token': Array(3).fill('GET /api/auth/verify-email/[redacted]?n=2'),
-            'MCP token check': Array(3).fill('POST /mcp?n=3'),
-            'OAuth token': Array(3).fill('POST /oauth/token?n=4'),
-            'POST /api/auth/reset-password': Array(3).fill('POST /api/auth/reset-password?n=5'),
+            'POST /api/auth/login': Array(3).fill('POST /api/auth/login'),
+            'GET /api/auth/verify-email/:token': Array(3).fill('GET /api/auth/verify-email/[redacted]'),
+            'MCP token check': Array(3).fill('POST /mcp'),
+            'OAuth token': Array(3).fill('POST /oauth/token'),
+            'POST /api/auth/reset-password': Array(3).fill('POST /api/auth/reset-password'),
         });
         const last = reports.find((report) => report.exception.values[0].value.startsWith('last report'));
         expect(last.request?.url).to.equal(undefined);
