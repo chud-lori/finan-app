@@ -6,11 +6,11 @@ import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getRangeTransactions, getTransactions, suggestCategory, updatePreferences } from '@/lib/api';
 import MoneyInput from '@/components/MoneyInput';
-import { CURRENCIES, currencySymbol, formatDay, toTitleCase } from '@/lib/format';
+import { CURRENCIES, currencySymbol, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
-import { readEntryLine } from '@/lib/entryLine';
+import { readBack, readEntryLine } from '@/lib/entryLine';
 import { inTime } from '@/lib/inTime';
 
 function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
@@ -286,14 +286,8 @@ function DescriptionInput({ value, onChange, onPick, past, showCategory }) {
   );
 }
 
-const AMOUNT_PROBLEMS = {
-  missing: () => 'No amount found. Type it below.',
-  unclear: () => 'Not sure which amount you mean. Type it below.',
-  currency: (currency) => `Your entries are in ${currency}. Type that amount below.`,
-};
-
 /** One line that fills in the form below. It never saves. */
-function EntryLineInput({ inputRef, value, onChange, onFill, notes, currency }) {
+function EntryLineInput({ inputRef, value, onChange, onFill, summary, quiet, currency }) {
   const id = useId();
   return (
     <form
@@ -322,8 +316,9 @@ function EntryLineInput({ inputRef, value, onChange, onFill, notes, currency }) 
           Fill in
         </button>
       </div>
-      <p id={`${id}-help`} role="status" className={`mt-1.5 text-xs ${notes.length ? 'text-gray-800 font-medium' : 'text-gray-600'}`}>
-        {notes.length ? notes.join(' ') : 'This fills in the form below. Nothing is saved until you add it.'}
+      {/* Quiet while the form is edited by hand, or every digit would be read out. */}
+      <p id={`${id}-help`} role="status" aria-live={quiet ? 'off' : 'polite'} className={`mt-1.5 break-words ${summary ? 'text-sm text-gray-800 font-medium' : 'text-xs text-gray-600'}`}>
+        {summary || 'This fills in the form below. Nothing is saved until you add it.'}
       </p>
     </form>
   );
@@ -465,6 +460,7 @@ export default function AddPage() {
   const lineRef = useRef(null);
   const lookup = useRef(0); // the newest category lookup; an older answer is dropped
   const { currency, applyPreferences } = useCurrency();
+  const formatAmount = useFormatAmount();
   const [categories, setCategories]   = useState([]);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -487,6 +483,7 @@ export default function AddPage() {
   const [line, setLine] = useState('');
   const [read, setRead] = useState(null); // what the line gave, until the next save
   const [looking, setLooking] = useState(false);
+  const [edited, setEdited] = useState(false); // by hand, since the line was last typed in
   const [error,   setError]   = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -513,9 +510,12 @@ export default function AddPage() {
       .catch(() => setPast(null));
   }, [savedCount]);
 
-  const edit = (values) => setForm(f => ({
-    ...f, ...values, from: { ...f.from, ...Object.fromEntries(Object.keys(values).map(field => [field, 'user'])) },
-  }));
+  const edit = (values) => {
+    setEdited(true);
+    setForm(f => ({
+      ...f, ...values, from: { ...f.from, ...Object.fromEntries(Object.keys(values).map(field => [field, 'user'])) },
+    }));
+  };
   const setCategory = (category) => edit({ category, categoryFilled: false });
   const canFillCategory = !form.category || form.categoryFilled;
 
@@ -556,8 +556,7 @@ export default function AddPage() {
     setRead({
       ...entry,
       typeUnread: !keeps.type && !readType,
-      dateUnread: entry.dateUnread && !keeps.time,
-      dateWords: keeps.time ? null : entry.dateWords,
+      keptCategory: keeps.category && form.category,
       kept: [
         keeps.type && readType && readType !== form.type && 'type',
         keeps.amount && entry.amount !== null && entry.amount !== form.amount && 'amount',
@@ -598,14 +597,17 @@ export default function AddPage() {
     }));
   };
 
-  const lineNotes = !read ? [] : [
-    read.kept.length > 0 && `Kept what you entered: ${read.kept.join(', ')}.`,
-    read.problem && !form.amount && AMOUNT_PROBLEMS[read.problem](currency),
-    read.typeUnread && form.from.type !== 'user' && 'Check the type: is this money in or out?',
-    read.dateUnread && form.from.time !== 'user' && 'Check the date: the line was not clear about it.',
-    read.dateWords && form.from.time === 'line' && `Read “${read.dateWords}” as ${formatDay(form.time, { year: true })}.`,
-  ].filter(Boolean);
-  if (read && !lineNotes.length) lineNotes.push('Check the form below, then add it.');
+  const summary = read && readBack({
+    type: form.type,
+    typeUnread: read.typeUnread && form.from.type !== 'user',
+    amount: form.amount > 0 ? formatAmount(form.amount) : null,
+    problem: read.problem,
+    currency,
+    date: form.time,
+    dateUnread: read.dateUnread && form.from.time !== 'user',
+    kept: read.kept,
+    category: read.keptCategory && read.keptCategory === form.category ? toTitleCase(form.category) : null,
+  });
 
   const changeCurrency = async (code) => {
     if (newCurrency || loading) return;
@@ -694,9 +696,10 @@ export default function AddPage() {
                 <EntryLineInput
                   inputRef={lineRef}
                   value={line}
-                  onChange={setLine}
+                  onChange={(text) => { setLine(text); setEdited(false); }}
                   onFill={fillFromLine}
-                  notes={lineNotes}
+                  summary={summary}
+                  quiet={edited}
                   currency={currency}
                 />
 

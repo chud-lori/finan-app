@@ -56,6 +56,7 @@ const parts = (page) => ({
   save: page.getByRole('button', { name: 'Add Transaction' }),
   category: (/** @type {string} */ name) => page.getByRole('button', { name, exact: true }),
 });
+const says = (/** @type {import('@playwright/test').Page} */ page) => page.getByText(/^(Money (in|out)|Not clear if money)/);
 /** @param {import('@playwright/test').Page} page @param {string} text */
 const type = async (page, text) => {
   await parts(page).line.fill(text);
@@ -63,7 +64,7 @@ const type = async (page, text) => {
 };
 
 for (const colorScheme of /** @type {const} */ (['light', 'dark'])) {
-  for (const [device, width] of /** @type {const} */ ([['phone', 390], ['desktop', 1280]])) {
+  for (const [device, width] of /** @type {const} */ ([['small phone', 320], ['phone', 390], ['desktop', 1280]])) {
     test(`fills the form and saves only with the button, ${device} ${colorScheme}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((theme) => localStorage.setItem('theme', theme), colorScheme);
@@ -76,10 +77,17 @@ for (const colorScheme of /** @type {const} */ (['light', 'dark'])) {
       await expect(category('Food')).toBeVisible();
       await expect(page.getByText(/14 Jun 2026/).first()).toBeVisible();
       await expect(marks).toHaveCount(5);
-      await expect(page.getByText('Check the form below, then add it.')).toBeVisible();
+      await expect(says(page)).toHaveText('Money out, $12.50, Sun 14 Jun 2026. Check it, then add it.');
       await page.screenshot({ path: info.outputPath('filled.png'), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       expect(calls.added).toEqual([]);
+
+      await type(page, 'sold bike last week');
+      await expect(says(page)).toHaveText('Not clear if money in or out (set to out), Mon 15 Jun 2026. No amount found, type it below. Date not clear, choose it below.');
+      await page.screenshot({ path: info.outputPath('unclear.png') });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await type(page, 'lunch 12.50 yesterday');
+      await expect(category('Food')).toBeVisible();
 
       await description.fill('Lunch with Kim');
       await expect(marks).toHaveCount(4);
@@ -88,7 +96,7 @@ for (const colorScheme of /** @type {const} */ (['light', 'dark'])) {
       expect(calls.added).toHaveLength(1);
       expect(calls.added[0]).toMatchObject({ description: 'Lunch with Kim', amount: 12.5, type: 'expense', category: 'food', currency: 'USD' });
       expect(calls.added[0].time).toMatch(/^2026-06-14T/);
-      expect(calls.asked).toEqual([{ description: 'lunch', type: 'expense' }]);
+      expect(calls.asked[0]).toEqual({ description: 'lunch', type: 'expense' });
       expect(calls.urls.join()).not.toMatch(/lunch/i);
     });
   }
@@ -106,24 +114,26 @@ test('what the line does not say clearly stays empty and is named', async ({ pag
   await open(page);
   const { amount, description, marks } = parts(page);
   await type(page, 'green market yesterday');
-  await expect(page.getByText('No amount found. Type it below.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, Sun 14 Jun 2026. No amount found, type it below.');
   await expect(amount).toHaveValue('');
   await expect(amount).toBeFocused();
   await type(page, '2 coffees 8');
-  await expect(page.getByText('Not sure which amount you mean. Type it below.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, Mon 15 Jun 2026. Amount not clear, type it below.');
   await expect(description).toHaveValue('2 coffees 8');
   // Yesterday came from the line before, so it is gone.
   await expect(page.getByText(/15 Jun 2026/).first()).toBeVisible();
   await amount.fill('8');
-  await expect(page.getByText('Check the form below, then add it.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, $8, Mon 15 Jun 2026. Check it, then add it.');
+  await expect(says(page)).toHaveAttribute('aria-live', 'off');
   await amount.fill('');
   await type(page, 'ruby tuesday 40');
-  await expect(page.getByText('Check the date: the line was not clear about it.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, $40, Mon 15 Jun 2026. Date not clear, choose it below.');
+  await expect(says(page)).toHaveAttribute('aria-live', 'polite');
   await expect(amount).toHaveValue('40');
   await type(page, 'lunch 12 6/4');
-  await expect(page.getByText('Read “6/4” as 6 Apr 2026.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, $12, Mon 6 Apr 2026. Check it, then add it.');
   await type(page, 'sold bike 200');
-  await expect(page.getByText('Check the type: is this money in or out?')).toBeVisible();
+  await expect(says(page)).toHaveText('Not clear if money in or out (set to out), $200, Mon 15 Jun 2026. Check it, then add it.');
   await expect(marks).toHaveCount(2);
 });
 
@@ -143,7 +153,7 @@ test('a second line replaces the first, and never what the user entered', async 
   await category('Food').click();
   await page.getByRole('button', { name: 'Gifts' }).click();
   await type(page, 'salary 3000 yesterday');
-  await expect(page.getByText('Kept what you entered: type, amount, description.')).toBeVisible();
+  await expect(says(page)).toHaveText('Money out, $25, Sun 14 Jun 2026. Kept your type, amount, description. Kept your category: Gifts. Check it, then add it.');
   await expect(amount).toHaveValue('25');
   await expect(description).toHaveValue('Dinner with Kim');
   await expect(category('Gifts')).toBeVisible();
@@ -152,7 +162,7 @@ test('a second line replaces the first, and never what the user entered', async 
   await page.getByRole('button', { name: /\d{4}, \d{2}:\d{2}$/ }).click();
   await page.getByRole('gridcell').getByRole('button', { name: /June 10th/ }).click();
   await type(page, 'dinner 20 yesterday');
-  await expect(page.getByText('Kept what you entered: amount, description, date.')).toBeVisible();
+  await expect(says(page)).toContainText('Money out, $25, Wed 10 Jun 2026. Kept your amount, description, date. Kept your category: Gifts.');
   await expect(page.getByText(/10 Jun 2026/).first()).toBeVisible();
   expect(calls.asked).toHaveLength(2);
 });
