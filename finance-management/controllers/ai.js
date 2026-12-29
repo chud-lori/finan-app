@@ -19,7 +19,7 @@ const REFUSED = {
 
 // Never 403: the frontend reads that as signed out.
 const refuse = (res, status, message, code) => res.status(status).json({ ...BaseResponseDTO.error(message), code });
-const refuseOff = (res) => refuse(res, 409, 'Turn on AI in Settings first', 'AI_OFF');
+const refuseOff = (res) => refuse(res, 409, 'Turn on Finan AI in Settings first', 'AI_OFF');
 
 const isAiOn = async (userId) =>
     Boolean((await Preference.findOne({ user: userId }).select('aiQuestions').lean())?.aiQuestions);
@@ -69,7 +69,7 @@ const ask = async (req, res) => {
         } catch (error) {
             reportError(error, 'AI question', userId);
             await refund(userId, ticket);
-            return refuse(res, 502, 'The AI did not answer. This question was not counted, so you can try again.', 'AI_FAILED');
+            return refuse(res, 502, 'Finan AI did not answer. This question was not counted, so you can try again.', 'AI_FAILED');
         }
         await send(res, userId, filter, categories, now);
     } catch (error) {

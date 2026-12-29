@@ -892,7 +892,7 @@ Collection: preferences
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
 | `announcementEmails` | Boolean | default `true` | occasional news such as the year in review; turned off in Preferences or by the unsubscribe link |
-| `aiQuestions` | Boolean | default `false` | the user's consent to asking questions with AI |
+| `aiQuestions` | Boolean | default `false` | the one switch for Finan AI: questions and picking a category |
 | `seasonalTips` | Boolean | default `false` | opt-in for the Ramadan and Lebaran set-aside tip without a rise in the user's own past figures |
 
 ---
@@ -2128,7 +2128,8 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 
 **Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field.
 
-- **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
+- **Naming.** The app calls these features Finan AI. The forecasts, alerts and trends in Insights are calculated in `services/ml`, are called smart and never AI, and work with it off.
+- **Consent and data.** One switch in Settings covers every Finan AI feature. Nothing is sent until `Preference.aiQuestions` is on. When a feature starts sending something new, the card in Settings and the privacy page must say it. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
 - **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
 - **Spending never includes savings.** Categories with `group: savings` are their own type, also when their category type is income. Whether a category like gift means money in or out comes from the question.
 - **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused.

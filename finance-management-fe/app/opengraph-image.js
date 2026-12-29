@@ -71,7 +71,7 @@ export default function Image() {
             marginBottom: '44px',
           }}
         >
-          Budgets · FIRE calculator · AI insights · Debt payoff · Multi-currency · Free forever
+          Budgets · FIRE calculator · Smart insights · Debt payoff · Multi-currency · Free forever
         </div>
 
         {/* CTA */}

@@ -885,7 +885,7 @@ function Field({ label, from, children }) {
         <label className="block text-sm font-medium text-gray-700">{label}</label>
         {(from === 'line' || from === 'ai') && (
           <span className="px-2 text-xs leading-5 font-medium rounded-full bg-teal-50 text-teal-700">
-            {from === 'ai' ? 'Filled in by AI' : 'Filled in'}
+            {from === 'ai' ? 'Filled in by Finan AI' : 'Filled in'}
           </span>
         )}
       </div>

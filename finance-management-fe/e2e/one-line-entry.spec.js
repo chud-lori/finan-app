@@ -190,7 +190,7 @@ test('a slow or failed lookup never blocks the form or replaces a choice', async
   answer({ category: 'transport', byAi: true });
   await expect(page.getByText('Looking for a category…')).toHaveCount(0);
   await expect(category('Gifts')).toBeVisible();
-  await expect(page.getByText('Filled in by AI')).toHaveCount(0);
+  await expect(page.getByText('Filled in by Finan AI')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Clear category' }).click();
   await type(page, 'broken 20');
@@ -203,7 +203,7 @@ test('a slow or failed lookup never blocks the form or replaces a choice', async
   await expect.poll(() => calls.asked.length).toBe(3);
   answer({ category: 'gifts', byAi: true });
   await expect(category('Gifts')).toBeVisible();
-  await expect(page.getByText('Filled in by AI')).toBeVisible();
+  await expect(page.getByText('Filled in by Finan AI')).toBeVisible();
 });
 
 test('save and add another goes back to an empty line', async ({ page }) => {
