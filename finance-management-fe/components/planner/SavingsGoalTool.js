@@ -14,7 +14,7 @@ function GoalRingSmall({ pct }) {
   const color = pct >= 100 ? '#14b8a6' : pct >= 75 ? '#3b82f6' : pct >= 50 ? '#8b5cf6' : pct >= 25 ? '#f59e0b' : '#d1d5db';
   return (
     <svg width="36" height="36" viewBox="0 0 36 36" className="-rotate-90 shrink-0">
-      <circle cx="18" cy="18" r={r} fill="none" stroke="#e5e7eb" strokeWidth="3.5" />
+      <circle cx="18" cy="18" r={r} fill="none" stroke="var(--chart-grid)" strokeWidth="3.5" />
       <circle cx="18" cy="18" r={r} fill="none" stroke={color} strokeWidth="3.5"
         strokeDasharray={`${circ * Math.min(pct, 100) / 100} ${circ}`} strokeLinecap="round" />
     </svg>

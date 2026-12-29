@@ -99,7 +99,7 @@ export default function Tooltip({ text, trigger, position = 'top', align = 'cent
         className="relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
       >
         {trigger ?? (
-          <span className="w-3.5 h-3.5 rounded-full bg-gray-200 text-gray-600 text-[9px] font-bold flex items-center justify-center hover:bg-gray-300 transition-colors leading-none select-none">
+          <span className="w-3.5 h-3.5 rounded-full bg-gray-200 text-gray-700 text-[9px] font-bold flex items-center justify-center hover:bg-gray-300 transition-colors leading-none select-none">
             ?
           </span>
         )}

@@ -169,7 +169,7 @@ export default function MoneyFlow({ categories, income, expense, periodLabel, on
                   {formatAmount(g.value)}
                 </span>
                 <span className="text-xs text-gray-400 tabular-nums w-9 text-right flex-shrink-0">{pct(flow, g.value)}%</span>
-                <span className="text-gray-300 text-xs flex-shrink-0">{open ? '▴' : '▾'}</span>
+                <span className="text-gray-400 text-xs flex-shrink-0">{open ? '▴' : '▾'}</span>
               </button>
 
               {open && (

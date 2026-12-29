@@ -317,7 +317,7 @@ function GoalRing({ goal, onDismiss }) {
         {/* strokeDasharray = full circ; animate strokeDashoffset from circ → finalOffset */}
         <svg width="60" height="60" viewBox="0 0 60 60" className="relative -rotate-90">
           {/* Track */}
-          <circle cx="30" cy="30" r={r} fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="5" />
+          <circle cx="30" cy="30" r={r} fill="none" stroke="var(--chart-grid)" strokeWidth="5" />
           {/* Animated fill — draws from 0% to progress% */}
           <circle
             cx="30" cy="30" r={r}

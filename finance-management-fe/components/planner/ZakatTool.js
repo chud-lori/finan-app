@@ -81,7 +81,7 @@ export default function ZakatTool() {
       ) : data && (
         <>
           <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 text-center">
-            <p className="text-xs text-emerald-500 font-medium mb-1">Estimated zakat due · {data.year}</p>
+            <p className="text-xs text-emerald-700 font-medium mb-1">Estimated zakat due · {data.year}</p>
             <p className="text-3xl font-black text-emerald-700 tabular-nums">{formatAmount(data.zakatDue)}</p>
             <p className="text-xs text-emerald-600 mt-1">2.5% of a {formatAmount(data.zakatableBase)} zakatable base</p>
             {data.meetsNisab === false && (

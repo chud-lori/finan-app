@@ -1,12 +1,7 @@
 'use client';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useFormatAmount } from '@/components/CurrencyContext';
-
-const formatK = (v) => {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000)     return `${(v / 1_000).toFixed(0)}K`;
-  return String(v);
-};
+import { compactAmount } from '@/lib/format';
 
 const VBarTooltip = ({ active, payload, label }) => {
   const formatAmount = useFormatAmount();
@@ -15,7 +10,9 @@ const VBarTooltip = ({ active, payload, label }) => {
     <div className="bg-white border border-gray-200 rounded-xl shadow-lg p-3 text-sm min-w-[160px]">
       <p className="font-semibold text-gray-700 mb-1">{label}</p>
       {payload.map(p => (
-        <p key={p.name} style={{ color: p.color }}>{p.name}: {formatAmount(p.value)}</p>
+        <p key={p.name} className="text-gray-700 tabular-nums">
+          <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: p.color }} />{p.name}: {formatAmount(p.value)}
+        </p>
       ))}
     </div>
   );
@@ -35,11 +32,12 @@ export default function VBarChart({ data, bars, height = 300, onBarClick }) {
         onClick={handleClick}
         style={onBarClick ? { cursor: 'pointer' } : undefined}
       >
-        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+        <CartesianGrid strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="name" interval={0} tick={{ fontSize: 12 }} />
-        <YAxis tickFormatter={formatK} tick={{ fontSize: 11 }} width={52} />
+        <YAxis tickFormatter={compactAmount} tick={{ fontSize: 11 }} width={52} />
         <Tooltip content={<VBarTooltip />} />
-        <Legend />
+        {/* Without this the legend is sorted by name, not in the order of the bars. */}
+        <Legend align="left" wrapperStyle={{ paddingLeft: 52 }} itemSorter={null} formatter={name => <span className="text-sm text-gray-600">{name}</span>} />
         {bars.map(b => (
           <Bar key={b.key} dataKey={b.key} fill={b.color} radius={[4, 4, 0, 0]} maxBarSize={b.maxBarSize ?? 36} />
         ))}

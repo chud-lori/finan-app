@@ -9,7 +9,9 @@ const PieTooltip = ({ active, payload }) => {
   return (
     <div className="bg-white border border-gray-200 rounded-xl shadow-lg p-3 text-sm max-w-[180px]">
       <p className="font-semibold text-gray-700 break-words">{d.name}</p>
-      <p style={{ color: d.payload.fill }}>{formatAmount(d.value)}</p>
+      <p className="text-gray-700 tabular-nums">
+        <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: d.payload.fill }} />{formatAmount(d.value)}
+      </p>
     </div>
   );
 };

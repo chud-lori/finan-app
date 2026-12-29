@@ -171,7 +171,7 @@ function MonthEnd({ forecast, mlLoading, mlAvailable, formatAmount }) {
           </div>
           <div className="flex justify-between text-[11px] text-gray-400 dark:text-slate-500 mt-1">
             <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-sm ${budget.over ? 'bg-rose-500' : 'bg-teal-500'}`} /> spent</span>
-            <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-sm ${budget.over ? 'bg-rose-200' : 'bg-teal-200'}`} /> projected</span>
+            <span className="flex items-center gap-1"><span className={`w-2 h-2 rounded-sm ${budget.over ? 'bg-rose-200 dark:bg-rose-900' : 'bg-teal-200 dark:bg-teal-900'}`} /> projected</span>
           </div>
         </div>
       )}

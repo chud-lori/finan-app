@@ -89,13 +89,13 @@ export default function WindfallTool() {
     <div className="space-y-4">
       {/* Detected windfall */}
       <div className="rounded-2xl border-2 border-indigo-300 bg-indigo-50 p-5 text-center">
-        <p className="text-xs text-indigo-500 font-medium mb-1">Windfall detected</p>
+        <p className="text-xs text-indigo-600 font-medium mb-1">Windfall detected</p>
         <p className="text-3xl font-black text-indigo-700 tabular-nums">{formatAmount(w.amount)}</p>
         <p className="text-xs text-indigo-600 mt-1">
           {formatDay(w.date, { year: true })} · about {w.ratio}× your usual income of {formatAmount(w.typical)}
         </p>
         {w.allocated > 0 && (
-          <p className="text-xs text-indigo-500 mt-1.5">
+          <p className="text-xs text-indigo-600 mt-1.5">
             {formatAmount(w.allocated)} added to goals so far · {formatAmount(w.remaining)} left
           </p>
         )}
