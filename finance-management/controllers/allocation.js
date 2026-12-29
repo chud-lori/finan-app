@@ -6,6 +6,7 @@ const { fail } = require('../helpers/requestErrors');
 const { toCents } = require('../helpers/toCents');
 const { AllocateRequestDTO, BaseResponseDTO } = require('../dtos/allocation.dto');
 const { GoalResponseDTO } = require('../dtos/goal.dto');
+const { MAX_AMOUNT } = require('../dtos/transaction.dto');
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -15,7 +16,7 @@ const allocate = async (req, res) => {
     const dto    = new AllocateRequestDTO(req.body || {});
     const errors = dto.validate();
     if (errors.length) {
-        return res.status(400).json(BaseResponseDTO.error('Validation failed', errors));
+        return res.status(400).json(BaseResponseDTO.error(errors[0], errors));
     }
     if (!isValidId(dto.goalId)) {
         return res.status(400).json(BaseResponseDTO.error('Invalid goal id'));
@@ -25,11 +26,16 @@ const allocate = async (req, res) => {
         const amount = toCents(dto.amount);
 
         // Atomic $inc on the goal's own savedAmount — never a shared pool; ownership filtered in the same query.
+        const own = { _id: dto.goalId, user: userId };
+        const nextSaved = { $round: [{ $add: [{ $ifNull: ['$savedAmount', 0] }, amount] }, 2] };
         const goal = await Goal.findOneAndUpdate(
-            { _id: dto.goalId, user: userId },
+            { ...own, $expr: { $lte: [nextSaved, MAX_AMOUNT] } },
             { $inc: { savedAmount: amount } },
             { returnDocument: 'after' }
         );
+        if (!goal && await Goal.exists(own)) {
+            return res.status(400).json(BaseResponseDTO.error(`The saved amount must stay at ${MAX_AMOUNT} or less`));
+        }
         if (!goal) {
             return res.status(404).json(BaseResponseDTO.error('Goal not found'));
         }
