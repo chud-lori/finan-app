@@ -1,16 +1,7 @@
 'use client';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine, ReferenceDot, ResponsiveContainer } from 'recharts';
 import { useFormatAmount } from '@/components/CurrencyContext';
-import { formatDay } from '@/lib/format';
-
-const formatK = (v) => {
-  const sign = v < 0 ? '−' : '';
-  const abs = Math.abs(v);
-  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(1)}B`;
-  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(0)}K`;
-  return `${sign}${abs}`;
-};
+import { compactAmount, formatDay } from '@/lib/format';
 
 const shortDate = (iso) => formatDay(iso + 'T00:00:00');
 
@@ -44,10 +35,10 @@ export default function BalanceProjectionChart({ points, checkpoints = [], heigh
         <XAxis
           dataKey="day" type="number" domain={[0, data.length - 1]} ticks={ticks}
           tickFormatter={(d) => (d === 0 ? 'Today' : `${d}d`)}
-          tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+          tick={{ fontSize: 11 }} axisLine={false} tickLine={false}
         />
-        <YAxis tickFormatter={formatK} tick={{ fontSize: 10, fill: '#9ca3af' }} width={44} axisLine={false} tickLine={false} />
-        <Tooltip content={<ProjectionTooltip />} cursor={{ stroke: '#cbd5e1', strokeDasharray: '3 3' }} />
+        <YAxis tickFormatter={compactAmount} tick={{ fontSize: 10 }} width={44} axisLine={false} tickLine={false} />
+        <Tooltip content={<ProjectionTooltip />} cursor={{ strokeDasharray: '3 3' }} />
         {dips && <ReferenceLine y={0} stroke="#fda4af" strokeDasharray="4 4" />}
         <Area type="linear" dataKey="balance" stroke={stroke} strokeWidth={2} fill="url(#projectionFill)" isAnimationActive={false} />
         {checkpoints.map(c => (

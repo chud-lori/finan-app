@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, dueLabel, formatAmountInput, formatCurrency, formatDate, formatDay, parseAmountInput, parsePastedAmount } from './format';
+import { amountInputMode, amountToInput, billCadenceLabel, cadenceLabel, compactAmount, dueLabel, formatAmountInput, formatCurrency, formatDate, formatDay, parseAmountInput, parsePastedAmount } from './format';
 
 describe('format — cadenceLabel', () => {
   it('states the measured gap when one is known', () => {
@@ -140,5 +140,13 @@ describe('dueLabel', () => {
     expect(dueLabel('2026-12-28', new Date(2026, 11, 27, 23, 30))).to.equal('due tomorrow');
     expect(dueLabel('2027-01-05', new Date(2026, 11, 27))).to.equal('due in 9d');
     expect(dueLabel('2027-03-01', new Date(2026, 11, 27))).to.equal('due 1 Mar');
+  });
+});
+
+describe('format: compactAmount', () => {
+  it('keeps the half steps an axis uses', () => {
+    expect([0, 750, 1500, 3000, 4500, 10500, 2_500_000, 3e9].map(compactAmount))
+      .to.deep.equal(['0', '750', '1.5K', '3K', '4.5K', '10.5K', '2.5M', '3B']);
+    expect(compactAmount(-1500)).to.equal('−1.5K');
   });
 });

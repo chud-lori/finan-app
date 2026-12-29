@@ -34,7 +34,7 @@ const PIE_COLORS    = [
 
 // ─── Delta badge ──────────────────────────────────────────────────────────────
 function DeltaBadge({ delta }) {
-  if (delta == null) return <span className="text-xs text-gray-300">—</span>;
+  if (delta == null) return <span className="text-xs text-gray-400">—</span>;
   const spike = Math.abs(delta) >= 30;
   const up    = delta > 0;
   return (
@@ -104,7 +104,7 @@ function CategorySection({ categories, showAvg, compareMode, compCategories, onC
     name:  c.category,
     full:  c.category,
     Value: showAvg ? c.avgMonthly : c.total,
-  }));
+  })).sort((a, b) => b.Value - a.Value);
 
   // Build lookup for comparison categories keyed by category name
   const compMap = {};

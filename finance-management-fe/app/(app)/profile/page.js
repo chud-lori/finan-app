@@ -92,7 +92,7 @@ function UploadProgress({ filename }) {
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 flex flex-col items-center gap-4">
         <div className="relative w-14 h-14">
           <svg className="w-14 h-14 -rotate-90" viewBox="0 0 64 64">
-            <circle cx="32" cy="32" r="28" fill="none" stroke="#e5e7eb" strokeWidth="4" />
+            <circle cx="32" cy="32" r="28" fill="none" stroke="var(--chart-grid)" strokeWidth="4" />
             <circle cx="32" cy="32" r="28" fill="none" stroke="#0d9488" strokeWidth="4" strokeLinecap="round"
               strokeDasharray={`${2 * Math.PI * 28}`}
               strokeDashoffset={`${2 * Math.PI * 28 * (1 - progress / 100)}`}
@@ -343,7 +343,7 @@ function ManageCategoriesModal({ onClose }) {
                     : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
                 }`}
               >
-                {cap(f)} <span className={`${filter === f ? 'text-teal-200' : 'text-gray-400'}`}>({counts[f]})</span>
+                {cap(f)} <span className={`${filter === f ? 'text-teal-50' : 'text-gray-400'}`}>({counts[f]})</span>
               </button>
             ))}
           </div>
@@ -465,7 +465,7 @@ function HealthStrip({ health }) {
     >
       <div className="relative shrink-0" style={{ width: 58, height: 58 }}>
         <svg width="58" height="58" viewBox="0 0 58 58">
-          <circle cx="29" cy="29" r={R} fill="none" strokeWidth="6" className="stroke-gray-200" />
+          <circle cx="29" cy="29" r={R} fill="none" strokeWidth="6" stroke="var(--chart-grid)" />
           <circle cx="29" cy="29" r={R} fill="none" strokeWidth="6" stroke={band.ring} strokeLinecap="round"
             strokeDasharray={C} strokeDashoffset={offset} transform="rotate(-90 29 29)"
             style={{ transition: 'stroke-dashoffset 0.8s ease' }} />
@@ -1366,7 +1366,7 @@ export default function ProfilePage() {
                                 <code className="bg-gray-100 text-gray-700 px-1 py-0.5 rounded">{col}</code>
                                 {required
                                   ? <span className="ml-1.5 text-rose-500 font-medium">*</span>
-                                  : <span className="ml-1.5 text-gray-300">opt</span>}
+                                  : <span className="ml-1.5 text-gray-400">opt</span>}
                               </td>
                               <td className="px-3 py-2 text-gray-400">{note}</td>
                             </tr>

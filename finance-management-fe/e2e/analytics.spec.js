@@ -206,3 +206,32 @@ for (const [timezoneId, now] of [['Asia/Jakarta', '2026-12-27T05:30:00+07:00'], 
     });
   });
 }
+
+for (const [theme, colours] of /** @type {const} */ ([
+  ['light', { grid: 'rgb(229, 231, 235)', label: 'rgb(98, 108, 124)', hover: 'rgba(15, 23, 42, 0.05)' }],
+  ['dark', { grid: 'rgb(51, 65, 85)', label: 'rgb(148, 163, 184)', hover: 'rgba(148, 163, 184, 0.12)' }],
+])) {
+  test(`the yearly chart follows the ${theme} theme`, async ({ page }, info) => {
+    await page.addInitScript((saved) => localStorage.setItem('theme', saved), theme);
+    const monthly = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, income: i < 2 ? 0 : 3000 + i * 100, expense: i < 2 ? 0 : 1500 + i * 150 }));
+    await mockApi(page, async (url) => analytics(url) && { ...month(38000, 24000), monthly });
+    await page.goto('/analytics?tab=yearly&year=2026');
+    const chart = page.locator('.recharts-wrapper').filter({ has: page.locator('.recharts-legend-wrapper') });
+    await chart.scrollIntoViewIfNeeded();
+    await expect(chart.locator('.recharts-legend-item')).toHaveText(['Income', 'Expense']);
+    await expect(chart.locator('.recharts-cartesian-grid line').first()).toHaveCSS('stroke', colours.grid);
+    await expect(chart.locator('.recharts-cartesian-axis-tick-value').first()).toHaveCSS('fill', colours.label);
+    const box = await chart.boundingBox();
+    await chart.hover({ position: { x: (box?.width ?? 0) * 0.6, y: 100 } });
+    await expect(chart.locator('.recharts-tooltip-cursor')).toHaveCSS('fill', colours.hover);
+    await page.screenshot({ path: info.outputPath(`${theme}.png`) });
+  });
+}
+
+test('the category chart names every bar', async ({ page }) => {
+  const categories = Array.from({ length: 10 }, (_, i) => ({ category: `group ${i}`, total: 1000 - i * 90, count: 2, type: 'expense' }));
+  await mockApi(page, async (url) => analytics(url) && { ...month(6000, 5950), categories });
+  await page.goto('/analytics?tab=monthly&year=2026&month=6');
+  const chart = page.locator('.recharts-wrapper').filter({ has: page.locator('.recharts-layer.recharts-yAxis', { hasText: 'group' }) });
+  await expect(chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick-value')).toHaveCount(10);
+});

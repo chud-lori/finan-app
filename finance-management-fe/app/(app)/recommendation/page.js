@@ -36,9 +36,9 @@ function RightPanel({ toolId }) {
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Quick reference</p>
           <div className="space-y-2">
             {info.refs.map(({ label, value }) => (
-              <div key={label} className="flex items-center justify-between gap-2">
-                <span className="text-xs text-gray-500 leading-tight">{label}</span>
-                <span className="text-xs font-semibold text-gray-800 text-right shrink-0">{value}</span>
+              <div key={label} className="flex items-start justify-between gap-3">
+                <span className="text-xs text-gray-500 leading-tight shrink-0">{label}</span>
+                <span className="text-xs font-semibold text-gray-800 text-right min-w-0">{value}</span>
               </div>
             ))}
           </div>

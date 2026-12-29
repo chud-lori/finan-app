@@ -102,7 +102,7 @@ export default function TaxTool({ identity }) {
               <p className="text-sm font-black text-rose-700">{formatAmount(result.tax)}</p>
             </div>
             <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 text-center">
-              <p className="text-xs text-emerald-500 mb-1">Monthly tax</p>
+              <p className="text-xs text-emerald-700 mb-1">Monthly tax</p>
               <p className="text-sm font-black text-emerald-700">{formatAmount(result.monthlyTax)}</p>
             </div>
           </div>

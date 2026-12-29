@@ -2406,6 +2406,8 @@ MongoDB connection pool is capped at `maxPoolSize: 10`, `minPoolSize: 2`. The de
 
 Theme preference is stored in `localStorage`. The root layout injects a blocking inline script before first paint to apply `.dark` (prevents flash). Dark mode is implemented via CSS class overrides in `globals.css` (`.dark .bg-white { ... }`) — not Tailwind's `dark:` variant — because Tailwind v4 without explicit config uses the OS media query strategy, which would bypass the app's own toggle.
 
+A colour class with no `.dark` rule keeps its light colour in dark mode, so add the rule when you use a new one, including its hover. Recharts writes light colours of its own; `globals.css` overrides them once with the `--chart-*` variables, so charts and progress rings must not hardcode a grey. Chart tooltips use normal text with a coloured mark, and axis labels go through `lib/format.js#compactAmount`, which keeps one decimal.
+
 Text and button colours are set apart from the rest of the palette. In `globals.css`, `--text-color-*` changes only `text-*` classes and `--background-color-*` changes only `bg-*` classes and gradient stops, so `text-teal-600` and `bg-teal-600` both render teal 700 while borders keep teal 600. The values are chosen so normal text reaches 4.5:1 on white, the page background and grey chips. `e2e/contrast-and-touch.spec.js` measures this on six pages in both themes, and on the landing page, which stays light whatever theme is saved. It reads plain backgrounds only. White text on a gradient has to be checked by hand. Never dim text with `opacity`: it lowers the contrast of a colour that passes.
 
 ### Tooltip (fixed mode)

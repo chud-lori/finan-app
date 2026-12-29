@@ -150,3 +150,10 @@ export const dueLabel = (day, now = new Date()) => {
 // count. The detector sends no name for a gap between two buckets, and then days are all there is.
 export const billCadenceLabel = (cadence, intervalDays) =>
   cadence ? cadenceLabel(cadence) : cadenceLabel(null, intervalDays);
+
+// Short axis label. Keeps one decimal, so 1,500 never reads as 2K.
+export const compactAmount = (value) => {
+  const abs = Math.abs(value);
+  const [size, unit] = abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, ''];
+  return `${value < 0 ? '−' : ''}${Math.round((abs / size) * 10) / 10}${unit}`;
+};
