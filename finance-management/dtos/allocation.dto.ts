@@ -1,7 +1,7 @@
 import { BaseRequestDTO, BaseResponseDTO } from './base.dto';
+import { MAX_AMOUNT } from './transaction.dto';
 
 export const SOURCES    = ['surplus', 'windfall'];
-const MAX_AMOUNT = 1e15; // guards against Infinity / overflow arriving as JSON numbers
 
 export class AllocateRequestDTO extends BaseRequestDTO {
     declare source: any;
@@ -29,7 +29,7 @@ export class AllocateRequestDTO extends BaseRequestDTO {
             errors.push('goalId is required');
         }
         if (typeof this.amount !== 'number' || !Number.isFinite(this.amount) || this.amount <= 0 || this.amount > MAX_AMOUNT) {
-            errors.push('amount must be a positive number');
+            errors.push(`Amount must be a positive number up to ${MAX_AMOUNT}`);
         }
         return errors;
     }

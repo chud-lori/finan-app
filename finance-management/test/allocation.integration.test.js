@@ -8,6 +8,7 @@ const User       = require('../models/user.model');
 const Goal       = require('../models/goal.model');
 const Snapshot   = require('../models/snapshot.model');
 const Allocation = require('../models/allocation.model');
+const { MAX_AMOUNT } = require('../dtos/transaction.dto');
 
 chai.use(chaiHttp);
 
@@ -80,6 +81,34 @@ describe('Allocation & surplus-sweep Integration Tests', () => {
                 expect(res, JSON.stringify(body)).to.have.status(400);
             }
             expect(await Allocation.countDocuments({ user: userId })).to.equal(0);
+        });
+
+        it('says what the limit is when the amount is above it', async () => {
+            const goal = await Goal.create({ user: userId, description: 'X', price: 1000 });
+
+            const res = await chai.request(server)
+                .post('/api/recommendations/allocate')
+                .set('Cookie', authCookie)
+                .send({ source: 'windfall', sourceKey: 'txn123', goalId: String(goal._id), amount: 1e16 });
+
+            expect(res).to.have.status(400);
+            expect(res.body.message).to.equal(`Amount must be a positive number up to ${MAX_AMOUNT}`);
+        });
+
+        it('fills a goal up to the limit and refuses the next addition', async () => {
+            const goal = await Goal.create({ user: userId, description: 'X', price: 1000, savedAmount: MAX_AMOUNT - 5 });
+            const allocate = (amount) => chai.request(server)
+                .post('/api/recommendations/allocate')
+                .set('Cookie', authCookie)
+                .send({ source: 'windfall', sourceKey: 'txn123', goalId: String(goal._id), amount });
+
+            expect(await allocate(5)).to.have.status(200);
+            const over = await allocate(1);
+
+            expect(over).to.have.status(400);
+            expect(over.body.message).to.equal(`The saved amount must stay at ${MAX_AMOUNT} or less`);
+            expect((await Goal.findById(goal._id).lean()).savedAmount).to.equal(MAX_AMOUNT);
+            expect(await Allocation.countDocuments({ user: userId })).to.equal(1);
         });
 
         it('never funds another user\'s goal (404, no Allocation)', async () => {

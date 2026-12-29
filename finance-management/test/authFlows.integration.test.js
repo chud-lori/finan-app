@@ -2,6 +2,7 @@ const chai = require('chai');
 const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
 const server = require('./server');
 
 const User              = require('../models/user.model');
@@ -242,6 +243,88 @@ describe('Password reset & email verification flows', () => {
 
             const connector = await OAuthToken.findOne({ user: userId }).lean();
             expect(connector.revokedAt).to.be.instanceOf(Date);
+        });
+    });
+
+    describe('a sign-in that overlaps a sign-out of every device', () => {
+        const { create } = Session;
+        const { updateMany } = OAuthToken;
+        const { verifyIdToken } = OAuth2Client.prototype;
+        afterEach(() => {
+            Session.create = create;
+            OAuthToken.updateMany = updateMany;
+            OAuth2Client.prototype.verifyIdToken = verifyIdToken;
+        });
+
+        // Runs `change` after the credential was accepted and before its session is saved.
+        const beforeSessionIsSaved = (change) => {
+            Session.create = async function (...args) {
+                Session.create = create;
+                expect(await change()).to.have.status(200);
+                return create.apply(this, args);
+            };
+        };
+
+        const expectRefused = async (res) => {
+            expect(res).to.have.status(409);
+            expect(res).to.not.have.header('set-cookie');
+            expect(res.body.message).to.equal('Your account changed while you were signing in. Please try again.');
+            expect(await Session.countDocuments({ user: userId })).to.equal(0);
+        };
+
+        const changePassword = () => chai.request(server).patch('/api/auth/password').set('Cookie', authCookie)
+            .send({ currentPassword: CREDS.password, newPassword: 'brandnewpass1' });
+        const logoutAll = () => chai.request(server).post('/api/auth/logout-all').set('Cookie', authCookie);
+
+        it('is refused after a password change, and the new password works', async () => {
+            beforeSessionIsSaved(changePassword);
+            await expectRefused(await login(CREDS.email, CREDS.password));
+            expect(await login(CREDS.email, 'brandnewpass1')).to.have.status(200);
+        });
+
+        it('is refused after a password reset', async () => {
+            const raw = rawToken();
+            await seedReset(userId, raw);
+            beforeSessionIsSaved(() => resetPassword(raw, 'brandnewpass1'));
+            await expectRefused(await login(CREDS.email, CREDS.password));
+        });
+
+        it('is refused with Google too', async () => {
+            await User.updateOne({ _id: userId }, { googleId: 'google-sub-race' });
+            OAuth2Client.prototype.verifyIdToken = async () => ({
+                getPayload: () => ({ sub: 'google-sub-race', email: CREDS.email, name: CREDS.name, email_verified: true }),
+            });
+            beforeSessionIsSaved(logoutAll);
+            await expectRefused(await chai.request(server).post('/api/auth/google/verify').send({ credential: 'signed' }));
+        });
+
+        it('is refused when it finishes while the sign-out is still running', async () => {
+            let reached, release;
+            const waiting = new Promise((resolve) => { reached = resolve; });
+            const released = new Promise((resolve) => { release = resolve; });
+            Session.create = async function (...args) {
+                Session.create = create;
+                reached();
+                await released;
+                return create.apply(this, args);
+            };
+            const signIn = login(CREDS.email, CREDS.password).then((res) => res);
+            await waiting;
+
+            // The sessions are already deleted when the connector tokens are revoked.
+            OAuthToken.updateMany = async function (...args) {
+                OAuthToken.updateMany = updateMany;
+                release();
+                await signIn;
+                return updateMany.apply(this, args);
+            };
+            expect(await logoutAll()).to.have.status(200);
+            await expectRefused(await signIn);
+        });
+
+        it('leaves an account without a stored version able to sign in', async () => {
+            await User.collection.updateOne({ email: CREDS.email }, { $unset: { tokenVersion: 1 } });
+            expect(await login(CREDS.email, CREDS.password)).to.have.status(200);
         });
     });
 

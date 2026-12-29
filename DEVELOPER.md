@@ -520,7 +520,7 @@ Collection: users
 | `lastLoginAt` | Date | | |
 | `lastActivityAt` | Date | | |
 | `lastActivityType` | String | | |
-| `tokenVersion` | Number | default 0 | raised on logout-all, password change and reset, and signed into the JWT, but never compared. Deleting the Session documents is what ends a login |
+| `tokenVersion` | Number | default 0 | raised on logout-all, password change and reset, always before the Session documents are deleted, which is what ends a login. `createSession` compares it once after saving the new session; it is not in the JWT and no request reads it |
 | `emailVerified` | Boolean | default true | false for new password-only accounts until verified |
 | `streakDays` | Number | default 0 | current consecutive days on which the user logged a transaction, counted by the logging date rather than the transaction's own date |
 | `streakLastDate` | String | `YYYY-MM-DD` | last day a transaction was logged |
@@ -2162,7 +2162,7 @@ nothing is indistinguishable from a broken feature. See the
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | GET | `/api/recommendations` | 20/min | ✓ | 1–5 personalised rule-based nudges; query: `?tz=IANA`. A nudge may carry `figures` — either `{ from, to, fromLabel, toLabel, count }` for a change or `{ amount, amountLabel }` for a single figure — as raw numbers the frontend formats; the server never formats money |
-| POST | `/api/recommendations/allocate` | 30/min | ✓ | one-tap allocation of a surplus/windfall into a goal; body: `{ source, sourceKey, goalId, amount }` |
+| POST | `/api/recommendations/allocate` | 30/min | ✓ | one-tap allocation of a surplus/windfall into a goal; body: `{ source, sourceKey, goalId, amount }`. An amount above `MAX_AMOUNT`, or a saved total above it, is a 400 |
 | GET | `/api/recommendations/windfall` | 30/min | ✓ | detect a recent unusually large income (THR/bonus) + active goals to split into; query: `?tz=IANA` |
 | GET | `/api/recommendations/zakat` | 30/min | ✓ | zakat-maal estimate from net-worth + social-group giving YTD; query: `?tz=IANA`, optional `?nisab=` |
 
