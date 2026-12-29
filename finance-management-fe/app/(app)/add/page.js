@@ -561,7 +561,7 @@ export default function AddPage() {
         keeps.type && readType && readType !== form.type && 'type',
         keeps.amount && entry.amount !== null && entry.amount !== form.amount && 'amount',
         keeps.description && entry.description && entry.description !== form.description && 'description',
-        keeps.time && entry.date && entry.date.toDateString() !== form.time.toDateString() && 'date',
+        keeps.time && entry.date && (entry.date.toDateString() !== form.time.toDateString() || (entry.timeRead && entry.date.toTimeString().slice(0, 5) !== form.time.toTimeString().slice(0, 5))) && 'date',
       ].filter(Boolean),
     });
     setForm(f => ({
@@ -605,6 +605,7 @@ export default function AddPage() {
     currency,
     date: form.time,
     dateUnread: read.dateUnread && form.from.time !== 'user',
+    timeRead: read.timeRead,
     kept: read.kept,
     category: read.keptCategory && read.keptCategory === form.category ? toTitleCase(form.category) : null,
   });

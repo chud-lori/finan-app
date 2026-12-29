@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useFormatAmount } from '@/components/CurrencyContext';
 import { answerFilter, askMoney, getAiStatus } from '@/lib/api';
 import {
-  answerSentence, canRemoveChip, describeComparison, entriesLabel, formatPeriod, partialNote, periodOptions, searchedSentence,
+  answerSentence, canRemoveChip, describeComparison, entriesLabel, formatPeriod, oneOffSentence, partialNote, periodOptions, searchedSentence,
 } from '@/lib/askAnswer';
 import { capitalizeFirst as cap, formatDay } from '@/lib/format';
 
@@ -118,6 +118,7 @@ function Answer({ answer, filter, onChange }) {
   const sentence = useRef(null);
   const comparison = describeComparison(answer, formatAmount);
   const note = partialNote(answer);
+  const oneOff = oneOffSentence(answer, formatAmount);
   const change = (next) => {
     // A removed chip takes its button along.
     if (next.period === filter.period) sentence.current?.focus();
@@ -128,6 +129,7 @@ function Answer({ answer, filter, onChange }) {
     <div className="mt-5 pt-5 border-t border-gray-100 space-y-5 animate-fade-in">
       <div>
         <p ref={sentence} tabIndex={-1} className="outline-none text-lg font-semibold text-gray-900 leading-snug tabular-nums break-words">{answerSentence(answer, formatAmount)}</p>
+        {oneOff && <p className="mt-1 text-sm text-gray-700 leading-relaxed tabular-nums break-words">{oneOff}</p>}
         <p className="text-xs text-gray-500 mt-1">{answer.value === null ? searchedSentence(answer) : formatPeriod(answer.period)}</p>
       </div>
 
@@ -193,7 +195,7 @@ export default function AskMoney() {
       if (turn !== latest.current) return;
       setResult(data);
       setStatus(prev => ({ ...prev, limit: data.limit, left: data.left }));
-      setNews(data.answer ? answerSentence(data.answer, formatAmount) : "I can't answer that one.");
+      setNews(data.answer ? [answerSentence, oneOffSentence].map(say => say(data.answer, formatAmount)).filter(Boolean).join(' ') : "I can't answer that one.");
     } catch (e) {
       if (turn !== latest.current) return;
       setError(e.message || 'Something went wrong. Please try again.');

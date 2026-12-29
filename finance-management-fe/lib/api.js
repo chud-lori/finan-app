@@ -11,8 +11,10 @@
  *   type: 'spending'|'saving'|'income', categories: string[], words: string[], period: string, compare: string }} AskFilter
  * @typedef {{ period: { from: string, to: string }, value: number|null, total: number, count: number }} AskFigures
  * `value` is null when nothing was found. At most 50 entries are sent, so `count` can be higher.
+ * For the biggest entry, `times` says how often it was paid and `oneOff` is the biggest one that does not repeat.
+ * @typedef {{ _id: string, description: string, amount: number, category: string, time: string }} AskEntry
  * @typedef {AskFigures & { filter: AskFilter, categories: { name: string, total: number, count: number }[],
- *   entries: { _id: string, description: string, amount: number, category: string, time: string }[], compare: AskFigures|null }} AskAnswer
+ *   entries: AskEntry[], compare: AskFigures|null, times?: number, oneOff?: AskEntry|null }} AskAnswer
  */
 
 import { clearSession } from '@/lib/clearSession';

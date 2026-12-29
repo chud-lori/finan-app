@@ -110,6 +110,14 @@ test('reads Indonesian and rupiah', async ({ page }) => {
   await expect(page.getByText(/14 Jun 2026/).first()).toBeVisible();
 });
 
+test('sets the time that is in the line', async ({ page }) => {
+  await open(page, { currency: 'IDR' });
+  await type(page, 'belanja sabun, sampo, dll tadi malam 20:17 sebesar 99500');
+  await expect(says(page)).toHaveText(/^Money out, .*99\.500, Sun 14 Jun 2026, 20:17\. Check it/);
+  await expect(parts(page).description).toHaveValue('belanja sabun, sampo, dll');
+  await expect(page.getByRole('button', { name: /14 Jun 2026, 20:17$/ })).toBeVisible();
+});
+
 test('what the line does not say clearly stays empty and is named', async ({ page }) => {
   await open(page);
   const { amount, description, marks } = parts(page);

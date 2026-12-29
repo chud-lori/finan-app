@@ -5,7 +5,7 @@ import { formatDay, hasCents, parsePastedAmount, toCents } from '@/lib/format';
  * A field is null when the line is not clear about it, so the user can be asked.
  * `problem` says why the amount is empty.
  * @typedef {{ type: 'income' | 'expense' | null, description: string, amount: number | null, problem: 'missing' | 'unclear' | 'currency' | null,
- *   date: Date | null, dateUnread: boolean }} EntryLine
+ *   date: Date | null, dateUnread: boolean, timeRead: boolean }} EntryLine
  */
 
 const MONTHS = [
@@ -94,6 +94,35 @@ const takeAmount = (text, currency, thisYear) => {
   return { amount, problem: null, plus, rest: `${after.trim() ? before : before.replace(/\s(?:for|seharga|sebesar|costs?|=|:)$/i, '')}${after}` };
 };
 
+const PART = 'pagi|siang|sore|mal[ae]m';
+const CLOCK = new RegExp(`\\s(?:(jam|pukul|pkl)\\.? |at )?(\\d{1,2})(?:([:.])(\\d{2}))?(?: ?([ap])\\.?m\\.?)?(?: (${PART})(?!\\s(?:ini|minggu)))?[.,;!]*(?=\\s)`, 'giu');
+// "tadi malam" and "this evening" also say which half of the day a time is in.
+const PART_OF_DATE = new RegExp(`\\s(?:(?:this|last|yesterday|tadi|kemar[ie]n|kemaren|kmri?n) (morning|afternoon|evening|night|${PART})|(${PART}) ini|(tonight|semal[ae]m))(?=\\s)`, 'i');
+
+/** The hour on a 24-hour clock, or null when it can be two things. @param {number} hour @param {string} part */
+const hourIn = (hour, part) => {
+  if (/morning|pagi/i.test(part)) return hour === 12 ? null : hour;
+  // One at night is already the next day.
+  if (/night|mal[ae]m/i.test(part)) return hour < 6 || hour === 12 ? null : hour + (hour < 12 ? 12 : 0);
+  if (!part || hour > 11 || (/siang/i.test(part) && hour > 9)) return hour;
+  return hour + 12;
+};
+
+/** Reads "20:17", "7.30 pm" or "jam 8 malam". Two times in a line are a range, so neither is used. @param {string} text */
+const takeTime = (text) => {
+  const partOfDate = PART_OF_DATE.exec(text)?.slice(1).find(Boolean) ?? '';
+  const found = [...text.matchAll(CLOCK)].flatMap((match) => {
+    const [whole, clockWord, digits, sign, minutes = '0', half, partOfTime] = match;
+    const [hour, part] = [Number(digits), partOfTime ?? partOfDate];
+    const isTime = half ? hour > 0 && hour < 13 : sign === ':' || (clockWord && (sign || hour > 12 || part));
+    if (!isTime || hour > 23 || Number(minutes) > 59) return [];
+    const exact = half ? (hour % 12) + (/p/i.test(half) ? 12 : 0) : hour;
+    const night = /night|mal[ae]m/i.test(part);
+    return [{ hour: half ? (night && exact < 6 ? null : exact) : hourIn(hour, part), minutes: Number(minutes), rest: text.slice(0, match.index) + text.slice(match.index + whole.length) }];
+  });
+  return found.length === 1 ? found[0] : null;
+};
+
 /** @typedef {{ date: Date | null, dateUnread: boolean, unclear?: boolean, rest: string }} DateRead */
 
 /** @param {string} text @param {Date} now @returns {DateRead} */
@@ -168,13 +197,18 @@ const takeDate = (text, now) => {
 /** Reads "lunch 12 yesterday" or "makan siang 25rb kemarin". `now` is on the user's own clock. @param {string} line @param {{ currency: string, now: Date }} options @returns {EntryLine} */
 export const readEntryLine = (line, { currency, now }) => {
   const text = ` ${line.normalize('NFKC').replace(/\s+/g, ' ').trim()} `;
-  const { date, dateUnread, unclear, rest } = takeDate(text, now);
+  const time = takeTime(text);
+  const { date: day, dateUnread, unclear, rest } = takeDate(time?.rest ?? text, now);
+  let date = time && !dateUnread ? day ?? new Date(now) : day;
+  if (time?.hour === null) date = null;
+  date?.setHours(time?.hour ?? now.getHours(), time?.minutes ?? now.getMinutes(), 0, 0);
+  // A time still to come may be from yesterday or typed too early, so the page asks.
+  if (time && date && date > now) date = null;
   const { amount, problem, plus, rest: item } = unclear
     ? { amount: null, problem: /** @type {const} */ ('unclear'), plus: false, rest } : takeAmount(rest, currency, now.getFullYear());
   const type = plus || PLAIN_INCOME.test(item) ? 'income' : MAYBE_INCOME.test(item) ? null : 'expense';
   const description = item.replace(/^\s(?:(?:spent|paid) )?(?:on|for) /i, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:=-]+|[\s,;:=-]+$/g, '');
-  date?.setHours(now.getHours(), now.getMinutes(), 0, 0);
-  return { type, description, amount, problem, date, dateUnread };
+  return { type, description, amount, problem, date, dateUnread: dateUnread || Boolean(time && !date), timeRead: Boolean(time && date) };
 };
 
 const AMOUNT_NOTES = {
@@ -186,11 +220,11 @@ const AMOUNT_NOTES = {
 /**
  * Says back what the form holds after a fill, so a misread line is noticed. `amount` is the formatted text.
  * @param {{ type: string, typeUnread?: boolean, amount: string | null, problem?: EntryLine['problem'], currency?: string,
- *   date: Date, dateUnread?: boolean, kept?: string[], category?: string | null }} form
+ *   date: Date, dateUnread?: boolean, timeRead?: boolean, kept?: string[], category?: string | null }} form
  */
-export const readBack = ({ type, typeUnread, amount, problem, currency, date, dateUnread, kept = [], category }) => {
+export const readBack = ({ type, typeUnread, amount, problem, currency, date, dateUnread, timeRead, kept = [], category }) => {
   const way = type === 'income' ? 'in' : 'out';
-  const day = `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDay(date, { year: true })}`;
+  const day = `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${formatDay(date, { year: true })}${timeRead ? `, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}`;
   const ask = [
     !amount && (problem ? AMOUNT_NOTES[problem](currency) : 'No amount yet, type it below.'),
     dateUnread && 'Date not clear, choose it below.',

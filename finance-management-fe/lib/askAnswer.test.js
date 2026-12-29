@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { answerSentence, canRemoveChip, describeComparison, formatPeriod, partialNote, periodOptions, searchedSentence } from './askAnswer';
+import { answerSentence, canRemoveChip, describeComparison, formatPeriod, oneOffSentence, partialNote, periodOptions, searchedSentence } from './askAnswer';
 import { formatCurrency } from './format';
 
 const usd = (amount) => formatCurrency(amount, 'USD');
@@ -38,6 +38,13 @@ describe('answerSentence', () => {
 
   it('uses the category when an entry has no description', () => {
     expect(sentence({ measure: 'biggest', categories: [] }, { entries: [{ ...ENTRY, description: '' }] })).toBe('Gasoline on 12 Oct 2026 was your biggest expense: $420.');
+  });
+
+  it('does not single out one of several equal payments', () => {
+    expect(sentence({ measure: 'biggest', categories: [] }, { times: 9 })).toBe('Full tank was your biggest expense: $420 each time, 9 times.');
+    expect(sentence({ measure: 'biggest', categories: [], type: 'income' }, { times: 1 })).toBe('Full tank on 12 Oct 2026 was your biggest income: $420.');
+    expect(oneOffSentence(answer({ times: 9, oneOff: ENTRY }), usd)).toBe('Biggest one that does not repeat: Full tank on 12 Oct 2026, $45.');
+    expect(oneOffSentence(answer(), usd)).toBe(null);
   });
 
   it('says where it looked when there is nothing', () => {
