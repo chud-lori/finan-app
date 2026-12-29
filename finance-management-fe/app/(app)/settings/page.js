@@ -283,7 +283,7 @@ export default function SettingsPage() {
             </Link>
             <h1 className="text-xl font-bold text-gray-900 mt-2">Security &amp; account</h1>
             <p className="text-sm text-gray-500 mt-0.5">
-              Password, signed-in devices, connectors, AI and account deletion.
+              Password, signed-in devices, connectors, Finan AI and account deletion.
             </p>
           </div>
 

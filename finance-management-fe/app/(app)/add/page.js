@@ -4,12 +4,14 @@ import { useRouter } from 'next/navigation';
 import useEscape from '@/components/useEscape';
 import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
-import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getRangeTransactions, getTransactions, updatePreferences } from '@/lib/api';
+import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getRangeTransactions, getTransactions, suggestCategory, updatePreferences } from '@/lib/api';
 import MoneyInput from '@/components/MoneyInput';
 import { CURRENCIES, currencySymbol, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
+import { readBack, readEntryLine } from '@/lib/entryLine';
+import { inTime } from '@/lib/inTime';
 
 function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
   const [open,  setOpen]  = useState(false);
@@ -284,6 +286,44 @@ function DescriptionInput({ value, onChange, onPick, past, showCategory }) {
   );
 }
 
+/** One line that fills in the form below. It never saves. */
+function EntryLineInput({ inputRef, value, onChange, onFill, summary, quiet, currency }) {
+  const id = useId();
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (value.trim()) onFill(); else inputRef.current?.focus(); }}
+      className="mb-6 pb-6 border-b border-gray-200"
+    >
+      <label htmlFor={id} className="block text-sm font-medium text-gray-700 mb-1.5">Type it in one line</label>
+      <div className="flex gap-2">
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          autoComplete="off"
+          enterKeyHint="done"
+          maxLength={200}
+          aria-describedby={`${id}-help`}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={currency === 'IDR' ? 'makan siang 25rb kemarin' : 'lunch 12 yesterday'}
+          className={`${inputCls} min-w-0`}
+        />
+        <button
+          type="submit"
+          className="shrink-0 px-4 rounded-xl border border-teal-600 text-sm font-semibold text-teal-700 hover:bg-teal-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+        >
+          Fill in
+        </button>
+      </div>
+      {/* Quiet while the form is edited by hand, or every digit would be read out. */}
+      <p id={`${id}-help`} role="status" aria-live={quiet ? 'off' : 'polite'} className={`mt-1.5 break-words ${summary ? 'text-sm text-gray-800 font-medium' : 'text-xs text-gray-600'}`}>
+        {summary || 'This fills in the form below. Nothing is saved until you add it.'}
+      </p>
+    </form>
+  );
+}
+
 // Display hint only — the authoritative savings grouping is the category's server-side `group`.
 const SAVINGS_HINT_TERMS = [
   'saving', 'tabungan', 'nabung', 'menabung',
@@ -417,7 +457,10 @@ export default function AddPage() {
   const router = useRouter();
   const toast = useToast();
   const amountRef = useRef(null);
+  const lineRef = useRef(null);
+  const lookup = useRef(0); // the newest category lookup; an older answer is dropped
   const { currency, applyPreferences } = useCurrency();
+  const formatAmount = useFormatAmount();
   const [categories, setCategories]   = useState([]);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -431,10 +474,16 @@ export default function AddPage() {
       amount: prefill?.amount ?? 0,
       type: prefill?.type ?? 'expense',
       category: prefill?.category?.toLowerCase() ?? '',
-      categoryFilled: false, // true when a past entry chose it, so the next one may replace it
+      categoryFilled: false, // true when a past entry or the line chose it, so the next one may replace it
       time: new Date(),
+      // Who filled each field: 'line', 'ai' or 'user'. Nothing means it was empty or came with the form.
+      from: prefill ? { type: 'user' } : {},
     };
   });
+  const [line, setLine] = useState('');
+  const [read, setRead] = useState(null); // what the line gave, until the next save
+  const [looking, setLooking] = useState(false);
+  const [edited, setEdited] = useState(false); // by hand, since the line was last typed in
   const [error,   setError]   = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -461,11 +510,104 @@ export default function AddPage() {
       .catch(() => setPast(null));
   }, [savedCount]);
 
-  const setCategory = (category) => setForm(f => ({ ...f, category, categoryFilled: false }));
+  const edit = (values) => {
+    setEdited(true);
+    setForm(f => ({
+      ...f, ...values, from: { ...f.from, ...Object.fromEntries(Object.keys(values).map(field => [field, 'user'])) },
+    }));
+  };
+  const setCategory = (category) => edit({ category, categoryFilled: false });
   const canFillCategory = !form.category || form.categoryFilled;
 
   const pickPast = ({ description, category }) =>
-    setForm(f => ({ ...f, description, ...(canFillCategory && { category, categoryFilled: true }) }));
+    edit({ description, ...(canFillCategory && { category, categoryFilled: true }) });
+
+  /** A category the user already has: used for the same description before, or chosen by the server. */
+  const findCategory = async (type, description, before) => {
+    if (before) {
+      const own = type === form.type && categories.length ? categories : (await getCategories(type)).data?.categories ?? [];
+      const category = own.map(c => c.toLowerCase()).find(c => c === before.category.toLowerCase());
+      if (category) return { category };
+    }
+    return (await inTime(suggestCategory(description, type), 8000)).data;
+  };
+
+  const fillFromLine = async () => {
+    if (loading || success) return; // the line stays, ready for the next entry
+    const entry = readEntryLine(line, { currency, now: new Date() });
+    // The line replaces what a line filled in, never what the user entered.
+    const fromLine = (field) => form.from[field] === 'line' || form.from[field] === 'ai';
+    const keeps = {
+      amount: form.amount > 0 && !fromLine('amount'),
+      description: Boolean(form.description.trim()) && !fromLine('description'),
+      category: Boolean(form.category) && !fromLine('category'),
+      time: form.from.time === 'user',
+    };
+    keeps.type = form.from.type === 'user' || keeps.category; // a category belongs to one type
+
+    const description = keeps.description ? form.description : entry.description;
+    const before = (past ?? []).filter(p => p.description.trim().toLowerCase() === description.trim().toLowerCase());
+    const pastType = before.length > 0 && before.every(p => p.type === before[0].type) ? before[0].type : null;
+    const readType = entry.type === 'expense' ? pastType ?? 'expense' : entry.type ?? pastType;
+    const type = keeps.type ? form.type : readType ?? 'expense';
+    // Without a date in the line, a day from the last line goes back to today.
+    const time = keeps.time ? form.time : entry.date ?? (fromLine('time') || entry.dateUnread ? new Date() : form.time);
+
+    setRead({
+      ...entry,
+      typeUnread: !keeps.type && !readType,
+      keptCategory: keeps.category && form.category,
+      kept: [
+        keeps.type && readType && readType !== form.type && 'type',
+        keeps.amount && entry.amount !== null && entry.amount !== form.amount && 'amount',
+        keeps.description && entry.description && entry.description !== form.description && 'description',
+        keeps.time && entry.date && entry.date.toDateString() !== form.time.toDateString() && 'date',
+      ].filter(Boolean),
+    });
+    setForm(f => ({
+      ...f,
+      type,
+      description,
+      time,
+      ...(!keeps.amount && { amount: entry.amount ?? 0 }),
+      ...(!keeps.category && { category: '', categoryFilled: false }),
+      from: {
+        type: keeps.type ? f.from.type : readType && 'line',
+        amount: keeps.amount ? f.from.amount : entry.amount !== null && 'line',
+        description: keeps.description ? f.from.description : entry.description && 'line',
+        category: keeps.category ? f.from.category : null,
+        time: keeps.time ? 'user' : entry.date && 'line',
+      },
+    }));
+    if (!keeps.amount && entry.amount === null) amountRef.current?.focus();
+    // On a phone the keyboard would hide the form that has to be checked.
+    else if (window.matchMedia('(pointer: coarse)').matches) lineRef.current?.blur();
+
+    const id = ++lookup.current;
+    if (!description || keeps.category) return setLooking(false);
+    setLooking(true);
+    // Any failure leaves the category for the user to choose.
+    const found = await findCategory(type, description, before.find(p => p.type === type)).catch(() => null);
+    if (id !== lookup.current) return;
+    setLooking(false);
+    if (!found?.category) return;
+    // An answer for a description or type that has changed since is no answer.
+    setForm(f => (f.category || f.type !== type || f.description !== description ? f : {
+      ...f, category: found.category, categoryFilled: true, from: { ...f.from, category: found.byAi ? 'ai' : 'line' },
+    }));
+  };
+
+  const summary = read && readBack({
+    type: form.type,
+    typeUnread: read.typeUnread && form.from.type !== 'user',
+    amount: form.amount > 0 ? formatAmount(form.amount) : null,
+    problem: read.problem,
+    currency,
+    date: form.time,
+    dateUnread: read.dateUnread && form.from.time !== 'user',
+    kept: read.kept,
+    category: read.keptCategory && read.keptCategory === form.category ? toTitleCase(form.category) : null,
+  });
 
   const changeCurrency = async (code) => {
     if (newCurrency || loading) return;
@@ -475,7 +617,7 @@ export default function AddPage() {
       const res = await updatePreferences({ currency: code });
       applyPreferences(res.data);
       // Cleared, not converted: "1.500" is a different number in another currency.
-      setForm(f => ({ ...f, amount: 0 }));
+      edit({ amount: 0 });
     } catch (err) {
       setError(err.message || 'Failed to save the currency');
     } finally {
@@ -503,10 +645,21 @@ export default function AddPage() {
       };
       await addTransaction(payload);
       if (addAnother) {
-        setForm(f => ({ ...f, amount: 0, description: '', category: '' }));
+        lookup.current += 1;
+        setLooking(false);
+        // Only what was sent is cleared: the user may already be typing the next one.
+        setForm(f => ({
+          ...f,
+          amount: f.amount === form.amount ? 0 : f.amount,
+          description: f.description === form.description ? '' : f.description,
+          category: f.category === form.category ? '' : f.category,
+          from: { time: f.from.time === 'line' && 'line' },
+        }));
         setSavedCount(n => n + 1);
         toast('Transaction added');
-        amountRef.current?.focus();
+        (read || lineRef.current?.value ? lineRef : amountRef).current?.focus();
+        setLine(now => (now === line ? '' : now));
+        setRead(null);
         return;
       }
       setSuccess(true);
@@ -540,16 +693,26 @@ export default function AddPage() {
                   </div>
                 )}
 
+                <EntryLineInput
+                  inputRef={lineRef}
+                  value={line}
+                  onChange={(text) => { setLine(text); setEdited(false); }}
+                  onFill={fillFromLine}
+                  summary={summary}
+                  quiet={edited}
+                  currency={currency}
+                />
+
                 <form onSubmit={handleSubmit} className="space-y-5">
 
                   {/* Type toggle — pill style, prominent */}
-                  <Field label="Type">
+                  <Field label="Type" from={form.from.type}>
                     <div className="grid grid-cols-2 gap-1.5 p-1 bg-gray-100 rounded-xl">
                       {['income', 'expense'].map((t) => (
                         <button
                           type="button"
                           key={t}
-                          onClick={() => setForm({ ...form, type: t, category: '' })}
+                          onClick={() => edit({ type: t, category: '' })}
                           className={`py-3 rounded-lg text-sm font-bold transition-all ${
                             form.type === t
                               ? t === 'income'
@@ -566,7 +729,7 @@ export default function AddPage() {
                   </Field>
 
                   {/* Amount — large, prominent */}
-                  <Field label={`Amount (${currency})`}>
+                  <Field label={`Amount (${currency})`} from={form.from.amount}>
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">{currencySymbol(currency)}</span>
                       <MoneyInput
@@ -574,7 +737,7 @@ export default function AddPage() {
                         aria-label="Amount"
                         required
                         value={form.amount}
-                        onChange={(amount) => setForm(f => ({ ...f, amount }))}
+                        onChange={(amount) => edit({ amount })}
                         placeholder="0"
                         className="w-full pl-12 pr-4 py-4 rounded-xl border border-gray-300 text-2xl font-bold text-gray-900 placeholder:text-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white"
                       />
@@ -598,17 +761,17 @@ export default function AddPage() {
                     )}
                   </Field>
 
-                  <Field label="Description">
+                  <Field label="Description" from={form.from.description}>
                     <DescriptionInput
                       value={form.description}
-                      onChange={(description) => setForm(f => ({ ...f, description }))}
+                      onChange={(description) => edit({ description })}
                       onPick={pickPast}
                       past={(past ?? []).filter(p => p.type === form.type)}
                       showCategory={canFillCategory}
                     />
                   </Field>
 
-                  <Field label="Category">
+                  <Field label="Category" from={form.from.category}>
                     {suggestions.length > 0 && (
                       <div className="mb-2">
                         <p className="text-xs text-gray-400 mb-1.5">✨ Suggested</p>
@@ -637,6 +800,9 @@ export default function AddPage() {
                       failed={categoriesFailed}
                       onRetry={loadCategories}
                     />
+                    <p role="status" className="text-xs text-gray-600">
+                      {looking && !form.category && <span className="block mt-2">Looking for a category…</span>}
+                    </p>
                     {/* Savings-visibility nudge: recording a full income and logging
                         investing as a savings-group expense keeps the savings rate
                         and 50/30/20 honest. Only shown for expenses. */}
@@ -655,10 +821,10 @@ export default function AddPage() {
                     )}
                   </Field>
 
-                  <Field label="Date & Time">
+                  <Field label="Date & Time" from={form.from.time}>
                     <DateTimePicker
                       value={form.time}
-                      onChange={(date) => setForm(f => ({ ...f, time: date }))}
+                      onChange={(date) => edit({ time: date })}
                       timezone={tz}
                     />
                   </Field>
@@ -711,10 +877,18 @@ const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white';
 
-function Field({ label, children }) {
+/** `from` is who filled the field. Only a value from the line is marked. */
+function Field({ label, from, children }) {
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <label className="block text-sm font-medium text-gray-700">{label}</label>
+        {(from === 'line' || from === 'ai') && (
+          <span className="px-2 text-xs leading-5 font-medium rounded-full bg-teal-50 text-teal-700">
+            {from === 'ai' ? 'Filled in by Finan AI' : 'Filled in'}
+          </span>
+        )}
+      </div>
       {children}
     </div>
   );

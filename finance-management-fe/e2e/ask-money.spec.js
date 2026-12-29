@@ -112,18 +112,25 @@ test('AI is off at first, says what it sends, and turns on in Settings', async (
     return undefined;
   });
   await page.goto('/settings');
-  const toggle = page.getByRole('switch', { name: 'Ask questions about your money' });
+  const toggle = page.getByRole('switch', { name: 'Use Finan AI' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByText(/the question, your category names and today's date go to Cloudflare/)).toBeVisible();
+  await expect(page.getByText(/the question, your category names and today's date, with email/)).toBeVisible();
+  await expect(page.getByText(/forecasts, alerts and trends in Insights do not use Finan AI/)).toBeVisible();
   await toggle.click();
-  await expect(page.getByText('AI is on. Ask a question in Insights.')).toBeVisible();
+  await expect(page.getByText('Finan AI is on. Ask a question in Insights.')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('10 of 10 questions left today.')).toBeVisible();
   await expect(page.getByText(/type your question at the top of the page/).getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights');
-  await toggle.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('settings.png') });
+  for (const width of [320, 1280]) {
+    for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+      await toggle.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`settings-${width}-${theme}.png`) });
+    }
+  }
   await toggle.click();
-  await expect(page.getByText('AI is off.')).toBeVisible();
+  await expect(page.getByText('Finan AI is off.')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(saved).toEqual([{ aiQuestions: true }, { aiQuestions: false }]);
 });
@@ -132,7 +139,7 @@ test('nothing about AI shows on a server without it', async ({ page }) => {
   await serve(page, (_m, path) => (path === '/ai/status' ? status({ available: false, enabled: false }) : undefined));
   await page.goto('/settings');
   await expect(page.getByText('Danger Zone')).toBeVisible();
-  await expect(page.getByText('AI features')).toHaveCount(0);
+  await expect(page.getByText('Use Finan AI')).toHaveCount(0);
   await page.goto('/insights');
   await expect(page.getByText('Food is your biggest category.')).toBeVisible();
   await expect(card(page)).toHaveCount(0);

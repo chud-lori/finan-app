@@ -47,11 +47,13 @@
 
     "services/ai/client.ts",
     "services/ai/question.ts",
+    "services/ai/entryCategory.ts",
     "services/ai/namedCategories.ts",
 
     "services/ml/index.ts",
     "services/ml/keywords.ts",
     "services/ml/classifier.ts",
+    "services/ml/categoryWords.ts",
     "services/ml/anomaly.ts",
     "services/ml/forecast.ts",
     "services/ml/recurring.ts",

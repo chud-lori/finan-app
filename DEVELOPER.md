@@ -894,7 +894,7 @@ Collection: preferences
 | `monthlyBudget` | Number | default 0, min 0 | global default budget; per-month overrides live in Budget collection |
 | `monthlyEmailReport` | Boolean | default `false` | opt-in for the monthly summary email; off unless the user turns it on in Preferences |
 | `announcementEmails` | Boolean | default `true` | occasional news such as the year in review; turned off in Preferences or by the unsubscribe link |
-| `aiQuestions` | Boolean | default `false` | the user's consent to asking questions with AI |
+| `aiQuestions` | Boolean | default `false` | the one switch for Finan AI: questions and picking a category |
 | `seasonalTips` | Boolean | default `false` | opt-in for the Ramadan and Lebaran set-aside tip without a rise in the user's own past figures |
 
 ---
@@ -1703,6 +1703,8 @@ bun run test:file test/auth.integration.test.js   # one file
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
+| `entryCategory.test.js` | Word lists for categories, and what the AI step may send and accept |
+| `aiCategory.integration.test.js` | Category for a new entry: works without AI, consent, daily limits, failures leave it empty |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
 | `sessions.integration.test.js` | Logout, password change and log out everywhere end sessions; listing and revoking stay inside one user |
 | `categoryRules.integration.test.js` | A category in use cannot be deleted; group totals for a month |
@@ -1747,6 +1749,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
+| `one-line-entry.spec.js` | The one-line field on the add form: filling, marks, unclear amounts, category lookup, saving only with the button; answers every API call itself |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
 ### Type checking (opt-in, per file)
@@ -1830,7 +1833,7 @@ Currently opted in:
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
 | `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
 | `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `csvColumns`, `csvReader`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `entryLine`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
@@ -2140,10 +2143,12 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | GET | `/api/ai/status` | 60/min | ✓ | `{ available, enabled, limit, left }`. `limit` and `left` are null for an unlimited user |
 | POST | `/api/ai/ask` | 10/min | ✓ | Body: `question` (3 to 200 characters), `tz`. Waits for the AI, at most 30 seconds. `{ status: answered or cannot, answer, limit, left }`. 409 `AI_OFF`, 429 `AI_LIMIT`, 502 `AI_FAILED`, 503 `AI_UNAVAILABLE` |
 | POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
+| POST | `/api/ai/category` | 30/min | ✓ | Body: `description` (up to 500 characters), `type`. `{ category, byAi }`, where `category` is one of the user's own or null. Known words answer without AI. Every AI refusal or failure is a 200 with null |
 
 **Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. When a question is only about salary, gifts, a car or a motorcycle, `services/ai/namedCategories.ts` adds the matching categories of the user that the model left out; any other word in the question leaves the model's choice alone. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field. Enter asks, Shift + Enter starts a new line, and an example is asked on the first tap, so it uses a question.
 
-- **Consent and data.** Nothing is sent until `Preference.aiQuestions` is on. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
+- **Naming.** The app calls these features Finan AI. The forecasts, alerts and trends in Insights are calculated in `services/ml`, are called smart and never AI, and work with it off.
+- **Consent and data.** One switch in Settings covers every Finan AI feature. Nothing is sent until `Preference.aiQuestions` is on. When a feature starts sending something new, the card in Settings and the privacy page must say it. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
 - **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
 - **Spending never includes savings.** Categories with `group: savings` are their own type, also when their category type is income. Whether a category like gift means money in or out comes from the question.
 - **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused.
@@ -2355,6 +2360,16 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 ### Prefilling the Add form
 
 `setAddPrefill()` in `lib/addPrefill.js` hands a type, description, category and amount to `/add`, which reads it once and always uses today's date. It is held in memory, not in the URL, so amounts and descriptions stay out of browser history and server logs. Nothing is saved until the user submits. "Log it" on a recurring bill uses the detected merchant name, which the detector groups with the earlier charges, so saving clears a missing alert.
+
+### One line on the Add form
+
+`readEntryLine()` in `lib/entryLine.js` reads a line such as "lunch 12 yesterday" or "makan siang 25rb kemarin" in the browser and `/add` fills the form with it. It never saves. A field is filled only when the line is clear about it. Otherwise it stays empty, or at its default. A field the user entered is never replaced. No rule catches every line, so `readBack()` always says what the form now holds ("Money out, $12, Tue 29 Dec 2026. Check it, then add it."), with what is unclear and what was kept.
+
+- **Amount.** One number with a currency sign, `rb`, `ribu`, `k`, `jt` or `juta`, or the only number in the line. A number after a word such as "at", "size" or "jam", a year next to this one or after "pajak" or a month, a long account number, a sum and a foreign currency are not used. Beside the amount only a number of the item is fine ("iphone 15 $999", not "lunch $12 tip 5"). In rupiah a bare number needs to be 1,000 or more, and smaller ones before it count things.
+- **Date.** Day before month, never in the future. Without a year it is the most recent past one, unless the next one is nearer and within 45 days: then the page asks. A weekday counts at the end of the line or after "on", "last" or "hari", and is 1 to 7 days ago. "12 dec 28" fills neither amount nor date.
+- **Type.** Income when the line is only an income word, such as "gaji" or "refund from the shop", or starts with a plus. Any other hint of money coming in, "from" and "dari" included, leaves the default type and the page asks. Without a hint, a description used only for income before is income.
+- **Category.** The first that answers: a past entry with the same description, a category name or known word (`services/ml/categoryWords.ts`), then AI (`services/ai/entryCategory.ts`). A name or word counts only when the description says nothing else ("lunch with Kim", not "coffee table"). A savings category needs the exact word. None is ever created. The form does not wait, and an answer for a description that has changed is dropped.
+- **What AI gets.** The category names and the description without digits, email addresses, and common number and currency words in English and Indonesian. It is not asked when hardly anything is left. It needs `Preference.aiQuestions` and counts as one question of the daily limit.
 
 ### Past entries on the Add form
 

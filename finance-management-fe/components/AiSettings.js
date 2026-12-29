@@ -6,7 +6,7 @@ import LoadFailed from '@/components/LoadFailed';
 import { useToast } from '@/components/ToastContext';
 import { getAiStatus, updatePreferences } from '@/lib/api';
 
-/** The switch for AI features. Renders nothing on a server without them. */
+/** The one switch for Finan AI. Renders nothing on a server without it. */
 export default function AiSettings() {
   const toast = useToast();
   const [status, setStatus] = useState(null);
@@ -29,8 +29,8 @@ export default function AiSettings() {
     setSaving(true); setError('');
     try {
       await updatePreferences({ aiQuestions: enabled });
-      if (enabled) toast('AI is on. Ask a question in Insights.');
-      else toast('AI is off.', 'info');
+      if (enabled) toast('Finan AI is on. Ask a question in Insights.');
+      else toast('Finan AI is off.', 'info');
       await load();
     } catch (e) {
       setError(e.message || 'Could not save this setting');
@@ -39,16 +39,16 @@ export default function AiSettings() {
     }
   };
 
-  if (failed) return <Card title="AI features"><LoadFailed what="your AI setting" onRetry={load} /></Card>;
+  if (failed) return <Card title="Finan AI"><LoadFailed what="your Finan AI setting" onRetry={load} /></Card>;
   if (!status?.available) return null;
 
   return (
-    <Card title="AI features" subtitle={status.enabled ? 'On' : 'Off unless you turn it on'}>
+    <Card title="Finan AI" subtitle={status.enabled ? 'On' : 'Off unless you turn it on'}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p id="ai-switch-label" className="text-sm font-medium text-gray-800">Ask questions about your money</p>
+          <p id="ai-switch-label" className="text-sm font-medium text-gray-800">Use Finan AI</p>
           <p id="ai-switch-help" className="text-xs text-gray-500 mt-1 leading-relaxed">
-            Ask in your own words, such as what your car cost in the last 3 months. AI works out what to look for, and the app adds up your entries.
+            An advanced AI that understands your own words. Ask it what your car cost in the last 3 months, or type an entry in one line and it picks the category when the app does not know the words.
           </p>
         </div>
         <button type="button" role="switch" aria-checked={status.enabled} aria-labelledby="ai-switch-label" aria-describedby="ai-switch-help"
@@ -63,12 +63,16 @@ export default function AiSettings() {
         </p>
       )}
       <p className="text-xs text-gray-500 mt-3 leading-relaxed">
-        When you ask, the question, your category names and today&apos;s date go to Cloudflare. Your entries, their descriptions and amounts, your name and your email do not, unless you type them into the question.
-        Email addresses and long numbers in a question are hidden first.
-        Cloudflare says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
+        The forecasts, alerts and trends in Insights do not use Finan AI. The app calculates them from your entries, so they work with this on or off.
+      </p>
+      <p className="text-xs text-gray-500 mt-3 leading-relaxed">
+        <span className="font-medium text-gray-700">What it receives.</span> For a question: the question, your category names and today&apos;s date, with email addresses and long numbers hidden.
+        For a category: the description you typed and your category names, with digits, email addresses and common currency words taken out.
+        It never receives your saved entries, and gets your name, email or amounts only if you type them.
+        Our AI provider says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
       </p>
       <p className="text-xs text-gray-500 mt-2">
-        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today.`}
+        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today. A category it picks counts as one.`}
       </p>
       {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
     </Card>
