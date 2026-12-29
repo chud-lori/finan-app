@@ -174,6 +174,14 @@ export default function AskMoney() {
   const ready = Boolean(status?.available && status.enabled);
   useEffect(() => { if (ready && window.location.hash === `#${FIELD}`) field.current?.focus(); }, [ready]);
 
+  // Grows with the text, up to about five lines.
+  useEffect(() => {
+    const node = field.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }, [question, ready]);
+
   if (!status?.available) return null;
 
   // Only the newest request may change the screen.
@@ -196,13 +204,24 @@ export default function AskMoney() {
     setCorrection(null);
   };
 
-  const ask = (event) => {
-    event.preventDefault();
-    const text = question.trim();
+  const ask = (text) => {
     if (asking || !text) return;
+    setQuestion(text);
     setAsking(text); setResult(null); setCorrection(null);
     setNews('Working out your question');
     run(() => askMoney(text));
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    ask(question.trim());
+  };
+
+  // Enter also confirms a word in Japanese or Chinese typing, so that one is left alone.
+  const onKeyDown = (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) event.currentTarget.form.requestSubmit();
   };
 
   const correct = (filter) => {
@@ -225,14 +244,14 @@ export default function AskMoney() {
         </p>
       ) : (
         <>
-          <form onSubmit={ask} className="mt-2.5">
+          <form onSubmit={submit} className="mt-3 flex items-end gap-2 p-1.5 rounded-2xl border border-gray-300 bg-white focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500 transition-colors">
             <label htmlFor={FIELD} className="sr-only">Your question</label>
-            <div className="flex items-stretch gap-2">
-              <input ref={field} id={FIELD} value={question} onChange={e => setQuestion(e.target.value)} required minLength={3} maxLength={200} autoComplete="off"
-                className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl border border-gray-300 text-base sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" />
-              <button type="submit" aria-disabled={!!asking} className="px-5 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors">Ask</button>
-            </div>
+            <textarea ref={field} id={FIELD} rows={1} value={question} onChange={e => setQuestion(e.target.value)} onKeyDown={onKeyDown}
+              required minLength={3} maxLength={200} autoComplete="off" enterKeyHint="send" placeholder="What do you want to know?" aria-describedby="ask-keys"
+              className="block min-w-0 flex-1 max-h-36 resize-none rounded-xl border-0 bg-transparent! px-2.5 py-2.5 text-base leading-6 text-gray-900 placeholder:text-gray-500 focus:outline-none" />
+            <button type="submit" aria-disabled={!!asking} className="px-5 min-h-11 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 transition-colors">Ask</button>
           </form>
+          <p id="ask-keys" className="mt-1.5 text-xs text-gray-500 pointer-coarse:hidden">Enter to ask, Shift + Enter for a new line</p>
 
           <p role="status" className="sr-only">{news}</p>
           {error && <p role="alert" className="text-sm text-red-600 mt-4">{error}</p>}
@@ -246,15 +265,22 @@ export default function AskMoney() {
                     <span className="font-semibold text-gray-900">I can&apos;t answer that one.</span> I can add up, count, average or compare your own entries, or find the biggest, the latest or the top category.
                   </p>
                 )}
-                {/* One row that scrolls sideways on a phone, so the card stays short. */}
-                <ul aria-label="Example questions" className="-mx-4 px-4 sm:mx-0 sm:px-0 py-1 mt-1.5 flex sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible">
-                  {EXAMPLES.map(text => (
-                    <li key={text} className="shrink-0">
-                      <button type="button" onClick={() => { setQuestion(text); field.current?.focus(); }}
-                        className="px-3 py-1.5 pointer-coarse:min-h-11 rounded-xl border border-gray-200 text-xs text-gray-700 hover:bg-gray-50">{text}</button>
-                    </li>
-                  ))}
-                </ul>
+                {status.left !== 0 && (
+                  <div className="mt-4">
+                    <Heading>Or ask one of these</Heading>
+                    <ul aria-label="Example questions" className="mt-1 divide-y divide-gray-100 sm:mt-2 sm:divide-y-0 sm:flex sm:flex-wrap sm:gap-2">
+                      {EXAMPLES.map(text => (
+                        <li key={text}>
+                          <button type="button" onClick={() => ask(text)}
+                            className="w-full min-h-11 sm:min-h-9 pointer-coarse:min-h-11 flex items-center justify-between gap-3 py-2 sm:px-3.5 text-left text-sm text-gray-700 hover:text-gray-900 rounded-xl border border-gray-200 max-sm:border-0 hover:bg-gray-50 max-sm:hover:bg-transparent! transition-colors">
+                            {text}
+                            <svg aria-hidden="true" className="sm:hidden w-4 h-4 shrink-0 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </>
             )}
         </>
