@@ -181,6 +181,8 @@ test.describe('with a keyboard', () => {
     await expect(month).toHaveCount(1);
     await expect(month).toBeFocused();
 
+    // Tall enough to show the date field: scrolling closes the calendar.
+    await page.setViewportSize({ width: 1280, height: 1000 });
     await page.goto('/add');
     const date = page.getByRole('button', { name: /\d{4}, \d{2}:\d{2}$/ });
     await date.press('Enter');
