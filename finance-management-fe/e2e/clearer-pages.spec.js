@@ -260,3 +260,20 @@ test('seasonal tips can be switched only when the server knows them', async ({ p
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect.poll(() => sent.at(-1)).toMatchObject({ seasonalTips: true });
 });
+
+test('Preferences says if Finan AI is on and leads to its switch', async ({ page }, info) => {
+  const answers = { '/ai/status': { available: true, enabled: false, limit: 10, left: 10 } };
+  await serve(page, answers);
+  await page.goto('/profile');
+  await expect(page.getByText('Finan AI: Off')).toBeVisible();
+  await page.getByText('Finan AI: Off').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('row.png') });
+  await page.getByRole('link', { name: 'Change in Settings' }).click();
+  await expect(page.getByRole('switch', { name: 'Use Finan AI' })).toBeFocused();
+  await expect(page.getByRole('switch', { name: 'Use Finan AI' })).toBeInViewport();
+
+  answers['/ai/status'].available = false;
+  await page.goto('/profile');
+  await expect(page.getByRole('button', { name: 'Save preferences' })).toBeVisible();
+  await expect(page.getByText('Finan AI:')).toHaveCount(0);
+});

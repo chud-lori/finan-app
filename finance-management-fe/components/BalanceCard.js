@@ -57,12 +57,16 @@ export default function BalanceCard({ balance, checking, onCheck, onSaved }) {
           <label htmlFor="actual-balance" className="block text-xs text-gray-500">How much do you have right now?</label>
           <MoneyInput
             id="actual-balance"
+            aria-describedby="actual-balance-help"
             autoFocus
             value={actual}
             onChange={(amount, text) => setActual(text ? amount : null)}
             placeholder="0"
             className="w-full text-base sm:text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
+          <p id="actual-balance-help" className="text-xs text-gray-500 leading-relaxed">
+            Only for money you had before Finan, or a gap you can&apos;t explain. If you forgot an entry, add it instead.
+          </p>
           {actual !== null && (
             <p className="text-xs text-gray-500">
               {difference === 0
