@@ -26,6 +26,7 @@ test('a new user sets a starting balance, then corrects it', async ({ page }) =>
   await page.getByRole('button', { name: 'Set your starting balance' }).click();
   const field = page.getByLabel('How much do you have right now?');
   await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription(/If you forgot an entry, add it instead\.$/);
   await expect(page.getByRole('button', { name: 'Update balance' })).toBeDisabled();
   await field.pressSequentially('2000.50');
   await expect(page.getByText('$2,000.50 more than recorded.')).toBeVisible();

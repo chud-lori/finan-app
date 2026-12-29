@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  getAiStatus,
   getProfile,
   updateIdentity,
   updatePreferences,
@@ -746,6 +747,20 @@ function NetWorthCard({ netWorth, status, onSaved, onRetry }) {
   );
 }
 
+/** Says if Finan AI is on. The switch itself, and what it sends, is in Settings. */
+function FinanAiRow() {
+  const [status, setStatus] = useState(null);
+  // Without an answer the row stays away: Settings has the switch and its own retry.
+  useEffect(() => { getAiStatus().then(res => setStatus(res.data)).catch(() => {}); }, []);
+  if (!status?.available) return null;
+  return (
+    <div className="flex items-center justify-between gap-3 pt-3 border-t border-gray-100 text-xs">
+      <p className="text-gray-600"><span className="font-medium">Finan AI:</span> {status.enabled ? 'On' : 'Off'}</p>
+      <Link href="/settings#finan-ai" className="inline-flex items-center pointer-coarse:min-h-11 font-medium text-teal-700 hover:underline">Change in Settings</Link>
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const formatAmount = useFormatAmount();
   const { refreshCurrency } = useCurrency();
@@ -1251,6 +1266,7 @@ export default function ProfilePage() {
                     {prefsSaving && <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
                     {prefsSaved ? '✓ Saved!' : 'Save preferences'}
                   </button>
+                  <FinanAiRow />
                 </div>}
               </Card>
 
