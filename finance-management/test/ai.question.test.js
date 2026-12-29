@@ -75,8 +75,8 @@ describe('services/ai/question', () => {
     describe('a question about one plainly named thing', () => {
         const DEFAULTS = require('../categories.json').categories.map(c => ({ name: c.name, income: c.type === 'income', saving: c.group === 'savings' }));
         const own = (...names) => names.map(n => ({ name: n.replace('+', ''), income: n.startsWith('+'), saving: false }));
-        const pick = (question, type, chosen, cats = DEFAULTS, words = []) => readFilter(JSON.stringify({
-            can_answer: true, ...raw({ type, words, categories: chosen.map(n => cats.findIndex(c => c.name === n) + 1) }),
+        const pick = (question, type, chosen, cats = DEFAULTS, words = [], measure = 'total') => readFilter(JSON.stringify({
+            can_answer: true, ...raw({ measure, type, words, categories: chosen.map(n => cats.findIndex(c => c.name === n) + 1) }),
         }), cats, NOW, question)?.categories;
 
         it('adds the category the AI left out', () => {
@@ -95,6 +95,17 @@ describe('services/ai/question', () => {
             expect(pick('gifts this month', 'saving', ['savings'])).to.deep.equal(['savings']);
             // The AI said spending but chose a savings category: a mix would be refused.
             expect(pick('gifts this month', 'spending', ['savings'])).to.deep.equal(['savings']);
+        });
+
+        it('does not widen a choice that already fits', () => {
+            expect(pick('berapa gaji 13 tahun ini', 'income', ['gaji 13'], own('+gaji', '+gaji 13'))).to.deep.equal(['gaji 13']);
+            expect(pick('gaji 13 udah masuk berapa', 'income', [])).to.deep.equal([]);
+            expect(pick('gaji 3 bulan terakhir berapa', 'income', [])).to.deep.equal(['salary']);
+            expect(pick('How much salary did I get this month?', 'income', ['gaji'], own('+gaji', '+gaji istri'))).to.deep.equal(['gaji']);
+            expect(pick('gajiku bulan ini berapa', 'income', ['kantor'], own('+kantor', '+gaji istri'))).to.deep.equal(['kantor']);
+            expect(pick('gifts this month', 'spending', ['kado'], own('kado', 'kado kantor'))).to.deep.equal(['kado']);
+            for (const measure of ['latest', 'average_per_purchase', 'biggest']) expect(pick('How much did I last pay for my car?', 'spending', ['vehicle'], DEFAULTS, [], measure), measure).to.deep.equal(['vehicle']);
+            expect(pick('How much is my car per month?', 'spending', ['vehicle'], DEFAULTS, [], 'average_per_month')).to.deep.equal(['vehicle', 'gasoline']);
         });
 
         it('uses the names this user has', () => {

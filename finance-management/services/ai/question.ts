@@ -164,7 +164,7 @@ export const readFilter = (content: string, categories: AskCategory[], now: mome
   // "cat (kucing)" is two words to look for.
   const words = Array.isArray(answer.words) ? answer.words.flatMap((w: unknown) => (typeof w === 'string' ? w.split(/[()/]/).filter((part) => part.trim()) : [w])) : answer.words;
   const lost = answer.words?.length && !words.length;
-  if (!words?.length) names = addNamed(question, answer.type, names, sent);
+  if (!words?.length) names = addNamed(question, answer.measure, answer.type, names, sent);
   let period = answer.period;
   // The last time can be longer ago than this month.
   if (answer.measure === 'latest' && (!period || period === DEFAULT_PERIOD)) period = 'all';
