@@ -157,8 +157,8 @@ test.describe('Year in review', () => {
     await page.setViewportSize({ width: height, height: width });
     await page.mouse.click(height / 2, width * 0.6);
     await expect(page.getByRole('group', { name: 'chapter 2 of 8, paused' })).toBeAttached();
-    const canvas = await page.locator('main canvas').evaluate(el => [el.width / el.height, innerWidth / innerHeight]);
-    expect(canvas[0]).toBeCloseTo(canvas[1], 1);
+    // The canvas redraws a moment after the window changes.
+    await expect.poll(() => page.locator('main canvas').evaluate(el => Math.abs(el.width / el.height - innerWidth / innerHeight))).toBeLessThan(0.05);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight || getComputedStyle(document.documentElement).overflow === 'hidden')).toBe(true);
     await page.mouse.click(10, width * 0.6);
     await expectChapter(page, 'opening');
