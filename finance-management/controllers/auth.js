@@ -404,6 +404,8 @@ const deleteAccount = async (req, res) => {
             Session.deleteMany({ user: userId }),
         ]);
         await User.deleteOne({ _id: userId });
+        // A sign-in that landed during the deletes; later ones are refused because the user is gone.
+        await Session.deleteMany({ user: userId });
 
         res.clearCookie('token', CLEAR_COOKIE_OPTS);
 

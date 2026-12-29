@@ -290,7 +290,7 @@ Express
 **Session creation (login / Google OAuth):**
 
 1. Credentials validated → bcrypt compare or Google id_token verified server-side
-2. `jwt.sign({ id, name, tv, jti }, SECRET_TOKEN, { expiresIn: '7d' })` → raw JWT. `jti` is a random UUID and is **not optional**: `iat` has one-second resolution, so without it two logins in the same second produce a byte-identical token that collides on the `tokenHash` unique index and fails the second request with a 500
+2. `jwt.sign({ id, name, jti }, SECRET_TOKEN, { expiresIn: '7d' })` → raw JWT. `jti` is a random UUID and is **not optional**: `iat` has one-second resolution, so without it two logins in the same second produce a byte-identical token that collides on the `tokenHash` unique index and fails the second request with a 500
 3. SHA-256 hash of JWT stored as `tokenHash` in a new `Session` document (raw token never persisted)
 4. `User-Agent` parsed → `device.name`, `browser`, `os` stored on the Session
 5. `expiresAt = now + 7 days` (MongoDB TTL index auto-deletes expired sessions)
