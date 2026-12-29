@@ -7,7 +7,7 @@ const CATS = [
     { name: 'food' }, { name: 'gasoline' }, { name: 'vehicle' }, { name: 'stocks', saving: true }, { name: 'gift', income: true }, { name: 'investment', income: true, saving: true },
 ].map(c => ({ income: false, saving: false, ...c }));
 const raw = (over) => ({ measure: 'total', type: 'spending', categories: [], words: [], period: 'this_month', compare: '', ...over });
-const read = (over) => readFilter(JSON.stringify({ can_answer: true, ...raw(over) }), CATS, NOW);
+const read = (over, question = '') => readFilter(JSON.stringify({ can_answer: true, ...raw(over) }), CATS, NOW, question);
 
 describe('services/ai/question', () => {
     it('sends the question, category names and date, without long numbers or addresses', () => {
@@ -50,7 +50,7 @@ describe('services/ai/question', () => {
         expect(read({ words: ['cat (kucing)', 'a/b shop'] }).words).to.deep.equal(['cat', 'kucing', 'b shop']);
         expect(read({ words: ['()'] })).to.equal(null);
         const many = Array.from({ length: 12 }, (_, i) => ({ name: `c${i}`, income: false, saving: false }));
-        const all = (n) => readFilter(JSON.stringify({ can_answer: true, ...raw({ categories: Array.from({ length: n }, (_, i) => i + 1) }) }), many, NOW).categories.length;
+        const all = (n) => readFilter(JSON.stringify({ can_answer: true, ...raw({ categories: Array.from({ length: n }, (_, i) => i + 1) }) }), many, NOW, '').categories.length;
         expect([all(12), all(11)]).to.deep.equal([0, 11]);
         expect(buildQuestion('in October', CATS, NOW).user).to.include('October = 2025-10').and.include('May = 2026-05').and.not.include('2025-05');
     });
@@ -67,8 +67,42 @@ describe('services/ai/question', () => {
         for (const over of [{ categories: [99] }, { categories: [1, 4] }, { categories: 'food' }, { words: [''] }, { period: 'soon' }, { compare: 'soon' }, { measure: 'delete' }, { type: 'x' }]) {
             expect(read(over), JSON.stringify(over)).to.equal(null);
         }
-        expect(readFilter(JSON.stringify({ can_answer: false }), CATS, NOW)).to.equal(null);
-        for (const bad of ['Sure!', 'null', '{}']) expect(() => readFilter(bad, CATS, NOW)).to.throw();
+        expect(readFilter(JSON.stringify({ can_answer: false }), CATS, NOW, '')).to.equal(null);
+        for (const bad of ['Sure!', 'null', '{}']) expect(() => readFilter(bad, CATS, NOW, '')).to.throw();
         expect(checkFilter({ ...raw(), categories: [{ $ne: '' }] }, CATS, NOW)).to.equal(null);
+    });
+
+    describe('a question about one plainly named thing', () => {
+        const DEFAULTS = require('../categories.json').categories.map(c => ({ name: c.name, income: c.type === 'income', saving: c.group === 'savings' }));
+        const own = (...names) => names.map(n => ({ name: n.replace('+', ''), income: n.startsWith('+'), saving: false }));
+        const pick = (question, type, chosen, cats = DEFAULTS, words = []) => readFilter(JSON.stringify({
+            can_answer: true, ...raw({ type, words, categories: chosen.map(n => cats.findIndex(c => c.name === n) + 1) }),
+        }), cats, NOW, question)?.categories;
+
+        it('adds the category the AI left out', () => {
+            for (const q of ['gaji bulan ini udah masuk berapa', 'How much salary did I get in 2025?', 'total pemasukan dari gaji tahun lalu', 'Gajiku berapa?']) expect(pick(q, 'income', []), q).to.deep.equal(['salary']);
+            expect(pick('How much did I spend on gifts last month?', 'spending', ['sharing'])).to.deep.equal(['sharing', 'gift']);
+            for (const q of ['how much did I pay for gifts', 'habis berapa buat kado bulan lalu', 'gifts I gave this year']) expect(pick(q, 'spending', []), q).to.deep.equal(['gift']);
+            expect(pick('gifts I received this year', 'income', [])).to.deep.equal(['gift']);
+            for (const q of ['How much did I spend on my motorcycle in December?', 'motor bulan ini habis berapa', "What's my car cost in the last 3 months?"]) expect(pick(q, 'spending', ['vehicle']), q).to.deep.equal(['vehicle', 'gasoline']);
+        });
+
+        it('leaves the choice of the AI alone when the question says anything more', () => {
+            for (const q of ['income besides salary', 'pemasukan selain gaji', 'pemasukan di luar gaji', 'salary and freelance this year', 'gaji sama bonus', 'did I earn more than my salary', 'income since my last salary', 'all income this year', 'how much did I earn', 'berapa bonus yang aku terima', 'did I spend my salary', 'berapa total gajihan']) expect(pick(q, 'income', []), q).to.deep.equal([]);
+            for (const q of ['did I spend my salary', 'how much of my salary did I spend', 'gaji habis berapa', 'gifts I received', 'food and gifts', 'did I spend more than my salary']) expect(pick(q, 'spending', []), q).to.deep.equal([]);
+            for (const q of ['my car insurance this year', 'sewa mobil bulan lalu', 'servis motor berapa', 'when did I last pay for my car', 'my motorway tolls', 'scar cream']) expect(pick(q, 'spending', ['vehicle']), q).to.deep.equal(['vehicle']);
+            expect(pick('gaji bulan ini berapa', 'income', [], DEFAULTS, ['bank'])).to.deep.equal([]);
+            expect(pick('gifts this month', 'saving', ['savings'])).to.deep.equal(['savings']);
+            // The AI said spending but chose a savings category: a mix would be refused.
+            expect(pick('gifts this month', 'spending', ['savings'])).to.deep.equal(['savings']);
+        });
+
+        it('uses the names this user has', () => {
+            expect(pick('salary this month', 'income', [], own('+gaji suami', '+gaji istri', '+thr', 'gaji pembantu'))).to.deep.equal(['gaji suami', 'gaji istri']);
+            expect(pick('salary this month', 'income', [], own('+kantor', 'food'))).to.deep.equal([]);
+            expect(pick('motor bulan ini berapa', 'spending', ['bensin motor'], own('bensin motor', 'bensin mobil', 'kendaraan', 'gas'))).to.deep.equal(['bensin motor', 'kendaraan']);
+            expect(pick('motor bulan ini berapa', 'spending', ['motor'], own('motor', 'bensin'))).to.deep.equal(['motor']);
+            expect(pick('gifts this month', 'spending', [], [{ name: 'gift', income: true, saving: true }, ...own('food')])).to.deep.equal([]);
+        });
     });
 });

@@ -1,6 +1,7 @@
 // Turns a question into a filter. The model never sees an entry or an amount; helpers/ledgerAnswer.js does the maths.
 import moment from 'moment-timezone';
 import type { AiRequest } from './client';
+import { addNamed } from './namedCategories';
 
 export const MIN_QUESTION = 3;
 export const MAX_QUESTION = 200;
@@ -150,7 +151,7 @@ export const buildQuestion = (question: string, categories: AskCategory[], now: 
 });
 
 /** Null when the question cannot be answered. Throws when the answer is not usable JSON. */
-export const readFilter = (content: string, categories: AskCategory[], now: moment.Moment): Filter | null => {
+export const readFilter = (content: string, categories: AskCategory[], now: moment.Moment, question: string): Filter | null => {
   let answer: any;
   try { answer = JSON.parse(content); } catch { throw new Error('The AI answer was not JSON'); }
   if (typeof answer?.can_answer !== 'boolean') throw new Error('The AI answer had no filter');
@@ -163,6 +164,7 @@ export const readFilter = (content: string, categories: AskCategory[], now: mome
   // "cat (kucing)" is two words to look for.
   const words = Array.isArray(answer.words) ? answer.words.flatMap((w: unknown) => (typeof w === 'string' ? w.split(/[()/]/).filter((part) => part.trim()) : [w])) : answer.words;
   const lost = answer.words?.length && !words.length;
+  if (!words?.length) names = addNamed(question, answer.type, names, sent);
   let period = answer.period;
   // The last time can be longer ago than this month.
   if (answer.measure === 'latest' && (!period || period === DEFAULT_PERIOD)) period = 'all';

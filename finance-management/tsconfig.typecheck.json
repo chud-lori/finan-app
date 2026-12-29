@@ -45,6 +45,7 @@
 
     "services/ai/client.ts",
     "services/ai/question.ts",
+    "services/ai/namedCategories.ts",
 
     "services/ml/index.ts",
     "services/ml/keywords.ts",
