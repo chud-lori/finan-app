@@ -294,16 +294,31 @@ export const setBudget = (yearMonth, amount, updateDefault = false) =>
   });
 
 // FormData upload — no Content-Type header (browser sets multipart boundary)
-/** @param {File|File[]} files */
-export const importCsv = (files) => {
+/** @param {File|File[]} files @param {(Record<string, any>|null)[]} [columns] one entry per file, null where the import knows the names */
+export const importCsv = (files, columns) => {
   const form = new FormData();
   const list = Array.isArray(files) ? files : [files];
   list.forEach(f => form.append('files', f));
+  if (columns) form.append('columns', JSON.stringify(columns));
   form.append('userTimezone', browserTz());
   return fetch(`${BASE_URL}/api/transaction/import/csv`, {
     method: 'POST',
     credentials: 'include',
     body: form,
+  }).then(handleResponse);
+};
+
+/** What the import would make of a file, or its best guess without columns. Saves nothing. @param {File} file @param {Record<string, any>|null} columns @param {AbortSignal} [signal] */
+export const previewCsv = (file, columns, signal) => {
+  const form = new FormData();
+  form.append('file', file);
+  if (columns) form.append('columns', JSON.stringify(columns));
+  form.append('userTimezone', browserTz());
+  return fetch(`${BASE_URL}/api/transaction/import/csv/preview`, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+    signal,
   }).then(handleResponse);
 };
 
