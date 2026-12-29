@@ -2061,7 +2061,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 - **A row without a `Timezone` or `Currency` is matched with the values it is read with**, the browser's zone and the preferred currency, so the same file is not recognised after either one changes. A row timed inside the hour that repeats when clocks go back may not be recognised either.
 - **Older imports read `credit` as an expense.** Those entries are still stored as expenses, so importing the same file again adds the rows as income instead of recognising them. Delete the old entries first.
 - **Each batch of 100 rows and its balance change are saved together** through `withOptionalTransaction`. A row the database refuses undoes its batch, which is then saved again without that row. After an import that did not finish, importing the file again adds only what is missing.
-- **One reader for every file, `helpers/csvReader.ts`.** A quote opens a quoted cell only at the start of the cell, so `TV 24" LG` is text. A quote that does not close where its cell ends refuses the file and names the row. A file that is not UTF-8 is read as Windows-1252.
+- **One reader for every file, `helpers/csvReader.ts`.** A quote opens a quoted cell only at the start of the cell, so `TV 24" LG` is text. A quote that does not close where its cell ends refuses the file and names the row. A file with more broken UTF-8 letters than whole ones is read as Windows-1252; `lib/csvPreview.js#csvDecode` does the same in the browser.
 - A row the database refuses gets one plain sentence; the original error goes to the log. An error repeats at most 40 characters of a cell.
 - One import per user at a time, held in the backend process.
 
@@ -2070,7 +2070,8 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 - Columns are known by position, never by name, because a name in a file is untrusted and can appear twice.
 - The app guesses from the header and proves the guess with the cells. What it cannot prove, it asks: the date order when every date fits two, `1.234` when no other amount settles it, what a minus sign means, rows with no CR or DB, a year the dates leave out, and which currency a plain `$` is. An answer counts only while the file leaves that question open.
 - Only a row that can be saved proves anything, so a total under the table cannot settle how amounts are written.
-- Dates without a year take it from a period above the table (`01/12/2026 - 31/12/2026`), only when that places every row.
+- Dates without a year take it from a period above the table (`Periode : 01/12/2026 - 31/12/2026`), only when that places every row and no other period disagrees.
+- A row with more cells than the header is refused, because a comma inside an amount splits it. A separator at the end of every row is fine.
 - Everything beside an amount must be understood (a sign, CR or DB, a known currency), otherwise the row is refused.
 - A row with only a date counts as already saved when an entry has the same local day, so another browser zone adds nothing twice.
 - A row that contradicts the rest is refused with a reason: money in both columns, a sign unlike the other rows, letters that disagree with their column.

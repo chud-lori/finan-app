@@ -899,7 +899,7 @@ const readCsvRows = async function* (file, table) {
                 turnStart = performance.now();
             }
             if (isBlank(row)) continue;
-            if (table && holdsRow(row, table.separator)) throw badQuote(rowNum);
+            if (table && holdsRow(row, table)) throw badQuote(rowNum);
             if (++count > MAX_IMPORT_ROWS) break;
             yield { row, rowNum };
         }

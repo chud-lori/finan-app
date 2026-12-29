@@ -7,9 +7,20 @@ export class CsvError extends Error {
     constructor(readonly reason: 'long' | 'quote') { super(`CSV ${reason}`); }
 }
 
-// Spreadsheets save with a byte order mark, and older bank software in the Windows alphabet.
-export const csvText = (buffer: Buffer): string =>
-    (isUtf8(buffer) ? buffer.toString('utf8') : new TextDecoder('windows-1252').decode(buffer)).replace(/^\uFEFF/, '');
+/** Older bank software writes the Windows alphabet, but one broken letter does not make a file that. The browser does the same in lib/csvPreview.js. */
+const decode = (buffer: Buffer): string => {
+    const text = buffer.toString('utf8');
+    if (isUtf8(buffer)) return text;
+    let broken = 0, whole = 0;
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i);
+        if (code === 0xfffd) broken++;
+        else if (code > 0x7f) whole++;
+    }
+    return broken > whole ? new TextDecoder('windows-1252').decode(buffer) : text;
+};
+// Spreadsheets save with a byte order mark.
+export const csvText = (buffer: Buffer): string => decode(buffer).replace(/^\uFEFF/, '');
 
 /**
  * The cells of each row. A quote opens a quoted cell only at its start, so one inside a cell is plain text.
@@ -29,6 +40,13 @@ export const readCells = function* (text: string, separator = ','): Generator<st
 
     let at = 0;
     while (at < text.length) {
+        // A file can hold millions of empty lines.
+        const empty = text[at] === lineEnd ? 1 : lineEnd === '\n' && text[at] === '\r' && text[at + 1] === '\n' ? 2 : 0;
+        if (empty) {
+            at += empty;
+            yield [''];
+            continue;
+        }
         const cells: string[] = [];
         const rowStart = at;
         const checkLength = (end: number) => {

@@ -3,6 +3,7 @@ const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const server = require('./server');
 const { findTable, guessColumns } = require('../helpers/csvColumns');
+const { csvText } = require('../helpers/csvReader');
 const Preference = require('../models/preference.model');
 const Transaction = require('../models/transaction.model');
 
@@ -61,6 +62,9 @@ describe('CSV files from banks', () => {
             'lines of spaces and quotes': `${' '.repeat(12_000)}"${' "'.repeat(6_000)}\n`.repeat(200),
             'dates in one title line': `${'01/01/2026 '.repeat(2_000)}\n`.repeat(200),
             'line breaks': '\n'.repeat(MB5),
+            'line breaks under a header': `Date,Amount${'\n'.repeat(MB5)}`,
+            'Windows line breaks under a header': `Date,Amount${'\r\n'.repeat(MB5 / 2)}`,
+            'rows of spaces under a header': `Date,Amount${'\n '.repeat(MB5 / 2)}`,
         };
         for (const [name, text] of Object.entries(files)) {
             it(`is short for ${name}`, () => {
@@ -68,9 +72,22 @@ describe('CSV files from banks', () => {
                 const start = performance.now();
                 const table = findTable(buffer);
                 if (table) guessColumns(table);
-                expect(performance.now() - start).to.be.below(700);
+                expect(performance.now() - start).to.be.below(500);
             });
         }
+
+        it('leaves other requests a turn while a file of line breaks is read', async () => {
+            let longest = 0;
+            let last = performance.now();
+            const timer = setInterval(() => {
+                longest = Math.max(longest, performance.now() - last);
+                last = performance.now();
+            }, 5);
+            const res = await send('/preview', 'file', `${TWO}\n2026-01-25,Tea,3,${'\n'.repeat(MB5 - 100)}`);
+            clearInterval(timer);
+            expect(res).to.have.status(200);
+            expect(longest).to.be.below(500);
+        });
     });
 
     describe('what a file proves', () => {
@@ -112,6 +129,18 @@ describe('CSV files from banks', () => {
         });
     });
 
+    describe('the alphabet of a file', () => {
+        // The same bytes are in lib/csvPreview.test.js of the frontend.
+        const samples = [
+            [[0x43, 0xc3, 0xa9, 0xc3, 0xa8, 0x96], 'C\u00e9\u00e8\ufffd'],
+            [[0x43, 0xe9, 0x96], 'C\u00e9\u2013'],
+            [[0x43, 0xc3, 0xa9, 0xe9, 0x2c, 0xe9], 'C\u00c3\u00a9\u00e9,\u00e9'],
+        ];
+        it('is UTF-8 unless more letters are broken than whole', () => {
+            for (const [raw, text] of samples) expect(csvText(Buffer.from(raw))).to.equal(text);
+        });
+    });
+
     describe('quotes', () => {
         it('keeps every row after a stray quote, and shows it the same way in the sample', async () => {
             const text = `${TWO}\n2026-01-25,TV 24" LG,300,\n2026-01-26,Tea,3,\n2026-01-27,Pipe 2" wide,4,\n2026-01-28,Pay,,900`;
@@ -142,6 +171,12 @@ describe('CSV files from banks', () => {
             expect(rows[0][1]).to.equal('The "big" one,\nwith tea');
         });
 
+        it('reads a quoted description over several lines that mentions numbers, months or dates', async () => {
+            const texts = ['GoFood\nMartabak 2, Teh 1', 'Trip\n12 March, 3 people', 'Refund\n25/01/2026, shop 4', 'Marble 2\nMay 3, Junk 4'];
+            const { rows } = await readFile(`${TWO}\n${texts.map((text) => `2026-01-25,"${text}",3,`).join('\n')}\n2026-01-26,Pay,,9`);
+            expect(rows.slice(0, 4).map(([, text]) => text)).to.deep.equal(texts);
+        });
+
         it('unwraps cells written as a formula', async () => {
             const { rows } = await readFile('Date,Description,Debit,Credit\n="25/01/2026",="Tea",="1,200.50",\n="26/01/2026","=""Pay""",,="9.00"');
             expect(rows).to.deep.equal([['2026-01-25', 'Tea', -1200.5], ['2026-01-26', 'Pay', 9]]);
@@ -150,6 +185,13 @@ describe('CSV files from banks', () => {
 
     describe('currency text', () => {
         const file = (tea, pay) => `${TWO}\n2026-01-25,Tea,${tea},\n2026-01-26,Pay,,${pay}`;
+        for (const [name, code] of [['Amount in EUR', 'eur'], ['EUR Amount', 'eur'], ['Amount Euro', 'eur'], ['Jumlah Rupiah', 'idr'], ['Amount (CHF)', 'chf'], ['Amount US$', 'usd'], ['Amount All', 'idr'], ['Amount try', 'idr']]) {
+            it(`takes ${code} from a column named ${name}`, async () => {
+                const { shown } = await readFile(`Date,Description,${name}\n2026-01-25,Tea,-3.50\n2026-01-26,Pay,9.00`, { minus: 'expense' });
+                expect(shown.rows.map((row) => row.currency)).to.deep.equal([code, code]);
+            });
+        }
+
         for (const [tea, pay, code] of [['€3.50', '9.00 Euro', 'eur'], ['C$3.50', 'CA$9.00', 'cad'], ['US$3.50', '9.00 USD', 'usd'], ['£3.50', 'GBP 9.00', 'gbp'], ['S$3.50', 'SGD 9.00', 'sgd'], ['RM3.50', 'MYR 9.00', 'myr'], ['Rp3.50', '9.00', 'idr']]) {
             it(`reads ${tea} and ${pay} as ${code}`, async () => {
                 const { shown } = await readFile(file(tea, pay));
@@ -185,7 +227,32 @@ describe('CSV files from banks', () => {
     it('refuses a row with more cells than the others, where a decimal comma may have split the amount', async () => {
         const { shown } = await readFile('Date,Description,Amount\n2026-01-25,Tea,3,50\n2026-01-26,Pay,9\n2026-01-27,Tea,4', { minus: 'expense' });
         expect(shown).to.include({ ready: 2, failed: 1 });
-        expect(shown.errors).to.deep.equal(['Row 2: has more cells than the other rows']);
+        expect(shown.errors).to.deep.equal(['Row 2: has more cells than the table has columns']);
+    });
+
+    describe('an unquoted comma inside a cell', () => {
+        const HEADER = 'Date,Description,Amount,Note';
+        const bad = ['25/01/2026,Meja, 24,-5.00,', '25/01/2026,Roti,-4,50,'];
+        const problem = 'has more cells than the table has columns';
+
+        it('refuses the row when the cell after it is empty, among good rows and alone', async () => {
+            const { shown, rows } = await readFile([HEADER, ...bad, '26/01/2026,Tea,-3.00,', '27/01/2026,Pay,9.00,x'].join('\n'), { minus: 'expense' });
+            expect(rows).to.deep.equal([['2026-01-26', 'Tea', -3], ['2026-01-27', 'Pay', 9]]);
+            expect(shown.errors).to.deep.equal([`Row 2: ${problem}`, `Row 3: ${problem}`]);
+            await Transaction.deleteMany({ user });
+            for (const rowsOnly of [bad, [bad[0]], [bad[1]], Array(5).fill(bad[1])]) {
+                const { columns } = (await preview([HEADER, '26/01/2026,Tea,-3.00,'].join('\n'))).data;
+                const text = [HEADER, ...rowsOnly].join('\n');
+                expect((await preview(text, { ...columns, ...ANSWERS, minus: 'expense' })).data, text).to.include({ ready: 0, failed: rowsOnly.length });
+            }
+        });
+
+        it('keeps a file that ends every row with a separator', async () => {
+            const { rows } = await readFile(`Date,Description,Amount,Balance\n25/01/2026,Tea,-3.00,97.00,\n26/01/2026,Pay,9.00,106.00,`, { minus: 'expense' });
+            expect(rows.map(([, , amount]) => amount)).to.deep.equal([-3, 9]);
+            await Transaction.deleteMany({ user });
+            expect((await readFile(`${HEADER}\n25/01/2026,Tea,-3.00,,\n26/01/2026,Pay,9.00,ok,`, { minus: 'expense' })).shown).to.include({ ready: 2, failed: 0 });
+        });
     });
 
     describe('guesses', () => {
@@ -211,6 +278,16 @@ describe('CSV files from banks', () => {
             }
         });
 
+        it('finds the header of a short file under several dated lines', async () => {
+            const { rows } = await readFile('Dari;01/12/2026\nSampai;31/12/2026\nDicetak;02/01/2027\nTanggal;Keterangan;Debet;Kredit\n05/12;Kopi;4,50;');
+            expect(rows).to.deep.equal([['2026-12-05', 'Kopi', -4.5]]);
+        });
+
+        it('never drops rows above a footer that is followed by a date', () => {
+            const table = findTable(Buffer.from('Buchung;Text;Soll;Haben\n25/01/2026;Tea;3,50;\n26/01/2026;Pay;;9,00\nTotal debit;Total credit;;\nPrinted;31/01/2026;;'));
+            expect(table.names).to.deep.equal(['Buchung', 'Text', 'Soll', 'Haben']);
+        });
+
         it('does not take a footer as the header', async () => {
             const text = 'Buchung;Text;Soll;Haben\n25/01/2026;Tea;3,50;\n26/01/2026;Pay;;9,00\nTotal debit;Total credit;;\n3,50;9,00;;';
             const table = findTable(Buffer.from(text));
@@ -231,6 +308,18 @@ describe('CSV files from banks', () => {
             expect(rows).to.deep.equal([['2026-12-01', 'KOPI PAGI', -25000], ['2026-12-02', 'GAJI', 500000]]);
             expect(shown).to.include({ ready: 2, failed: 3 });
             expect(shown.errors[0]).to.equal('Row 4: invalid date "Saldo Awal :"');
+        });
+
+        it('take it only from a line about the period, and ask when two of them disagree', async () => {
+            const real = 'Periode : 01/12/2026 - 31/12/2026';
+            const days = async (period) => (await readFile(statement(period, DECEMBER))).rows.map(([day]) => day);
+            for (const period of [`Rekening dibuka 01/01/2025, login terakhir 31/12/2025\n${real}`, `${real}\n01/12/2026 s/d 31/12/2026`, 'Dari 01/12/2026 sampai 31/12/2026', '01 Des 2026 - 31 Des 2026']) {
+                expect(await days(period), period).to.deep.equal(['2026-12-01', '2026-12-02']);
+                await Transaction.deleteMany({ user });
+            }
+            for (const period of ['Rekening dibuka 01/01/2025, login terakhir 31/12/2025', `Periode promosi 01/12/2025 - 31/12/2025\n${real}`]) {
+                expect((await preview(statement(period, DECEMBER))).data.missing, period).to.include('years');
+            }
         });
 
         it('take the right one on each side of New Year', async () => {

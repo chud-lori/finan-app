@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { csvPreview, csvStart, hasKnownColumns } from './csvPreview';
+import { csvPreview, csvDecode, hasKnownColumns } from './csvPreview';
 
 describe('csvPreview', () => {
   it('skips the title block our own export writes', () => {
@@ -17,12 +17,14 @@ describe('csvPreview', () => {
   });
 });
 
-describe('csvStart', () => {
-  it('reads UTF-8, also when the cut falls inside a letter, and Windows-1252 otherwise', () => {
-    const utf8 = new TextEncoder().encode('Café');
-    expect(csvStart(utf8)).toBe('Café');
-    expect(csvStart(utf8.slice(0, 4))).toBe('Caf');
-    expect(csvStart(new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x96, 0x33]))).toBe('Café\u20133');
+describe('csvDecode', () => {
+  it('is UTF-8 unless more letters are broken than whole, like the import', () => {
+    // The same bytes are in test/csvBankFiles.integration.test.js of the backend.
+    for (const [raw, text] of /** @type {[number[], string][]} */ ([
+      [[0x43, 0xc3, 0xa9, 0xc3, 0xa8, 0x96], 'C\u00e9\u00e8\ufffd'],
+      [[0x43, 0xe9, 0x96], 'C\u00e9\u2013'],
+      [[0x43, 0xc3, 0xa9, 0xe9, 0x2c, 0xe9], 'C\u00c3\u00a9\u00e9,\u00e9'],
+    ])) expect(csvDecode(new Uint8Array(raw))).toBe(text);
   });
 });
 

@@ -18,7 +18,7 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { csvPreview, csvStart, hasKnownColumns } from '@/lib/csvPreview';
+import { csvDecode, csvPreview, hasKnownColumns } from '@/lib/csvPreview';
 import { describeHabit } from '@/lib/habitTitle';
 import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
@@ -58,8 +58,10 @@ const CSV_COLUMNS = [
   { col: 'Timezone',            required: false, note: 'IANA zone e.g. Asia/Tokyo. Defaults to browser.' },
 ];
 
-// Enough to find the header without reading a whole file into the page.
-const CSV_START_BYTES = 256 * 1024;
+// The server takes no larger file, so a larger one is not read here either.
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+// Enough to find the header.
+const CSV_START_LENGTH = 256 * 1024;
 
 const IMPORT_STEPS = ['Reading file', 'Uploading', 'Processing rows', 'Saving'];
 
@@ -873,7 +875,7 @@ export default function ProfilePage() {
     if (invalid > 0) setImportError(`${invalid} file(s) skipped — only .csv allowed`);
     else setImportError('');
     if (valid.length === 0) return;
-    const starts = await Promise.all(valid.map(f => f.slice(0, CSV_START_BYTES).arrayBuffer().then(csvStart)));
+    const starts = await Promise.all(valid.map(f => f.slice(0, MAX_CSV_BYTES).arrayBuffer().then(bytes => csvDecode(bytes).slice(0, CSV_START_LENGTH))));
     const unknown = valid.filter((_, i) => !hasKnownColumns(starts[i]));
     setImportFiles(valid); setImportResult(null);
     setUnknownFiles(unknown);

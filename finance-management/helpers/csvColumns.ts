@@ -14,6 +14,8 @@ export interface Table {
     separator: string;
     hasHeader: boolean;
     names: string[];
+    /** The cells in a full row. More than the names when every row ends with a separator. */
+    width: number;
     sample: string[][];
     /** The first two dates of a line above the table, usually the period it covers. */
     period: string[];
@@ -129,8 +131,9 @@ const decimalProof = (core: string): '.' | ',' | 'unclear' | null => {
 // ── Dates ────────────────────────────────────────────────────────────────────
 
 const MONTHS: ReadonlyMap<string, number> = new Map(
-    [['jan'], ['feb', 'peb'], ['mar'], ['apr'], ['may', 'mei'], ['jun'], ['jul'], ['aug', 'agu', 'ags', 'agt'], ['sep'], ['oct', 'okt'], ['nov', 'nop'], ['dec', 'des']]
-        .flatMap((names, i) => names.map((name): [string, number] => [name, i + 1])),
+    ['jan january januari', 'feb february februari peb pebruari', 'mar march maret', 'apr april', 'may mei', 'jun june juni', 'jul july juli',
+        'aug august agu ags agt agust agustus', 'sep sept september', 'oct october okt oktober', 'nov november nop nopember', 'dec december des desember']
+        .flatMap((names, i) => names.split(' ').map((name): [string, number] => [name, i + 1])),
 );
 const ZONE_MINUTES: Record<string, number> = { z: 0, utc: 0, gmt: 0, wib: 420, wita: 480, wit: 540 };
 const CLOCK = String.raw`(?:[T\s,]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2})(?:[.,]\d+)?)?(?:\s*([ap])\.?m\.?)?\s*(Z|UTC|GMT|WIB|WITA|WIT|[+-]\d{2}:?\d{2})?)?$`;
@@ -169,7 +172,7 @@ const splitDate = (cell: string): DateParts | null => {
     const signed = zone && /^([+-])(\d{2}):?(\d{2})$/.exec(zone);
     const offset = signed ? (signed[1] === '-' ? -1 : 1) * (Number(signed[2]) * 60 + Number(signed[3])) : zone ? ZONE_MINUTES[zone.toLowerCase()] : null;
 
-    const month = [a, b].map((part) => (/\d/.test(part) ? null : MONTHS.get(part.slice(0, 3).toLowerCase()) ?? 0));
+    const month = [a, b].map((part) => (/\d/.test(part) ? null : MONTHS.get(part.toLowerCase()) ?? 0));
     const parts = { numbers: [a, b, c] as DateParts['numbers'], monthDay: null, clock, offset };
     if (!c) {
         const monthDay: DateParts['monthDay'] = month[0] !== null ? [month[0], Number(b)] : month[1] !== null ? [month[1], Number(a)] : null;
@@ -206,12 +209,23 @@ const readTime = (parts: DateParts, day: Day, timezone: string) => {
 };
 
 const DATE_IN_TEXT = /\b(?:\d{4}[/.-]\d{1,2}[/.-]\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}[ -][a-z]{3,9}[ -]\d{4})\b/gi;
+const PERIOD_LABEL = /\b(periode?|statement dates?|dari|from|between)\b/i;
+const FROM_LABEL = /\b(dari|from|mulai|start)\b/i;
+const TO_LABEL = /\b(sampai|hingga|to|until|end)\b/i;
+const ONLY_A_RANGE = /^(?:[^a-z\d]|to|until|through|sampai|hingga|s\/d|sd)*$/i;
+/** The two dates of the line about the period, or none when lines disagree. Other dates above a table, such as the last sign-in, say nothing. */
 const periodIn = (lines: string[]): string[] => {
-    for (const line of lines) {
-        const dates = line.slice(0, 200).match(DATE_IN_TEXT)?.filter((text) => splitDate(text));
-        if (dates && dates.length >= 2) return dates.slice(0, 2);
-    }
-    return [];
+    const found = new Map<string, string[]>();
+    const datesOf = (text: string) => text.match(DATE_IN_TEXT)?.filter((date) => splitDate(date)) ?? [];
+    lines.map((line) => line.slice(0, 200)).forEach((line, i, all) => {
+        const label = PERIOD_LABEL.exec(line);
+        let dates = datesOf(label ? line.slice(label.index) : line);
+        if (!label && !ONLY_A_RANGE.test(line.replace(DATE_IN_TEXT, ''))) dates = [];
+        const next = all[i + 1] ?? '';
+        if (datesOf(line).length === 1 && FROM_LABEL.test(line) && TO_LABEL.test(next)) dates = [...datesOf(line), ...datesOf(next)];
+        if (dates.length >= 2) found.set(dates.slice(0, 2).join(), dates.slice(0, 2));
+    });
+    return found.size === 1 ? [...found.values()][0] : [];
 };
 
 /** The only year that puts a day inside the period, or null when none or several do. */
@@ -264,6 +278,7 @@ const headerRole = (name: string): HeaderRole | undefined => {
 const LINES_SEARCHED = 200;
 const MAX_LINE_SEARCHED = 8_000;
 const SAMPLE_ROWS = 50;
+const ROWS_SEARCHED = 5_000;
 export const MAX_COLUMNS = 100;
 
 /** The rows under the header that findTable found. */
@@ -285,9 +300,16 @@ const lineCells = (line: string, separator: string): string[] => {
 };
 const hasDate = (cells: string[]) => cells.length > 1 && cells.some((cell) => splitDate(cell));
 
-/** Whether a cell over several lines holds a row of its own, which an unclosed quote would have swallowed. */
-export const holdsRow = (cells: string[], separator: string) =>
-    cells.some((cell) => cell.includes('\n') && cell.split('\n').slice(1).some((line) => hasDate(lineCells(line, separator))));
+/** Whether a cell over several lines holds a full row of its own, which an unclosed quote would have swallowed. */
+export const holdsRow = (cells: string[], { separator, names, width }: Table) =>
+    cells.some((cell, at) => {
+        if (!cell.includes('\n')) return false;
+        const lines = cell.split('\n').map((line) => lineCells(line, separator));
+        const isFull = (count: number) => count === names.length || count === width;
+        // The first line starts after the cells before this one, and the last runs on into the cells after it.
+        return isFull(at + lines[0].length)
+            && lines.slice(1).some((line, i) => splitDate(line[0]) && isFull(line.length + (i === lines.length - 2 ? cells.length - 1 - at : 0)));
+    });
 
 /** The separator, header and column names of a CSV, or null when it does not look like a table. */
 export const findTable = (buffer: Buffer): Table | null => {
@@ -297,10 +319,18 @@ export const findTable = (buffer: Buffer): Table | null => {
         const dated = rows.map(hasDate);
         const days = dated.filter(Boolean).length;
         let above = 0;
-        // A header has most of the dated rows below it. A footer can hold the same words.
+        let widestAbove = 0;
         const roles = rows.map((cells, i) => {
-            if (dated[i]) above++;
-            return dated[i] || (days && above * 2 >= days) ? 0 : new Set(cells.flatMap((cell) => headerRole(cell) ?? [])).size;
+            const filled = cells.filter(Boolean).length;
+            if (dated[i]) {
+                above++;
+                widestAbove = Math.max(widestAbove, filled);
+                return 0;
+            }
+            const found = new Set(cells.flatMap((cell) => headerRole(cell) ?? []));
+            // A footer can hold the same words, but has the rows above it. Dated title lines are shorter than the header.
+            const underTitles = above < days && found.has('date') && widestAbove < filled;
+            return !days || above * 2 < days || underTitles ? found.size : 0;
         });
         const width = rows.reduce((most, cells) => Math.max(most, cells.length), 0);
         const best = Math.max(...roles);
@@ -319,8 +349,10 @@ export const findTable = (buffer: Buffer): Table | null => {
     const firstRow = headerAt >= 0 ? headerAt + 1 : dated.indexOf(true);
     const start = lines.slice(0, firstRow).reduce((length, line) => length + line.length + 1, 0);
     const sample: string[][] = [];
+    let walked = 0;
     try {
         for (const cells of tableRows(buffer, { start, separator })) {
+            if (++walked > ROWS_SEARCHED) break;
             if (cells.some(Boolean)) sample.push(cells.slice(0, MAX_COLUMNS + 1));
             if (sample.length === SAMPLE_ROWS || cells.length > MAX_COLUMNS) break;
         }
@@ -328,17 +360,21 @@ export const findTable = (buffer: Buffer): Table | null => {
         // Reading the whole file reports the row that stopped this.
     }
     // Totals under a short table can outnumber its rows.
-    const widths = (sample.some(hasDate) ? sample.filter(hasDate) : sample).map((cells) => cells.length);
-    const usualWidth = widths.reduce((usual, one) => {
+    const full = sample.some(hasDate) ? sample.filter(hasDate) : sample;
+    const widths = full.map((cells) => cells.length);
+    const named = headerAt >= 0 ? rows[headerAt].length : 0;
+    const usualWidth = named || widths.reduce((usual, one) => {
         const [a, b] = [usual, one].map((value) => widths.filter((other) => other === value).length);
         return b > a || (b === a && one > usual) ? one : usual;
     }, 0);
-    const count = Math.max(headerAt >= 0 ? rows[headerAt].length : 0, usualWidth, sample.some((cells) => cells.length > MAX_COLUMNS) ? MAX_COLUMNS + 1 : 0);
+    const endsWithSeparator = named > 0 && full.length > 0 && full.every((cells) => cells.length === widths[0] && cells.slice(named).every((cell) => !cell));
+    const count = sample.some((cells) => cells.length > MAX_COLUMNS) ? MAX_COLUMNS + 1 : usualWidth;
     return {
         start,
         separator,
         hasHeader: headerAt >= 0,
         names: Array.from({ length: count }, (_, i) => ((headerAt >= 0 && rows[headerAt][i]) || `Column ${i + 1}`).slice(0, MAX_NAME_LENGTH)),
+        width: endsWithSeparator ? Math.max(named, widths[0]) : count,
         sample,
         period: periodIn(lines.slice(0, Math.max(firstRow, 0))),
     };
@@ -493,8 +529,17 @@ const categoryOf = (row: Row, columns: Columns, storedCategories: Set<string>): 
     return storedCategories.has(raw) ? raw : sanitizeText(raw);
 };
 
-/** The currency in a name such as Amount (EUR). */
-const namedCurrencies = (name = '') => currenciesOf(/\(([^()]+)\)\s*$/.exec(name)?.[1].trim().toLowerCase() ?? '');
+// Codes that are not words of their own, unlike ALL, TRY and TOP. Those count only in brackets.
+const CODES_IN_NAMES = new Set(['idr', 'usd', 'eur', 'gbp', 'sgd', 'myr', 'jpy', 'cny', 'aud', 'cad', 'krw', 'hkd', 'nzd', 'inr', 'thb', 'php', 'vnd', 'brl', 'chf']);
+/** The currency in a name such as Amount (CHF) or Amount in EUR. */
+const namedCurrencies = (name = ''): readonly string[] | null => {
+    const text = name.toLowerCase();
+    const inBrackets = currenciesOf(/\(([^()]+)\)\s*$/.exec(text)?.[1].trim() ?? '');
+    if (inBrackets) return inBrackets;
+    const words = text.match(/[a-z]*\$|[a-z]+|[^\s\w]/g) ?? [];
+    const lists = words.filter((word) => CURRENCY_SIGNS.has(word) || CODES_IN_NAMES.has(word)).map((word) => currenciesOf(word)!);
+    return lists.length ? lists.reduce((left, right) => left.filter((code) => right.includes(code))) : null;
+};
 
 /** The currency of a row, from the amount and the currency column together, else from the name of the amount column. */
 const currencyOf = (row: Row, { parts, cell, column }: Money, columns: Columns, names: string[], preferred: string): { currency: string } | { options: string[]; sign: string } | { error: string } => {
@@ -505,14 +550,23 @@ const currencyOf = (row: Row, { parts, cell, column }: Money, columns: Columns, 
     const both = [parts.currencies, named, inName].filter((list) => list !== null);
     if (!both.length) return { currency: preferred };
     const options = both.reduce((left, right) => left.filter((code) => right.includes(code)));
-    if (!options.length) return { error: `"${shortCell(cell)}" does not match the currency "${shortCell(written)}"` };
+    if (!options.length) return { error: `"${shortCell(cell)}" does not match the currency "${shortCell(written || names[column ?? -1])}"` };
     if (options.length === 1) return { currency: options[0] };
     const settled = [preferred, columns.signCurrency].find((code) => code && options.includes(code));
     return settled ? { currency: settled } : { options: [...options], sign: parts.currencies ? cell.trim() : written || names[column ?? -1] };
 };
 
-// An amount written 3,50 without quotes turns into two cells.
-const hasExtraCells = (row: Row, names: string[]) => Object.values(row).slice(names.length).some((cell) => !isBlankCell(cell));
+type Shape = Pick<Table, 'names' | 'width'>;
+/** Whether a comma inside a cell may have split the row: an amount written 3,50 turns into two cells. */
+const isSplitRow = (row: Row, columns: Columns, { names, width }: Shape) => {
+    const cells = Object.values(row);
+    if (cells.length <= names.length) return false;
+    if (cells.length > width || cells.slice(names.length).some((cell) => cell.trim())) return true;
+    // Every row ends with a separator, or every row was split. After a split, the rest of the amount is in the next cell.
+    return [columns.amount, columns.moneyOut, columns.moneyIn].some((column) => column !== null
+        && !NUMBER_ROLES.has(headerRole(names[column + 1] ?? '')) && splitAmount(cells[column + 1] ?? '') !== null);
+};
+const NUMBER_ROLES = new Set<HeaderRole | undefined>(['balance', 'amount', 'moneyOut', 'moneyIn', 'both']);
 
 const descriptionOf = (row: Row, columns: Columns): { text: string } | { error: string } => {
     const text: string = sanitizeText(cellAt(row, columns.description));
@@ -530,6 +584,7 @@ interface Question {
 export interface Plan {
     columns: Columns;
     names: string[];
+    width: number;
     order: DateOrder;
     yearOf: YearOf;
     decimal: '.' | ',';
@@ -607,7 +662,7 @@ const planDates = async (rows: Rows, columns: Columns, period: string[]) => {
 };
 
 /** Reads every row to learn what the file proves and what only the user can say. Rows that will not be saved prove nothing. */
-export const planColumns = async (rows: Rows, columns: Columns, { names, period }: Table, { storedCategories, fallbackCurrency }: Pick<ReadOptions, 'storedCategories' | 'fallbackCurrency'>): Promise<Plan> => {
+export const planColumns = async (rows: Rows, columns: Columns, { names, width, period }: Table, { storedCategories, fallbackCurrency }: Pick<ReadOptions, 'storedCategories' | 'fallbackCurrency'>): Promise<Plan> => {
     const { order, yearOf, questions } = await planDates(rows, columns, period);
     const proofs = { '.': 0, ',': 0 };
     let unclear = '';
@@ -619,7 +674,7 @@ export const planColumns = async (rows: Rows, columns: Columns, { names, period 
 
     for await (const { row } of rows()) {
         const date = splitDate(cellAt(row, columns.date));
-        if (!date || !dayIn(date, order, yearOf) || hasExtraCells(row, names)) continue;
+        if (!date || !dayIn(date, order, yearOf) || isSplitRow(row, columns, { names, width })) continue;
         const description = descriptionOf(row, columns);
         if (columns.description !== null && 'error' in description) continue;
         const money = moneyOf(row, columns);
@@ -679,6 +734,7 @@ export const planColumns = async (rows: Rows, columns: Columns, { names, period 
     return {
         columns,
         names,
+        width,
         // The answer counts only while the question stands, so one given for another column is ignored.
         order,
         yearOf,
@@ -707,7 +763,7 @@ export const readPlannedRow = (row: Row, rowNum: number, plan: Plan, { fallbackT
     const day = date && dayIn(date, plan.order, plan.yearOf);
     if (!date || !day) return refuse(`invalid date "${shortCell(dateCell)}"`);
 
-    if (hasExtraCells(row, names)) return refuse('has more cells than the other rows');
+    if (isSplitRow(row, columns, plan)) return refuse('has more cells than the table has columns');
     const description = descriptionOf(row, columns);
     if ('error' in description) return refuse(description.error);
 
