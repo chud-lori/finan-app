@@ -20,25 +20,12 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
         }
         return obj;
     };
-    // A query string is immutable and passed by value, so scrub() can never redact one in place.
-    const scrubQueryString = (qs) => {
-        const params = new URLSearchParams(qs);
-        let redacted = false;
-        for (const k of [...params.keys()]) {
-            if (SCRUB_KEYS.has(k.toLowerCase())) {
-                params.set(k, '[redacted]');
-                redacted = true;
-            }
-        }
-        return redacted ? params.toString() : qs;
-    };
     const cleanReport = (event) => {
         const { request } = event;
         if (request) {
-            if (request.url) {
-                const [path, qs] = redactUrl(request.url).split('?');
-                request.url = qs ? `${path}?${scrubQueryString(qs)}` : path;
-            }
+            // A query can hold a search, a category name or a token, so none of it is sent.
+            if (request.url) request.url = redactUrl(request.url).split('?')[0];
+            delete request.query_string;
             if (request.headers) {
                 delete request.headers.authorization;
                 delete request.headers.cookie;
@@ -48,11 +35,6 @@ if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
             }
             delete request.cookies;
             if (request.data) scrub(request.data);
-            if (request.query_string) {
-                request.query_string = typeof request.query_string === 'string'
-                    ? scrubQueryString(request.query_string)
-                    : scrub(request.query_string);
-            }
         }
         if (event.user) {
             delete event.user.email;
@@ -96,9 +78,8 @@ const app = express();
 // Wrapped here, not in a middleware, because Sentry already writes to the scope when the first one runs.
 const handle = app.handle;
 app.handle = (req, res, next) => Sentry.withIsolationScope((scope) => {
-    const [, query] = req.url.split('?');
     scope.setSDKProcessingMetadata({ normalizedRequest: {
-        method: req.method, url: `${PUBLIC_URL}${req.url}`, query_string: query,
+        method: req.method, url: `${PUBLIC_URL}${req.url}`,
     } });
     handle.call(app, req, res, next);
 });
