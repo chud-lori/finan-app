@@ -92,7 +92,7 @@ export default function ZakatTool() {
           <ToolCard>
             <h4 className="text-sm font-semibold text-gray-700 mb-3">How the base is built</h4>
             <StatRow label="Zakatable assets" value={formatAmount(data.zakatableAssets)}
-              sub="Cash, investments, and money owed to you" />
+              sub="Cash, emergency fund, investments, and money owed to you" />
             <StatRow label="Deductible debts" value={`−${formatAmount(data.deductibleDebts)}`}
               sub="Short-term / consumer debts" />
             <StatRow label="Zakatable base" value={formatAmount(data.zakatableBase)} valueClass="text-gray-900" />

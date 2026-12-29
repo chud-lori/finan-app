@@ -45,8 +45,9 @@ Technical reference for the Finan App monorepo: architecture, data schemas, API 
 | Testing | Mocha + Chai + mongodb-memory-server |
 | Frontend | Next.js 16 (App Router), React, Tailwind CSS v4 |
 | Charts | Recharts |
-| Frontend testing | Playwright E2E |
-| Smart insights | `finance-management/services/ml/` — zero-dep JS modules: keyword + TF-IDF classifier, median/MAD anomaly detector, month-end spend forecast, gated recurring/subscription detector |
+| Frontend testing | Vitest unit tests + Playwright E2E |
+| Smart insights | `finance-management/services/ml/` — zero-dep TypeScript modules: keyword + TF-IDF classifier, median/MAD anomaly detector, month-end spend forecast, gated recurring/subscription detector |
+| Finan AI | `finance-management/services/ai/`: optional and off by default. Turns a question into a filter and picks a category for a one-line entry. The app does all the maths |
 | Container | Docker + Docker Compose |
 | CI/CD | GitHub Actions → GHCR → deploy over SSH |
 
@@ -71,14 +72,14 @@ finan-app/                          ← monorepo root
 │   ├── Dockerfile
 │   ├── controllers/
 │   │   ├── auth.js                 ← register, login, Google OAuth, sessions, password reset; seeds default categories on new signup
-│   │   ├── transaction.js          ← CRUD, affordability, import/export; lazy category seed on first getCategory call
+│   │   ├── transaction.js          ← CRUD, affordability, CSV import with preview; lazy category seed on first getCategory call
 │   │   ├── transactionAnalytics.js ← analytics, anomalies, explainability, recurring, recap, runway, ML insight cache
 │   │   ├── category.js             ← group summary (includes _id), classify-all, group override, list, rename, delete (all mutations by _id)
 │   │   ├── goal.js                 ← savings goals
-│   │   ├── profile.js              ← profile, preferences, CSV export, balance reconcile
-│   │   ├── gamification.js         ← streaks, budget wins, goal rings
+│   │   ├── profile.js              ← profile, habit title, preferences, CSV export, balance set and reconcile
+│   │   ├── gamification.js         ← streaks, budget wins, goal rings, financial health score
 │   │   ├── recommendation.js       ← rule-based personalised nudges
-│   │   └── ...                     ← projects, net worth, allocation, group budgets, dismissals, OAuth, MCP
+│   │   └── ...                     ← Finan AI, projects, net worth, allocation, group budgets, windfall, zakat, dismissals, unsubscribe, OAuth, MCP
 │   ├── routers/
 │   │   ├── auth.js
 │   │   ├── transaction.js
@@ -104,6 +105,8 @@ finan-app/                          ← monorepo root
 │   │   └── ...
 │   ├── middleware/
 │   │   ├── authJWT.js              ← JWT cookie verification + Session doc lookup
+│   │   ├── csrfGuard.js            ← refuses writes that come from another site
+│   │   ├── mcpAuth.js              ← bearer token and audience check for /mcp
 │   │   └── rateLimit.js            ← sliding-window limiter (byIp / byUser)
 │   ├── dtos/
 │   │   ├── base.dto.ts
@@ -112,6 +115,10 @@ finan-app/                          ← monorepo root
 │   │   ├── goal.dto.ts
 │   │   └── ...                     ← one file per resource
 │   ├── services/
+│   │   ├── ai/                     ← Finan AI: client, question to filter, category for a one-line entry
+│   │   ├── mcp/tools.js            ← the read-only tools of the connector
+│   │   ├── monthlyReport.js        ← hourly sweeper for the monthly email
+│   │   ├── recapEmail.js           ← year in review email
 │   │   └── ml/                     ← in-process smart insights and classification
 │   │       ├── index.ts            ← facade: classifyBatch() + analyze()
 │   │       ├── classifier.ts       ← keyword + TF-IDF char-ngram cosine
@@ -119,12 +126,17 @@ finan-app/                          ← monorepo root
 │   │       ├── recurring.ts        ← subscription/bill detection (category + amount + cadence gate)
 │   │       ├── merchants.ts        ← top-merchants aggregation (shared merchantKey, one-off roll-up)
 │   │       ├── forecast.ts         ← month-end forecast: everyday pace plus bills still due
-│   │       └── keywords.ts         ← bilingual EN/ID taxonomy
+│   │       ├── keywords.ts         ← bilingual EN/ID taxonomy
+│   │       ├── categoryWords.ts    ← known words that name one of the user's categories
+│   │       ├── runway.ts           ← money left until the next income
+│   │       ├── projection.ts       ← balance walked forward day by day
+│   │       ├── recap.ts            ← monthly recap
+│   │       └── yearRecap.ts, yearStory.ts ← year in review and habit titles
 │   ├── helpers/
 │   │   ├── categoryClassifier.ts   ← user-override pre-resolver; delegates remaining names to services/ml
 │   │   ├── seedDefaultCategories.ts ← idempotent per-user upsert of default categories from categories.json
 │   │   ├── validator.ts            ← express-validator rule sets
-│   │   ├── mailer.js               ← Resend SDK (password reset + email verification)
+│   │   ├── mailer.js               ← Resend SDK (password reset, email verification, monthly report, year in review); markup of the last two is in emailTemplates/
 │   │   ├── csvColumns.ts           ← bank CSVs: finds the header, guesses columns, reads rows for preview and import
 │   │   ├── csvReader.ts            ← CSV text to cells, for every import: file alphabet, quotes, row size
 │   │   ├── snapshot.ts             ← refreshSnapshot() + applySnapshotDelta()
@@ -132,6 +144,13 @@ finan-app/                          ← monorepo root
 │   │   ├── savingsCategories.ts   ← getSavingsCategoryNames() — group==='savings' names to exclude from spend
 │   │   ├── merchantKey.ts         ← merchantKey() + deriveStopwords() — shared by recurring + merchant analytics
 │   │   ├── financialHealth.ts     ← computeFinancialHealth() — 0-100 score from 4 pillars
+│   │   ├── resolveBudget.ts        ← the only way to read a month's budget
+│   │   ├── materiality.ts          ← smallest change worth showing
+│   │   ├── seasonalRadar.ts        ← months the user usually overspends
+│   │   ├── withOptionalTransaction.js ← multi-document writes, with a fallback when there is no replica set
+│   │   ├── ledgerAnswer.js         ← runs a checked question filter on the ledger
+│   │   ├── aiUsage.js              ← daily Finan AI limits
+│   │   ├── dropDuplicateIndexes.js ← startup clean-up; migrate*.js and removeCategorySorting.js run there too
 │   │   ├── cache.js                ← in-process request cache
 │   │   ├── requestErrors.js        ← rejected handlers, fail() for caught errors, reportAndExit() for a crash
 │   │   └── logger.js               ← Winston logger
@@ -165,13 +184,18 @@ finan-app/                          ← monorepo root
     │   ├── page.js                 ← Landing page (always light mode)
     │   ├── (app)/layout.js         ← one session check and the navigation bar for every page listed below
     │   ├── dashboard/page.js       ← Balance, transactions, month picker
+    │   ├── add/page.js             ← Add an entry, from one line or field by field
+    │   ├── projects/page.js        ← Cost of a trip or a renovation across categories
     │   ├── analytics/page.js       ← Monthly/yearly charts, money flow, spending calendar, category breakdown; year nav bounded by availableYears; filter bar + chart drill-down (period and filters live in the URL); every chart click and calendar day opens the shared drill-down modal
-    │   ├── insights/page.js        ← ML insights, anomaly, explainability, group summary, ManageCategories (rename/delete)
+    │   ├── insights/page.js        ← Finan AI question field, smart insights, spending alerts, group summary, group budgets, recurring charges
     │   ├── recommendation/page.js  ← planner menu, saved budget and prefill; the tools are in components/planner/
-    │   ├── profile/page.js         ← Financial identity, preferences, import/export
+    │   ├── profile/page.js         ← Financial identity and habit title, net worth, preferences, CSV export and import, categories (rename/delete)
     │   ├── recap/page.js           ← Year in review, full screen: story or text view, plus loading, not-ready and error states
-    │   └── settings/page.js        ← Theme, password change, sessions, authorised connectors, delete account
+    │   └── settings/page.js        ← Password change, sessions, authorised connectors, Finan AI switch, delete account
     ├── components/
+    │   ├── AskMoney.js             ← Finan AI question field and answer on Insights; AskMoneyLink is its dashboard link
+    │   ├── AiSettings.js           ← the one switch for Finan AI
+    │   ├── CsvColumnPicker.js      ← picks the columns of a bank CSV, with a preview
     │   ├── BannerSlot.js           ← the one dashboard banner: order, and handing over to the next
     │   ├── GamificationBanner.js   ← health level-up, streak, budget win or goal ring, one at a time
     │   ├── AnalyticsFilterBar.js   ← category/group/type/amount filters + removable chips; behind a Filters button on phones
@@ -186,6 +210,9 @@ finan-app/                          ← monorepo root
     │   └── ...
     ├── lib/
     │   ├── api.js                  ← typed fetch wrappers for all backend endpoints
+    │   ├── entryLine.js            ← reads a one-line entry and writes the read-back sentence
+    │   ├── askAnswer.js            ← wording of the answer to a question
+    │   ├── habitTitle.js           ← habit title, its reason and the next step
     │   ├── publicPaths.js          ← pages that open without a session
     │   ├── rangePresets.js         ← Range tab presets, as local calendar days
     │   ├── analyticsFilters.js     ← pure filter predicate, URL encode/decode, client-side chart re-aggregation
@@ -269,6 +296,7 @@ nginx
   │
 Express
   ├─ CORS check (origin must match FE_URL)
+  ├─ csrfGuard refuses a write that comes from another site (403)
   ├─ Helmet headers applied
   ├─ Body size limit enforced (100 kb JSON; only `/oauth` also accepts URL-encoded, 10 kb)
   ├─ authJWT middleware
@@ -315,10 +343,10 @@ req.cookies.token
 |--------|--------|
 | `POST /logout` | Deletes current Session doc + clears cookie |
 | `DELETE /sessions/:id` | Deletes one Session by ID (can't revoke current) |
-| `POST /logout-all` | `Session.deleteMany({ user })` + clears cookie |
+| `POST /logout-all` | `Session.deleteMany({ user })`, revokes every connector token + clears cookie |
 | `DELETE /connectors/:clientId` | Revokes every live `OAuthToken` the user holds for one client and deletes its unspent codes. Sessions and other connectors are untouched |
-| Password change | `Session.deleteMany({ user })` + clears cookie |
-| Password reset | `Session.deleteMany({ user })` + clears cookie |
+| Password change | `Session.deleteMany({ user })`, revokes every connector token + clears cookie |
+| Password reset | `Session.deleteMany({ user })`, revokes every connector token |
 | `DELETE /account` | `Session.deleteMany({ user })` + clears cookie before user doc deletion — prevents a ~7-day ghost-session window where the JWT cookie would still authenticate against a removed user |
 | TTL expiry | MongoDB auto-deletes Session docs past `expiresAt` |
 
@@ -331,9 +359,9 @@ req.cookies.token
 | `POST /forgot-password` | Always returns 200, regardless of whether the email is registered |
 | `POST /resend-verification` | Always returns 200, regardless of whether the email is registered or already verified |
 
-**Login failure budget.** `POST /login` carries a second limit beside its per-IP one: 5 failed credential checks per identifier per 15 minutes, answered with a 429. The per-IP limit alone does nothing against credential stuffing spread over many addresses, which is the whole shape of that attack, so the budget is keyed on the identifier alone. It is read with `limiter.peek()` before the user lookup — before, so a throttled identifier cannot be told apart from an unthrottled one, and `peek` rather than `check` so a correct password never spends a budget only failures should fill. The accepted cost is that someone who knows an identifier can hold it at 429 in 15-minute stretches; a lockout that an attacker can trigger is still cheaper than a password they can reach.
+**Login failure budget.** `POST /login` carries a second limit beside its per-IP one: 5 failed credential checks per identifier per 15 minutes, answered with a 429. The per-IP limit alone does nothing against credential stuffing spread over many addresses, which is the whole shape of that attack, so the budget is keyed on the identifier alone. A try is counted before the user lookup, so a throttled identifier cannot be told apart from an unthrottled one, and before the slow password check, so tries sent together cannot all pass. Every outcome except a wrong password gives the try back, so a correct password never spends the budget. A password reset clears the count. The accepted cost is that someone who knows an identifier can hold it at 429 in 15-minute stretches; a lockout that an attacker can trigger is still cheaper than a password they can reach.
 
-**Connecting Google to an account that has a password.** `findOrCreateGoogleUser` finds the account by email. When that account has a password, a verified address and no Google id yet, `POST /google/verify` answers 409 `LINK_PASSWORD_REQUIRED`, and links only when the same request also carries the current `password`. A wrong one answers 401 `LINK_PASSWORD_INCORRECT` and spends the login failure budget above, under the same key. After the first link the password is not asked for again. A password on an address that was never verified is still removed instead, and Google-only and new accounts are never asked. Someone who forgot the password resets it by email, then links with the new one. The login page keeps the Google credential in component state only.
+**Connecting Google to an account that has a password.** `findOrCreateGoogleUser` finds the account by email. When that account has a password and a verified address, `POST /google/verify` answers 409 `LINK_PASSWORD_REQUIRED`, and links only when the same request also carries the current `password`. A wrong one answers 401 `LINK_PASSWORD_INCORRECT` and spends the login failure budget above, under the same key. After that, signing in with the same Google account does not ask for the password. A different Google account with that address does. A password on an address that was never verified is still removed instead, and Google-only and new accounts are never asked. Someone who forgot the password resets it by email, then links with the new one. The login page keeps the Google credential in component state only.
 
 **Token hashing — all bearer-style tokens are stored as SHA-256 hashes:**
 
@@ -342,6 +370,8 @@ req.cookies.token
 | JWT session | `Session` | HttpOnly cookie | `tokenHash` |
 | Password reset | `PasswordReset` | Email body (1h TTL) | `tokenHash` |
 | Email verification | `EmailVerification` | Email body (24h TTL) | `tokenHash` |
+| Connector access and refresh | `OAuthToken` | The connected app | `tokenHash` |
+| Connector authorization code | `OAuthGrant` | Redirect address (60s, single use) | `codeHash` |
 
 A database leak therefore cannot be replayed against the auth endpoints — every consumer-side handler SHA-256s the user-supplied token before `findOne`. The schema migration helper at `helpers/migrateTokenIndexes.js` drops the legacy `token_1` unique index on first startup after this change is deployed.
 
@@ -468,7 +498,7 @@ GET /api/transaction/ml-insights
         ├─ Fetch 6 months of expense transactions + daily totals + budget
         │
         ├─ services/ml.analyze({ transactions, daily_totals, current_day, days_in_month, budget }) — in-process, synchronous
-        │    ├─ detectAnomalies()        → per-category median/MAD (modified z ≥ 3.5, samples ≥ 3)
+        │    ├─ detectAnomalies()        → per-category median/MAD (modified z ≥ 3.5, or 5 for categories that vary a lot; samples ≥ 3)
         │    └─ forecastMonthSpend()     → everyday pace across the days left, plus bills still due
         │
         ├─ Store result in MLInsight collection
@@ -480,7 +510,7 @@ POST /api/transaction/ml-insights/refresh
         Same flow, but always reruns the analyzer: no txCountSnapshot check
 ```
 
-The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_budget`), but the freshness check above keys only on `txCountSnapshot`. `setBudget` therefore deletes the `MLInsight` doc for that month and calls `cache.invalidateUser`; without it a budget change was invisible until the transaction count moved or the 24h TTL lapsed. Covered by `test/budgetCacheInvalidation.integration.test.js`. A category group, `classify-all` and a preferences change (default budget, timezone) feed the same payload, so `setCategoryGroup`, `classifyAll` and `updatePreferences` delete all of the user's rows.
+The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_budget`), but the freshness check above keys only on `txCountSnapshot`. `setBudget` therefore deletes the `MLInsight` doc for that month, or all of the user's when the default budget changes too, and calls `cache.invalidateUser`; without it a budget change was invisible until the transaction count moved or the 24h TTL lapsed. Covered by `test/budgetCacheInvalidation.integration.test.js`. A category group, `classify-all` and a preferences change (default budget, timezone) feed the same payload, so `setCategoryGroup`, `classifyAll` and `updatePreferences` delete all of the user's rows.
 
 **Graceful degradation:** Native ML is synchronous and never throws on well-formed input — the empty-payload paths return `{ anomalies: [], forecast: { available: false, reason: ... } }` directly.
 
@@ -488,17 +518,18 @@ The budget is baked into the cached payload (`budget`, `over_budget`, `pct_of_bu
 
 ### Snapshot system
 
-`Snapshot` documents store pre-computed monthly `income`, `expense`, `txCount`, and `byCategory` totals. They are used by analytics, profile financial identity, and the active-months list — avoiding full transaction scans for common read paths.
+`Snapshot` documents store pre-computed monthly `income`, `expense`, `txCount`, and `byCategory` totals. They are used by the monthly and yearly recaps, the year-over-year comparison, the monthly email, profile financial identity, and the active-months list — avoiding full transaction scans for common read paths.
 
 | Operation | Method | Notes |
 |-----------|--------|-------|
 | Single transaction add | `applySnapshotDelta()` | One atomic pipeline update, rounded to two decimals; no ledger read |
 | Transaction delete | `refreshSnapshot()` | Full recompute from ledger — always correct |
+| Transaction edit | `refreshSnapshot()` | Full recompute, for both months when the date moves to another month |
 | CSV import | `refreshSnapshot()` | Full recompute after all rows inserted |
 
-`refreshSnapshot()` never throws to the caller. If it fails, it logs and swallows the error — snapshots are advisory, not canonical. The `POST /api/profile/reconcile-balance` endpoint recomputes the balance from the raw transaction ledger if snapshots drift.
+`refreshSnapshot()` never throws to the caller. If it fails, it logs and swallows the error — snapshots are advisory, not canonical. The `POST /api/profile/reconcile-balance` endpoint corrects the balance, not the snapshots: it sets it to `starting` plus the ledger net.
 
-**One update per addition.** `applySnapshotDelta()` sends a single pipeline update that adds to `income`, `expense`, `txCount` and the category row, and rounds each total to two decimals inside the update, so additions sent together all count and the totals never drift below a cent. A new category is added in the same update. Months whose `byCategory` is empty stay so until a `refreshSnapshot()` (delete, edit, or import) rebuilds them.
+**One update per addition.** `applySnapshotDelta()` sends a single pipeline update that adds to `income`, `expense`, `txCount` and the category row, and rounds each total to two decimals inside the update, so additions sent together all count and the totals never drift below a cent. A new category is added in the same update. A month whose `byCategory` misses older entries stays incomplete until a `refreshSnapshot()` rebuilds it: on a delete, an edit, an import, or when a year in review reads that month.
 
 `byCategory` is an exact decomposition of `expense` — it is populated from expense transactions only, so the per-category totals sum to the month's `expense`. Consumers rely on that to subtract a subset (e.g. savings-group outflow) without re-reading the ledger.
 
@@ -517,7 +548,7 @@ Collection: users
 | `name` | String | required, max 100 | |
 | `username` | String | required, unique, max 100 | |
 | `email` | String | required, unique, lowercase, trim | the schema setter also normalises query filters, so every lookup matches regardless of how the address was typed |
-| `password` | String | min 8 | nullable — Google OAuth users have no password |
+| `password` | String | | bcrypt hash. Nullable: Google OAuth users have no password. A new password needs 8 characters and at most 72 bytes, checked on the request |
 | `googleId` | String | unique, sparse | null for password accounts |
 | `lastLoginAt` | Date | | |
 | `lastActivityAt` | Date | | |
@@ -527,6 +558,7 @@ Collection: users
 | `streakDays` | Number | default 0 | current consecutive days on which the user logged a transaction, counted by the logging date rather than the transaction's own date |
 | `streakLastDate` | String | `YYYY-MM-DD` | last day a transaction was logged |
 | `longestStreak` | Number | default 0 | all-time best streak |
+| `aiUnlimited` | Boolean | default false | no daily Finan AI limit for this user; set only by hand in the database |
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
 
@@ -565,19 +597,21 @@ Collection: transactions
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
 | `user` | ObjectId | ref: User | |
-| `description` | String | required | HTML tags + null bytes stripped at DTO layer |
-| `category` | String | required | lowercased; references Category by name |
+| `description` | String | required, max 500 | HTML tags + null bytes stripped at DTO layer |
+| `category` | String | required, max 100 | lowercased; references Category by name |
 | `amount` | Number | required | always positive |
-| `currency` | String | required | 3-letter ISO 4217 code (e.g. `IDR`) |
+| `currency` | String | required | 3-letter ISO 4217 code, stored in lower case (e.g. `idr`) |
 | `type` | String | enum: `income \| expense` | |
 | `time` | Date | required | stored as UTC; original timezone in `transaction_timezone` |
 | `transaction_timezone` | String | required | IANA identifier (e.g. `Asia/Jakarta`); every write path rejects a name `moment.tz.zone()` cannot resolve with a 400, because `moment.tz` itself accepts any string |
+| `project` | ObjectId | ref: Project, default null, indexed | the project this entry is tagged with, if any |
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
 
 **Indexes:**
 - `{ user: 1, time: -1, _id: -1 }`: dashboard list, analytics, anomalies. `_id` breaks ties between equal times so pages never overlap
 - `{ user: 1, type: 1, time: -1, _id: -1 }`: expense-only queries
+- `{ project: 1 }`: entries of a project
 
 Eight indexes that older versions created are dropped at startup by `helpers/dropDuplicateIndexes.js`: the two ledger indexes without `_id`, `user_1_yearMonth_-1` on snapshots and net worth snapshots, and `user_1` on allocations, email reports, projects and OAuth tokens. Each is dropped by name, and only when the index that covers it exists on the same collection. A failure logs a warning and startup goes on. `test/indexes.test.js` keeps the schemas free of new ones.
 
@@ -592,7 +626,7 @@ Collection: balances
 | Field | Type | Constraints | Notes |
 |-------|------|-------------|-------|
 | `user` | ObjectId | ref: User | |
-| `amount` | Number | required | running balance; updated via atomic `$inc` on every transaction add/delete |
+| `amount` | Number | required | running balance; updated via atomic `$inc` on every transaction add, edit of the amount, delete and import |
 | `starting` | Number | default 0 | money held before the first recorded transaction; never income |
 | `updatedAt` | Date | auto | |
 
@@ -614,7 +648,7 @@ Collection: categories
 | `group` | String | enum: `essential \| discretionary \| savings \| social \| income \| other` | default `other`; set by ML classifier |
 | `groupConfidence` | Number | 0–1, default 0 | confidence score from ML classifier |
 | `groupOverridden` | Boolean | default false | when true, `classifyAll` skips this category; used as a learning hint for future classifications |
-| `isUtility` | Boolean | default false | utility bill (electricity/internet/`bill`) — recurring detection loosens only its amount gate for these; set from seed defaults, overridable per category |
+| `isUtility` | Boolean | default false | utility bill (electricity/internet/`bill`) — recurring detection loosens only its amount gate for these; set from the seed defaults only; no screen or endpoint changes it |
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
 
@@ -659,6 +693,8 @@ Collection: goals
 | `kind` | String | enum: `general \| emergency`, default `general` | structured purpose — `emergency` suppresses the emergency-fund nudge (no name matching); set by the Emergency Fund tool's save, backfilled once by `migrateGoalKinds` |
 | `createdAt` | Date | auto | |
 | `updatedAt` | Date | auto | |
+
+**Indexes:** `{ user: 1, achieve: 1, createdAt: -1 }`
 
 **Note:** `savedAmount` is goal-specific. Do not use balance or any shared pool.
 
@@ -919,6 +955,27 @@ Collection: mlinsights
 
 ---
 
+### AiUsage
+
+```
+Collection: aiusages
+```
+
+Counts Finan AI use for the daily limits: one row per user and UTC day, plus one row per day with no user for the whole app. It holds counts only, never a question or an answer.
+
+| Field | Type | Constraints | Notes |
+|-------|------|-------------|-------|
+| `user` | ObjectId | ref: User, default null | null for the row of the whole app |
+| `day` | String | required, `YYYY-MM-DD` | UTC |
+| `requests` | Number | default 0 | counted against the user's daily limit; a failed request is given back |
+| `attempts` | Number | default 0 | failed requests stay counted here |
+| `neurons` | Number | default 0 | AI use of the whole app, on the row with no user |
+| `expiresAt` | Date | required, TTL index | 3 days after the row is created |
+
+**Indexes:** `{ user: 1, day: 1 }` unique, `{ expiresAt: 1 }` (TTL). In `userScopedModels`, so `deleteAccount` clears it.
+
+---
+
 ### PasswordReset
 
 ```
@@ -950,7 +1007,7 @@ Collection: emailverifications
 
 ## ML modules (`services/ml/`)
 
-All smart insights and category classification run in-process inside the backend via zero-dependency JS modules.
+The smart insights and the sorting of categories into spending groups run in-process inside the backend, in modules with no dependencies. The optional Finan AI features live in `services/ai/` and are described under [AI](#ai). `categoryWords.ts` holds the known words that match a one-line entry to one of the user's categories without AI.
 
 ### Classifier (`services/ml/classifier.ts`)
 
@@ -1032,7 +1089,7 @@ Each `topCategories` entry carries `volatility`, `cv`, `lumpy`, `windowKind`, `w
 `category-change` insight (see [InsightDismissal](#insightdismissal)),
 `getExplainability` returns `baseline: null` and `delta: null` for that category until
 the dismissal expires. Nulling the signal rather than filtering the sentence is what
-keeps the feed line and the currency-delta badge in "Where It's Going" from disagreeing,
+keeps the feed line and the colour and percentage in "Where It's Going" from disagreeing,
 and it reuses the `baseline == null` branch `formatChange` already has. `total`, `count`,
 `pct` and `prevTotal` are untouched — the user hid a comparison, not the numbers.
 
@@ -1040,11 +1097,11 @@ and it reuses the `baseline == null` branch `formatChange` already has. `total`,
 
 **"Where It's Going" row presentation (`components/CategorySpendRow.js` + `lib/categorySpendRow.js`).** The row never shows a percentage change without the two currency totals it was measured from — a large ratio on a near-zero baseline (the low base effect) is arithmetically right and informationally useless. `describeCategorySpend(topCategoriesEntry)` is the pure decision function:
 
-**The comparability gate is the whole design.** `delta` is only a plain ratio of the two totals for `fixed` categories; every other class is measured against the previous month *pro-rated to the elapsed fraction*. So on day 3 of 30 a category at 150,000 against a previous month of 1,000,000 carries `delta = +50` — a rise, next to two totals that fell. The row therefore never trusts `delta` on its own: `totalsAreComparable({ current, previous, delta })` re-derives the ratio from the two totals it is about to print and only accepts `delta` when the two agree to within a point of rounding. That is a property of the numbers rather than a proxy through `volatility`, so a completed past month reads correctly for every class.
+**The comparability gate is the whole design.** `delta` compares the two totals on screen only for `fixed` categories and for a past month. In the running month every other class compares the last 30 days with the 30 days before. So on day 3 of 30 a category at 150,000 against a previous month of 1,000,000 can carry `delta = +50`, a rise, next to two totals that fell. The row therefore never trusts `delta` on its own: `totalsAreComparable({ current, previous, delta })` re-derives the ratio from the two totals it is about to print and only accepts `delta` when the two agree to within a point of rounding. That is a property of the numbers rather than a proxy through `volatility`, so a completed past month reads correctly for every class.
 
 | Output | Rule |
 |--------|------|
-| `comparison` | `{ previousTotal, currentTotal, periodsAlign }` in currency, rendered as `before → after` — real posted totals, never a derived difference. Suppressed when `delta === 0` and when `moneyAtStake` is below `MATERIALITY_FLOOR` of the month's spend. When the money that moved cannot be measured, `moneyAtStake` is `null` and the floor abstains rather than gating on an inflated figure. `periodsAlign: false` makes the row spell the periods out (`… last month → … so far`) so a 30-day figure is never silently placed beside a 3-day one |
+| `comparison` | `{ previousTotal, currentTotal, periodsAlign }` in currency, rendered as `before → after` — real posted totals, never a derived difference. Suppressed when `delta === 0` and when `moneyAtStake` is below `MATERIALITY_FLOOR`, 2% of the largest of the month's spend and the two 30-day windows. When the money that moved cannot be measured, `moneyAtStake` is `null` and the floor abstains rather than gating on an inflated figure. `periodsAlign: false` makes the row spell the periods out (`… last month → … so far`) so a 30-day figure is never silently placed beside a 3-day one |
 | `isSinglePurchase` | `count === 1` **and** `volatility === 'flexible'` — the only class that asserts an irregular history. `unknown` (fewer than 3 active months) is not enough to call a row a one-off, or a brand-new user would see every row hatched, rent included. The row drops the trend colour and renders its share bar as vertical segments (`.bar-one-off` in `globals.css`, with a `.dark` counterpart) — quieter than the solid habit bar in both themes, and pixel-aligned rather than a diagonal hatch that aliases on a high-DPR phone |
 | `isOnPace` | `delta === 0` against a real baseline. The row says `On pace` and shows no figures — confirmation that a large committed cost behaved, without a bare transaction count standing in for it |
 | `trend` | `up`/`down` only when a `comparison` is on screen, `periodsAlign`, and the row is not a single purchase. Otherwise the two totals still render, in neutral grey — figures without a verdict, never an unexplained blank and never a colour the totals contradict |
@@ -1052,9 +1109,9 @@ and it reuses the `baseline == null` branch `formatChange` already has. `total`,
 
 `formatOccurrenceLabel(count, volatility)` counts *purchases* for a flexible category and *charges* for a `fixed`/`semi` one, and says nothing at all about a recurring commitment that posted once — "One purchase" under a rent row is both wrong vocabulary and a count masquerading as the story.
 
-`totalsAreComparable`, `moneyAtStake`, `MATERIALITY_FLOOR` and `formatChange` live in `lib/insightFeed.js` so the row and the insight feed cannot define them twice and disagree. Unit-tested in `lib/categorySpendRow.test.js`.
+`MATERIALITY_FLOOR` lives in `lib/insightFeed.js` and the row imports it, so the row and the insight feed share one floor. `totalsAreComparable` and the row's own `moneyAtStake` live in `lib/categorySpendRow.js`: that one measures the two totals on screen, while the feed's `moneyAtStake` measures the comparison window. Unit-tested in `lib/categorySpendRow.test.js`.
 
-Returns top 10 results sorted by anomaly score, each with `severity` (high/medium/low), `multiple` (Nx vs category average), and a plain-English `label`.
+`detectAnomalies` (`services/ml/anomaly.ts`) returns the top 10 results sorted by anomaly score, each with `severity` (high/medium/low), `multiple` (N times the category's median), and a plain-English `label`.
 
 **Severity thresholds:** `multiple ≥ 3` or `score ≥ 0.7` → high; `multiple ≥ 1.8` → medium; else low.
 
@@ -1102,7 +1159,7 @@ Periodicity alone is **not** enough to call a group a subscription — a fixed-p
 
 The category rule is a **blocklist, not an allowlist** — a bill the user filed under an odd or invented category still gets detected, which an allowlist would have silently dropped. The group's category is the *dominant* one across its transactions, so one stray re-tag can't knock out a year-long bill.
 
-**Utility amount leeway.** Utilities (electricity, internet, the catch-all `bill`) post on a tight monthly schedule but the *amount* genuinely swings with usage — the flat `0.12` amount gate would drop them, and being monthly they can't fall back to `frequent[]` either, so a real bill would vanish. The caller passes `utilityCategories` (a Set of exact lowercased category names) and those categories get the looser `0.35` amount ceiling while keeping the tight cadence gate. This is a **structured signal** — `Category.isUtility`, seeded on electricity/internet/`bill` and overridable per category — never a fuzzy match on the category text. The controller unions the seed defaults (`DEFAULT_UTILITY_CATEGORY_NAMES`) with any category the user has flagged, so existing users are covered without a migration.
+**Utility amount leeway.** Utilities (electricity, internet, the catch-all `bill`) post on a tight monthly schedule but the *amount* genuinely swings with usage — the flat `0.12` amount gate would drop them, and being monthly they can't fall back to `frequent[]` either, so a real bill would vanish. The caller passes `utilityCategories` (a Set of exact lowercased category names) and those categories get the looser `0.35` amount ceiling while keeping the tight cadence gate. This is a **structured signal** — `Category.isUtility`, seeded on electricity/internet/`bill`; no screen or endpoint changes it — never a fuzzy match on the category text. The controller unions the seed defaults (`DEFAULT_UTILITY_CATEGORY_NAMES`) with any category that has `isUtility` set in the database, so existing users are covered without a migration.
 
 **Missing-bill and price-jump alerts fire only for groups that clear all three gates.** Anything that fails them is either dropped or filed as frequent spend, and neither can raise an alert.
 
@@ -1122,14 +1179,11 @@ Grouping is unchanged by this gate — this is a classification step, not a clus
 
 Answers "how much at this particular place", using the merchant dimension recurring detection already computed but never exposed.
 
-**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.ts` into `helpers/merchantKey.ts` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop digits → drop punctuation → drop corpus filler → keep the first 3 tokens. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
+**One definition of "merchant".** `merchantKey()` moved out of `services/ml/recurring.ts` into `helpers/merchantKey.ts` and is imported by both. Merchant bucketing is **exact**, not fuzzy: lowercase → drop punctuation → drop quantities such as `2x` or `500ml` → drop the remaining digits → keep the first 3 tokens. The merchant list also drops filler words first (`stripFiller`); recurring detection does not. `Spotify`, `SPOTIFY ID` and `spotify premium` are three merchants, not one. A false *split* costs a duplicate row; a false *merge* silently corrupts a total — so splits are the accepted failure mode and no two distinct keys are ever merged.
 
-**Document-frequency stopwords.** Before keying, tokens the user writes on more than 30% of the period's descriptions are stripped — those are verbs and filler (`beli`, `bayar`, `ke`, `di`, `top up`), not merchant names, and they were splitting one merchant across two rows. The list is *derived from the data*, never hardcoded: the user writes EN and ID interchangeably and a maintained list would rot. Two guards:
+**Filler words.** `FILLER` in `helpers/merchantKey.ts` is a fixed list of English and Indonesian verbs and small words (`beli`, `bayar`, `ke`, `di`, `top`, `up`, `buy`, `pay`) that would otherwise split one merchant across two rows. It is not derived from how often a word appears, because frequency cannot tell a merchant name from a verb. A description made only of filler keeps its words, and one without Latin letters is keyed on its first 40 characters, so its spend still has a row.
 
-- corpora under 8 descriptions are left alone (document frequency there is noise);
-- a frequent token is only filler if it attaches to ≥3 *different* other tokens. Someone who buys coffee daily writes that merchant's name on well over 30% of the month's descriptions; a name keeps company with the couple of tokens it is always written with, filler does not.
-
-**Computed on read, never stored.** No field on `Transaction`, no precomputed key, no worker. A stored key goes stale the moment a description is edited — and with corpus stopwords the same description keys differently as history grows, so a merchant key is a **derived view, never an identifier**: never store one, never join on one. The corpus is small enough that token counting is dwarfed by the Mongo round trip already being paid, and the result is cached per `(year, month, limit, tz)` in the same 5-minute `helpers/cache.js` the other analytics reads use.
+**Computed on read, never stored.** No field on `Transaction`, no precomputed key, no worker. A stored key goes stale the moment a description is edited — so a merchant key is a **derived view, never an identifier**: never store one, never join on one. The result is cached per `(year, month, limit, tz)` in the same 5-minute `helpers/cache.js` the other analytics reads use.
 
 **Savings-group outflow is excluded** via `helpers/savingsCategories.ts`, so a monthly transfer into an investment category never tops the merchant list. Shares are computed against the period's non-savings spend, so a merchant's share does not move when the list is capped.
 
@@ -1141,7 +1195,7 @@ Answers "how much at this particular place", using the merchant dimension recurr
 
 A rule-based, fully in-process monthly "wrapped", no LLM, nothing leaves the box. `buildRecap(input)` is a pure function that stitches a plain-language `narrative[]` and a set of stat `tiles[]` out of signals the app already computes: the monthly `Snapshot` (this month vs the one before), the Financial Health score (`computeHealth`, reused from `controllers/gamification.js`), the logging streak, the net-worth reading (`NetWorthSnapshot`) and the per-category top mover. It says nothing about unusual purchases, because `MLInsight` is built for the running month only, so a finished month has a count that is missing or stopped early.
 
-Narrative discipline: lines never bake in a formatted amount — they speak in percentages, counts, category names and month labels so they read correctly in any currency. Raw amounts ride only on `tiles`, which the frontend formats via `useFormatAmount()`. Each tile carries `{ key, label, value, format: 'currency'|'percent'|'number', tone, baseline?, count? }`.
+Narrative discipline: lines never bake in a formatted amount — they speak in percentages, counts, category names and month labels so they read correctly in any currency. Raw amounts ride only on `tiles`, which the frontend formats via `useFormatAmount()`. Each tile carries `{ key, label, value, format: 'currency'|'percent'|'number', tone, text?, baseline?, count?, floor?, max?, unit? }`.
 
 Materiality and the low base effect: tiles no longer carry a bare `delta` percentage. They carry the raw `baseline` (last month's figure, the prior net-worth reading, the mover's previous total) and the recap publishes a `materialityFloor` — `helpers/materiality.ts`, 2% of the larger of this month's and last month's spend. The frontend (`lib/materiality.js#describeChange`) renders the change in currency, shows the before figure beside it, and only adds a percentage when the baseline is positive and itself clears the floor — a percentage off a negative baseline (a shrinking debt) would carry the opposite sign to the money beside it, so it is withheld and only the money is shown; a change under the floor gets no badge at all, so "unchanged" costs no ink. The same floor gates `topMover`, which now picks the biggest **money** move rather than the biggest ratio — a category going from a near-zero baseline to an ordinary purchase is not the month's headline. A mover carried by a single transaction reports `count: 1`, and both the narrative and the tile say so instead of quoting a ratio. A tile whose natural base is not the month's spend carries its own `floor` (the net-worth tile is judged against net worth, since a month of spend is a rounding error against it) and the frontend reads `tile.floor ?? materialityFloor`.
 
@@ -1205,7 +1259,7 @@ Copy `.env.example` → `.env` and fill in values:
 | `MONGO_ROOT_PASSWORD` | — | **always** | Its password — `openssl rand -hex 24`. Hex avoids percent-encoding inside `DB_URI`. Rotating it means changing it in MongoDB with `changeUserPassword`, then updating this value and recreating the mongo service |
 | `MONGO_APP_PASSWORD` | none | unless `DB_URI` is set | Password of the `finan-app` user, which `mongo-init` creates with `readWrite` on the `finan` database only. `openssl rand -hex 24`, letters and digits only because it goes into a URL |
 | `DB_URI` | the `finan-app` user against `mongo:27017/finan?replicaSet=rs0&authSource=admin` | | MongoDB connection string. Set it to connect as another user; `authSource=admin` is required because the user lives in `admin` |
-| `NEXT_PUBLIC_API_URL` | — | **always** | Backend URL as seen by the browser |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:3001` | on a server | Backend URL as seen by the browser (**build-time**, so the published image takes it from a GitHub Actions variable) |
 | `FE_URL` | `http://localhost:3000` | | Allowed CORS origin (must match frontend URL) |
 | `PUBLIC_URL` | falls back to `FE_URL` | | Public origin of the app. Becomes the OAuth issuer and the MCP resource id (`<PUBLIC_URL>/mcp`), both baked into issued tokens — changing it invalidates every authorised connector |
 | `GOOGLE_CLIENT_ID` | — | **production** | Google OAuth client ID. The backend exits at startup without it, because it is the audience every Google token is checked against |
@@ -1215,6 +1269,11 @@ Copy `.env.example` → `.env` and fill in values:
 | `REPORT_FROM_EMAIL` | falls back to `FROM_EMAIL` | | Sender of the monthly report, kept apart so a spam mark cannot hurt password reset mail |
 | `SENTRY_DSN` | — | | Backend Sentry DSN (runtime env var) |
 | `NEXT_PUBLIC_SENTRY_DSN` | — | | Frontend Sentry DSN (**build-time** — set as GitHub Actions variable) |
+| `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN` | — | | Upload the frontend source maps to Sentry. Only `next build` reads them, from its own environment. The Dockerfile and `cd.yml` do not pass them, so the published image is built without the upload |
+| `CF_AI_ACCOUNT_ID` | — | | Cloudflare account ID for Finan AI. The AI features stay hidden unless this and the token are both set |
+| `CF_AI_API_TOKEN` | — | | Token for that one account, with only "Workers AI - Read" and "Workers AI - Edit" |
+| `AI_DAILY_NEURONS` | `3000` | | Most neurons the whole app may use per UTC day. `0` allows none |
+| `AI_USER_DAILY_LIMIT` | `10` | | Finan AI requests per user per UTC day: questions, and categories picked by AI. `0` allows none |
 
 ### Backend local dev (`finance-management/.env`)
 
@@ -1228,6 +1287,9 @@ GOOGLE_CLIENT_ID=your_google_client_id
 FE_URL=http://localhost:3000
 # Optional: without a key no email is sent
 RESEND_API_KEY=
+# Optional: without both, the Finan AI features stay hidden
+CF_AI_ACCOUNT_ID=
+CF_AI_API_TOKEN=
 ```
 
 ### Frontend local dev (`finance-management-fe/.env.local`)
@@ -1662,7 +1724,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 
 ### Things the migration **doesn't** handle automatically
 
-- **Frontend env-var changes**: `NEXT_PUBLIC_API_URL` is baked into the frontend image at GitHub Actions build time (see `cd.yml` line ~110). If the new VPS uses a *different* domain, update the GitHub Actions variable `NEXT_PUBLIC_API_URL` and push any small change to `finance-management-fe/` to trigger a frontend rebuild. Same-domain migrations don't need this.
+- **Frontend env-var changes**: `NEXT_PUBLIC_API_URL` is baked into the frontend image at GitHub Actions build time (see `build-args` in `cd.yml`). If the new VPS uses a *different* domain, update the GitHub Actions variable `NEXT_PUBLIC_API_URL` and push any small change to `finance-management-fe/` to trigger a frontend rebuild. Same-domain migrations don't need this.
 - **Cloudflare WAF rules**: per-zone, follow the domain — no action needed.
 - **TLS certificates**: terminated at Cloudflare, also follows the domain.
 - **GHCR rate limits**: anonymous pulls are limited; the `docker login` in step 6 raises your quota.
@@ -1677,7 +1739,7 @@ This is the end-to-end procedure to move finan-app from VPS A to VPS B. Plan for
 ```bash
 cd finance-management
 
-bun run test            # all suites (mocha runs via `bun x mocha` under the hood)
+bun run test            # all suites (mocha runs via `bun --bun x mocha` under the hood)
 bun run test:file test/auth.integration.test.js   # one file
 ```
 
@@ -1705,12 +1767,14 @@ bun run test:file test/auth.integration.test.js   # one file
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
 | `entryCategory.test.js` | Word lists for categories, and what the AI step may send and accept |
 | `aiCategory.integration.test.js` | Category for a new entry: works without AI, consent, daily limits, failures leave it empty |
+| `ai.question.test.js` | What a question sends, and which filters from the AI are accepted, corrected or refused |
+| `ai.integration.test.js` | Questions end to end: consent, totals, savings kept apart, comparisons, daily limits, per-user isolation |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
 | `sessions.integration.test.js` | Logout, password change and log out everywhere end sessions; listing and revoking stay inside one user |
 | `categoryRules.integration.test.js` | A category in use cannot be deleted; group totals for a month |
 | `insightDismissal.integration.test.js` | Insight dismissal: typed record, expiry windows, per-user isolation, undo, pace suppression in `/explain` |
 
-Tests run against `mongodb-memory-server` — no real DB connection required. Rate limiting is disabled in `NODE_ENV=test`.
+The table names the main suites; `test/` holds the rest, one file per feature. Tests run against `mongodb-memory-server` — no real DB connection required. Rate limiting is disabled in `NODE_ENV=test`.
 
 ### Frontend (Vitest unit + Playwright E2E)
 
@@ -1743,7 +1807,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `lib/insightFeed.test.js` | Insight ranking by money at stake vs severity, the materiality floor, the no-pace rule for lumpy categories, currency-led change formatting, and dedupe against both Spending Alerts payload shapes |
 | `edit-project.spec.js` | One entry's project on the dashboard's edit form: add, change, clear, a failure on either half of the save, a lost reply, a move on another device, a failed project load, and the row's width |
 | `project-transactions.spec.js` | A project's entries: paging after a removal, refreshed totals, and Retry after a failed load or removal |
-| `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects — 30 tests desktop + mobile |
+| `public-pages.spec.js` | Landing, auth pages, legal pages, auth guard redirects, each on desktop and mobile |
 | `content-policy.spec.js` | Every page, the login button's frame, and the year in review with its image and video, with no violation of either content policy |
 | `sign-out.spec.js` | Every way out forgets the person; a log out that failed says so and stays |
 | `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
@@ -1751,13 +1815,16 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
 | `one-line-entry.spec.js` | The one-line field on the add form: filling, marks, unclear amounts, category lookup, saving only with the button; answers every API call itself |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
+| `ask-money.spec.js` | Finan AI: off at first, the switch in Settings, asking and correcting a question, comparisons, limits and failures; hidden on a server without it |
+| `csv-columns.spec.js` | The column picker for an unknown bank file: choices, preview, several files, phone and desktop layouts |
+| `lib/entryLine.test.js` | Reading a one-line entry in English and Indonesian, what it refuses to guess, and the read-back sentence |
 
 ### Type checking (opt-in, per file)
 
 The codebase is being converted to TypeScript gradually, one domain at a time.
-`finance-management/services/ml/` is fully `.ts`. Everything not yet converted
-carries `// @ts-check` and JSDoc types instead, and `tsc` checks only the files
-on the roster:
+`services/ml/`, `services/ai/` and `dtos/` in `finance-management/` are fully
+`.ts`. A file not yet converted can carry `// @ts-check` and JSDoc types instead,
+and `tsc` checks only the files on the roster:
 
 ```bash
 cd finance-management     && bun run typecheck
@@ -1832,8 +1899,9 @@ Currently opted in:
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
 | `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
+| `finance-management/services/ai/*.ts` | Every module. What is sent to the AI and what is accepted back |
 | `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `csvColumns`, `csvReader`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `entryLine`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `askAnswer`, `backupReminder`, `categoryEntries`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `entryLine`, `goals`, `habitTitle`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; signing out and error reports: `clearSession`, `redactEvent`, `reportError`, `sentryBrowser`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
@@ -1859,7 +1927,7 @@ constants off it. Aggregation pipelines return `any[]` for the same reason.
 
 ## API reference
 
-All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI at `/api-docs` when `NODE_ENV !== production`.
+JSON responses under `/api` use `{ status: 1|0, message: string, data: any }`. An error has no `data` and can carry the details in `error`. Category, group budget and some recommendation replies leave out `message` on success. The session check answers 401 or 403 with only `message`. A failed field check on register, sign-in or a new transaction is a 422 with `errors`. Swagger UI at `/api-docs` when `NODE_ENV !== production`.
 
 ### Auth
 
@@ -1878,6 +1946,10 @@ All responses follow `{ status: 1|0, message: string, data: any }`. Swagger UI a
 | PATCH | `/api/auth/password` | 5/min per user | ✓ | Change password (deletes all sessions). 400 when a password is missing or is not text |
 | GET | `/api/auth/verify-email/:token` | 20/min per IP | — | Confirm an address with the emailed token. 400 when it is wrong or expired |
 | POST | `/api/auth/resend-verification` | 5/min per IP | — | Send a new verification email; body: `{ email }`. The reply is the same whether or not the account exists |
+| DELETE | `/api/auth/account` | 3/min | ✓ | Body: `{ currentPassword }`, required when the account has a password; missing or wrong answers 400 and deletes nothing. Delete account and **every** user-scoped document: transactions, categories, goals, allocations, projects, budgets, group budgets, preferences, snapshots, ML insights, insight dismissals, net worth and its history, email reports, AI usage, connector codes and tokens, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
+| POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
+| POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
+
 ### MCP connector (remote MCP server + OAuth 2.1)
 
 Finan is a Claude/ChatGPT **custom connector**: an MCP server at `/mcp` plus the OAuth 2.1 authorization server that protects it. Both live inside the existing backend — the tools are thin readers over the same models the app uses, so a separate service would only duplicate the model layer.
@@ -1908,7 +1980,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 
 - **PKCE is S256-only.** OAuth 2.1 drops `plain`, and accepting it would make the challenge worthless against an intercepted code.
 - **Loopback redirect URIs ignore the port** (RFC 8252 §7.3). A native client registers `http://127.0.0.1:0/cb` and listens on whatever port the OS hands it; scheme, host and path must still match exactly, and a non-loopback URI gets no latitude at all.
-- **An unregistered `redirect_uri` is never redirected to.** A bad `client_id` or `redirect_uri` renders an error page instead — redirecting an unverified URI is exactly how open-redirect phishing starts. Every *other* error does redirect, per spec.
+- **An unregistered `redirect_uri` is never redirected to.** A bad `client_id` or `redirect_uri` renders an error page instead — redirecting an unverified URI is exactly how open-redirect phishing starts. A signed-out user goes to the sign-in page, and an approval form that is expired or fails its check also gets an error page. The other errors redirect, per spec.
 - **A replayed authorization code burns every token minted from it.** A second use means the first exchange may have been intercepted, so the whole grant is revoked rather than merely refused.
 - **Refresh tokens rotate.** The presented token is revoked before the replacement is issued, so a stolen copy is good for one use at most.
 - **The consent form carries an HMAC bound to the session, client and PKCE challenge.** In production the session cookie is `SameSite=none`, so a cross-site form could otherwise POST an approval using the victim's cookie. `helpers/oauth.ts#consentToken` closes that.
@@ -1938,7 +2010,7 @@ Tokens are opaque random values stored as SHA-256 hashes, matching `Session` / `
 | `get_ledger_range` | total count, first/last date, how many export pages it will take |
 | `export_transactions` | the whole ledger for analysis, oldest first, cursor-paged |
 
-`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: up to 1000 rows a call, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's time and id, not a numeric offset**: an offset skips or repeats rows when the ledger changes mid-walk, and a time alone skips rows that share it. `get_ledger_range` exists so a caller can size the job before starting it.
+`export_transactions` is the one to reach for when a model should analyse the whole history rather than glance at it: 1000 rows a call unless `limit` asks for another number, 2000 at most, ordered oldest-first so appended pages read as one series, with a `next_cursor` to walk the rest. **The cursor is the last row's time and id, not a numeric offset**: an offset skips or repeats rows when the ledger changes mid-walk, and a time alone skips rows that share it. `get_ledger_range` exists so a caller can size the job before starting it.
 
 Everything a tool returns travels to the model provider, so **`list_transactions` and `export_transactions` withhold `description` unless `include_descriptions: true` is passed.** Amounts and categories are aggregate-ish; free-text descriptions carry merchant names, people and places. Spend figures exclude savings-group outflow via `getSavingsCategoryNames`, so a tool cannot disagree with the app.
 
@@ -1951,7 +2023,7 @@ Everything a tool returns travels to the model provider, so **`list_transactions
 | Method | Path | Rate limit | Auth | Description |
 |---|---|---|---|---|
 | GET | `/.well-known/oauth-protected-resource` | — | — | RFC 9728 metadata. Also served at `/mcp` suffixed, because RFC 9728 inserts the resource path |
-| GET | `/.well-known/oauth-authorization-server` | — | — | RFC 8414 metadata |
+| GET | `/.well-known/oauth-authorization-server` | — | — | RFC 8414 metadata. The backend serves the same document at `/.well-known/openid-configuration`, which some clients try first |
 | GET | `/oauth/authorize` | 20/min per IP | session cookie | Consent screen. Logged out → `FE_URL/login?next=…`. An unregistered `redirect_uri` renders an error rather than redirecting |
 | POST | `/oauth/authorize` | 20/min per IP | session cookie | Approval. Requires the HMAC `consent_token` from the page; mints a 60s single-use code |
 | POST | `/oauth/token` | 30/min per IP | client credentials | `authorization_code` (S256 PKCE verified, code single-use) and `refresh_token` (rotating). A `code`, `code_verifier` or `refresh_token` that is not a string gets 400 `invalid_request` |
@@ -1976,7 +2048,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 | Money in / money out cards, savings rate | `buildMoneyCards`, `buildSummaryLines` | `Snapshot` + `getSavingsCategoryNames` |
 | Where it went (top 5 + rolled-up tail, bars) | `buildCategories` | `Snapshot.byCategory` |
 | Versus the month before | `buildComparison` | prior `Snapshot`, via `recap.ts#topMover` |
-| The month at a glance | `buildGlance` | `NetWorthSnapshot`, streak |
+| The month at a glance | `buildGlance` | `Snapshot.txCount`, `NetWorthSnapshot`, streak |
 
 `buildComparison` and `buildBadge` reuse `helpers/materiality.ts` and `services/ml/recap.ts#topMover`, so a change the app calls immaterial is not one the email calls a trend. Currency always leads and a percentage only ever trails it, per the insight rules. `buildGlance` omits a tile it has no reading for rather than printing a zero, so a user with no net-worth entries simply does not see that tile.
 
@@ -1984,7 +2056,7 @@ Only verified addresses are mailed, and reports send from `REPORT_FROM_EMAIL` (f
 
 `buildCategories` filters savings-group categories out of the breakdown, keeping the bars an exact decomposition of the "money out" figure above them.
 
-A month with no activity gets `nothingRecordedEmail`, which is a re-activation mail rather than a stub: when the user has any earlier month with entries, `buildBlankPayload` pulls the most recent one and shows what that month looked like, so the ask is anchored to their own history instead of a generic pitch. Below that it names the four things a month of entries turns on (category ranking, recurring-charge detection, per-category anomaly baselines, savings-rate and net-worth trends) and ends on a single action.
+A month with no activity gets `nothingRecordedEmail`, which is a re-activation mail rather than a stub: `buildBlankPayload` reads the newest earlier `Snapshot` and, when that month has entries, shows what it looked like, so the ask is anchored to their own history instead of a generic pitch. Below that it names the four things a month of entries turns on (category ranking, recurring-charge detection, per-category anomaly baselines, savings-rate and net-worth trends) and ends on a single action.
 
 Templates live in `helpers/emailTemplates/monthlyReport.js`; `helpers/mailer.js` only transports. Manual trigger:
 
@@ -2008,23 +2080,19 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 
 `services/recapEmail.js` picks verified users who have a story to play (3 complete months, the same default year as the endpoint) and have not turned off `Preference.announcementEmails`. The email carries no amounts. Each send writes an `EmailReport` with the key `recap-YYYY`, so running it again reaches only people who were missed, and one sent in December is not sent again in January. It pauses between emails and stops after three refusals in a row, which is what a used-up daily limit looks like.
 
-| DELETE | `/api/auth/account` | 3/min | ✓ | Body: `{ currentPassword }`, required when the account has a password; missing or wrong answers 400 and deletes nothing. Delete account and **every** user-scoped document: transactions, categories, goals, budgets, preferences, snapshots, ML insights, password-reset and email-verification tokens, balance and sessions. Any new user-scoped collection must be added to `userScopedModels` in `deleteAccount`, or the "all data deleted" response becomes a false claim |
-| POST | `/api/auth/forgot-password` | 5/min per IP | — | Send password reset email (always returns 200) |
-| POST | `/api/auth/reset-password` | 10/min per IP | — | Validate token + set new password (deletes all sessions) |
-
 ### Transactions
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
 | POST | `/api/transaction` | 30/min | ✓ | Add transaction; body: `{ description, amount, category, type, time, transaction_timezone, currency? }` |
-| GET | `/api/transaction/:type?` | 60/min | ✓ | List transactions; query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&type=income\|expense`. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
+| GET | `/api/transaction/:type?` | 60/min | ✓ | List transactions; `:type` is `income` or `expense`, anything else is a 404, and without it both are listed. Query: `?month=YYYY-MM&category=X&search=X&page=N&limit=N&tz=IANA` (`limit` defaults to 20, at most 100). A `type` in the query is ignored. `scope=all` widens the list to every month while the monthly totals still describe `month`; the dashboard sends it with a search. `sortBy=time\|amount\|description` with `order=asc\|desc`; equal values are ordered by id, so paging lists every entry once |
 | PATCH | `/api/transaction/:id` | 30/min | ✓ | Update `description`, `category`, `amount` and/or `time` (at least one required; optional `transaction_timezone` alongside `time`). An `amount` change adjusts Balance by the signed difference inside the same atomic transaction, measured from the values the update itself replaced, so overlapping edits stay correct; a `time` change can move the row to another month, so both the old and new month's snapshot and ML-insight cache are refreshed. `type` and `currency` are immutable — delete and re-add instead |
 | DELETE | `/api/transaction/:id` | 20/min | ✓ | Delete transaction; balance updated atomically |
 | GET | `/api/transaction/analytics` | 60/min | ✓ | Monthly/yearly analytics; query: `?year=YYYY&month=M`. Each category row carries its `group`. `yearly[]` is summed in the database, each entry in the year of its own timezone |
 | GET | `/api/transaction/merchants` | 60/min | ✓ | Top merchants for a period; query: `?year=YYYY&month=M&limit=N&tz=` (`month` omitted = whole year, `limit` defaults to 12 and is clamped to 50). Returns `{ merchants[], oneOff, total, merchantCount, year, month, limit }`. Merchants are grouped on read by the shared `merchantKey()`, savings-group outflow is excluded, and single-transaction merchants are collapsed into `oneOff` — see Merchant analytics |
-| GET | `/api/transaction/anomalies` | 60/min | ✓ | Rule-based anomaly detection (z-score on rolling average) |
+| GET | `/api/transaction/anomalies` | 60/min | ✓ | Rule-based check of this month's entries; query: `?tz=IANA`. Flags the first entry in a category, and an amount several times the category's average of the last three months. How many times depends on how much the category usually varies, and is higher in a month the user usually spends more. Savings categories are left out |
 | GET | `/api/transaction/explain` | 60/min | ✓ | Top-5 category breakdown with `pct`, `delta` over two complete windows + its `windowKind`/`windowTotal`/`baseline`/`baselineMonths`, `lumpy`, and `volatility`/`cv` (fixed/semi/flexible/unknown) per category, plus `volatilityBreakdown.categories` (names per class) and `rolling` window totals — see Category volatility section |
-| GET | `/api/transaction/recurring` | 60/min | ✓ | Detected subscriptions/bills: `recurring[]` (merchant, cadence, typicalAmount, monthlyEquivalent, nextDue, confidence), `monthlyTotal`, `count`, and `alerts[]` (missing bill / price jump). Only groups clearing the category-blocklist + amount-stability (CV ≤ 0.12, or ≤ 0.35 for flagged utility categories) + monthly-or-longer-precise-cadence gate appear here or raise alerts. Stable sub-monthly repeats come back separately in `frequent[]` / `frequentMonthlyTotal` (merchant, cadence, `intervalDays`, typicalAmount, monthlyEquivalent, occurrences) — no due dates, never alerted. 13-month window; yearly cadences not detected |
+| GET | `/api/transaction/recurring` | 60/min | ✓ | Detected subscriptions/bills: `recurring[]` (merchant, cadence, typicalAmount, monthlyEquivalent, nextDue, priceHistory, confidence), `monthlyTotal`, `count`, and `alerts[]` (missing bill / price jump). Only groups clearing the category-blocklist + amount-stability (CV ≤ 0.12, or ≤ 0.35 for flagged utility categories) + monthly-or-longer-precise-cadence gate appear here or raise alerts. Stable sub-monthly repeats come back separately in `frequent[]` / `frequentMonthlyTotal` (merchant, cadence, `intervalDays`, typicalAmount, monthlyEquivalent, occurrences) — no due dates, never alerted. 13-month window; yearly cadences not detected |
 | GET | `/api/transaction/recap` | 30/min | ✓ | Money Recap, shown in the dashboard's month-turn slot (first 7 days of a month), rule-based, fully in-process monthly "wrapped". Query: `?month=YYYY-MM` (defaults to the most recent complete month). Returns `{ available, month, monthLabel, materialityFloor, narrative[], tiles[] }` stitched from the monthly Snapshot (this month vs prior), Financial Health score, streak, net-worth delta and top category mover. `available:false` with a `reason` until there is ≥1 full prior month. Narrative lines are currency-free; raw amounts ride only on `tiles` for the FE to format |
 | GET | `/api/transaction/recap/year` | 30/min | ✓ | Year in review. Query: `?year=YYYY&tz=`; the default is the year of the last complete month, or the year before it until the new year has 3 complete months. Returns `{ available, year, inProgress, monthsCovered, coverage[], materialityFloor, narrative[], tiles[], months[], topCategories[], story, fingerprint }`. `story` (from `services/ml/yearStory.ts`) holds the figures the full-screen story tells: totals, longest run of days with an entry, the month that stood out and its cause, savings outflow as `invested`, net worth at each end, up to 3 projects and goals, the same months a year earlier, and a label with the months behind it; anything never recorded is `null` or empty. A project's cost leaves out savings outflow, and its budget is `null` when some of its cost is savings or falls outside the covered months. Goals come only with the default year, and a reached one only when it was also created that year, because a goal keeps no completion date. Reads Snapshots, net-worth readings, projects, goals and the days that have an entry; an old month whose category rows are missing is rebuilt from the ledger first. The running month and months with no transactions are left out, and savings-group outflow is not spending. `fingerprint` hashes the whole payload, so a client holding a rendered copy can tell when it is out of date; display currency is not in the payload, so the client adds that to its own key. `available:false` with a `reason` below 3 complete months |
 | GET | `/api/transaction/runway` | 30/min | ✓ | Payday Runway — forward "safe to spend before next income". Infers income cadence from income history, projects the balance to the next expected payday using upcoming recurring bills + a discretionary run-rate, and returns `{ mode:'payday'\|'rolling', nextIncomeDate, daysUntilIncome, expectedIncome, safeToSpend, safeToSpendPerDay, billsBeforeIncome[], billsTotal, priceChanges[], runwayDays, runwayDate, projection, status, note }`, where `projection` is the 90-day balance walk (`points[]`, `checkpoints[]` at 30/60/90, `bills[]`, `income[]`, `overdueBills[]`, `incomeAssumed`, `dailyPace`). Degrades to a rolling-30-day runway when income cadence is unclear. A guide, not a guarantee |
@@ -2033,8 +2101,8 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }`. Clears the cached forecast of that month, or of every month with `updateDefault` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
-| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each. 413 when the upload is over 15 MB in total, 411 when it does not state its size, 400 when one file has over 20,000 rows or a row over 64 KB; nothing is saved in any of these cases. Blank rows are skipped and count towards nothing. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. An optional `columns` field holds a JSON list with one entry per file: the columns from the preview below, or `null` for a file with the names in the table below. 400 when an entry is not valid or leaves a question open. See CSV import rules |
-| POST | `/api/transaction/import/csv/preview` | 40/min | ✓ | Reads one CSV the way the import would and saves nothing; `multipart/form-data`, field: `file`, with the same limits. Without `columns` it answers with a first guess. Returns `names`, `sample`, `columns`, `questions` (what the file leaves open, each with an example and what it becomes for every answer), `missing`, `categories`, and once nothing is missing `ready`, `failed`, the first `rows` and `errors`, and the count and totals of `income` and `expense` |
+| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each. 413 when the upload is over 15 MB in total, 411 when it does not state its size, 400 when one file has over 20,000 rows or a row over 64 KB; nothing is saved in any of these cases. Blank rows are skipped and count towards nothing. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone`. The app always sends that field, because without it the row is read as UTC, which can move it to a different calendar day. An unknown `userTimezone` is a 400. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. An optional `columns` field holds a JSON list with one entry per file: the columns from the preview below, or `null` for a file with the names in the table below. 400 when an entry is not valid or leaves a question open. See CSV import rules |
+| POST | `/api/transaction/import/csv/preview` | 40/min | ✓ | Reads one CSV the way the import would and saves nothing; `multipart/form-data`, field: `file`, with the same limits. Without `columns` it answers with a first guess. Returns `names`, `sample`, `columns`, `questions` (what the file leaves open, each with an example and what it becomes for every answer), `missing`, `needsCategory` (some rows have no category), `categories` (only then), and once nothing is missing `ready`, `failed`, the first `rows` and `errors`, and the count and totals of `income` and `expense` |
 | GET | `/api/transaction/category` | 60/min | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | 60/min | ✓ | Smart category suggestions based on time of day and the last 180 days |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
@@ -2043,7 +2111,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | GET | `/api/transaction/range/:start/:end` | 60/min | ✓ | Transactions in date range (`YYYY-MM-DD`) with income/expense summary. Unpaginated — the whole range comes back, which is what the spending calendar needs. Query: `?tz=IANA` bounds the range in the user's zone (defaults to UTC) |
 | POST | `/api/transaction/recommendation` | 30/min per user | ✓ | Affordability verdict; body: `{ monthly, spend }`, query: `?tz=IANA`. Saves nothing: it is a POST so the amounts stay out of server logs and browser history. Reads `Balance` and `NetWorth` alongside the budget and returns `verdict` as one of `fits_budget`, `from_savings`, `from_investments`, `uses_emergency_fund`, `not_enough`, or `over_budget` when no balances are recorded. Spendable money is cash, then investments, then the emergency fund; property, vehicle and receivable are excluded. Response also carries `cashSource: { from: 'networth' \| 'balance', amount, savedAt }` (`savedAt` is when the net worth was last saved, null for the balance) and `liveBalance`, two readings of the same money that are never added together, plus `cashOnHand` (the amount in `cashSource`), `investments`, `emergencyFund`, `knowsBalances` and `projectionConfidence`. `canAfford` is true for the first three verdicts, so read `verdict` when the distinction matters |
 
-**CSV import column mapping (case-insensitive):**
+**CSV import column mapping.** Names are read as written here or all in lower case, except `Timestamp` and `Date`, which must be written as here. A file with other names needs the `columns` field:
 
 | CSV header | Field | Notes |
 |------------|-------|-------|
@@ -2052,7 +2120,7 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | `Type` | type | any case. Income: `income`, `credit`, `cr`, `in`, `deposit`, `pemasukan`, `pendapatan`, `kredit`, `masuk`, `uang masuk`, `dana masuk`. Expense: `expense`, `expenses`, `debit`, `dr`, `db`, `out`, `withdraw`, `withdrawal`, `purchase`, `spending`, `pengeluaran`, `debet`, `keluar`, `uang keluar`, `dana keluar`, or empty. Anything else is a row error |
 | `Category` | category | created if not exists, only for a row that is saved. An empty name or one over 100 characters is a row error |
 | `Date & Time`, `Timestamp`, `Date`, or `Time` | time | ISO 8601, `M/D/YYYY H:mm:ss`, `YYYY-MM-DD HH:mm:ss`. `Date & Time` is what `GET /api/profile/export` writes |
-| `Timezone` | transaction_timezone | IANA, defaults to `Asia/Jakarta` |
+| `Timezone` | transaction_timezone | IANA. A missing or unknown name takes the request's `userTimezone`, then UTC |
 | `Currency` | currency | three-letter code; falls back to the user's `Preference.currency` |
 
 A title block above the header is skipped: the parser scans for the first line holding at least two known
@@ -2085,9 +2153,9 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
-| POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price }` |
+| POST | `/api/goal/add` | 20/min | ✓ | Create a savings goal; body: `{ description, price, savedAmount?, kind? }`. `kind` is `general` (default) or `emergency`. A goal whose `savedAmount` already covers the price is created as achieved |
 | GET | `/api/goal/goals` | 60/min | ✓ | List all goals with progress percentage |
-| GET | `/api/goal/goal/:id` | 60/min | ✓ | Goal detail with savings projection |
+| GET | `/api/goal/goal/:id` | 60/min | ✓ | One goal, with the same fields as in the list |
 | PATCH | `/api/goal/:id` | 30/min | ✓ | Update `description`, `price`, `savedAmount` or `achieve`. `addSavings` adds to the saved amount instead of replacing it, may be negative, and never takes it below 0; sent together with `savedAmount` it is a 400. An amount that is not finite or is above `MAX_AMOUNT`, or a sum above it, is a 400. A goal is achieved when the saved amount covers the price, and stops being achieved when the saved amount drops or the price rises past it |
 | DELETE | `/api/goal/:id` | 20/min | ✓ | Delete a goal |
 
@@ -2095,11 +2163,11 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
-| GET | `/api/profile` | 60/min | ✓ | Profile, preferences, and snapshot summary |
+| GET | `/api/profile` | 60/min | ✓ | Profile, account dates, averages with the habit title (`identity.habit`), preferences, and the last 6 snapshots |
 | PATCH | `/api/profile/identity` | 10/min | ✓ | Update name, username |
-| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips, aiQuestions |
+| PATCH | `/api/profile/preferences` | 30/min | ✓ | Update timezone, currency, weekStartsOn, numberFormat, monthlyBudget, monthlyEmailReport, announcementEmails, seasonalTips, aiQuestions |
 | POST | `/api/email/unsubscribe?token=` | 20/min per IP | — | Turns off `Preference.announcementEmails` for the user the signed token names. No login, because mail apps call it for the one-press unsubscribe button (RFC 8058). POST only: mail scanners open links |
-| GET | `/api/profile/export` | 10/min | ✓ | Export all transactions as CSV |
+| GET | `/api/profile/export` | 10/min | ✓ | Export transactions as CSV. All of them by default; `?period=monthly&month=YYYY-MM`, `?period=yearly&year=YYYY` or `?period=range&start=YYYY-MM&end=YYYY-MM` narrows it, with the period read in `tz` |
 | POST | `/api/profile/reconcile-balance` | 5/min | ✓ | Recompute balance as the starting balance plus the ledger net |
 | PUT | `/api/profile/balance` | 10/min | ✓ | Body `{ amount }`, what the user really has. Sets the balance and moves `starting` to absorb the difference. Writes no transaction |
 
@@ -2112,7 +2180,7 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 | GET | `/api/category/group-summary` | 30/min | ✓ | Spending totals by semantic group; query: `?month=YYYY-MM&tz=IANA`. Each category entry includes `_id` |
 | GET | `/api/category` | 60/min | ✓ | List all user categories with `_id`, `name`, `type`, `group`, `groupOverridden` |
 | PATCH | `/api/category/:id/group` | 30/min | ✓ | Override a category's spending group; body: `{ group }` — sets `groupOverridden: true` |
-| PATCH | `/api/category/:id/rename` | 30/min | ✓ | Rename a category; body: `{ name }`. Updates all referencing transactions atomically. 409 if new name already exists |
+| PATCH | `/api/category/:id/rename` | 30/min | ✓ | Rename a category; body: `{ name }`. Updates the transactions that use it, then the monthly snapshots, then the category itself, so a rename that failed partway can be sent again. 409 if new name already exists |
 | DELETE | `/api/category/:id` | 30/min | ✓ | Delete a category. 409 if any transaction uses it (returns count). 400 if `:id` is not a valid ObjectId |
 
 ### Group budgets (envelope-lite soft caps)
@@ -2145,15 +2213,15 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
 | POST | `/api/ai/category` | 30/min | ✓ | Body: `description` (up to 500 characters), `type`. `{ category, byAi }`, where `category` is one of the user's own or null. Known words answer without AI. Every AI refusal or failure is a 200 with null |
 
-**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. When a question is only about salary, gifts, a car or a motorcycle, `services/ai/namedCategories.ts` adds the matching categories of the user that the model left out; any other word in the question leaves the model's choice alone. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field. Enter asks, Shift + Enter starts a new line, and an example is asked on the first tap, so it uses a question.
+**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. When a question is only about salary, gifts, a car or a motorcycle, `services/ai/namedCategories.ts` adds the matching categories of the user that the model left out; any other word in the question leaves the model's choice alone. When the model lists every category of a type and there are 5 or more, that counts as no choice, so a category the question names wins. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field. Enter asks, Shift + Enter starts a new line, and an example is asked on the first tap, so it uses a question.
 
 - **Naming.** The app calls these features Finan AI. The forecasts, alerts and trends in Insights are calculated in `services/ml`, are called smart and never AI, and work with it off.
-- **Consent and data.** One switch in Settings covers every Finan AI feature. Nothing is sent until `Preference.aiQuestions` is on. When a feature starts sending something new, the card in Settings and the privacy page must say it. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.
+- **Consent and data.** One switch in Settings covers every Finan AI feature. Nothing is sent until `Preference.aiQuestions` is on. When a feature starts sending something new, the card in Settings and the privacy page must say it. A question request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. A category request (`services/ai/entryCategory.ts`) holds the description that was typed and the category names, with digits, email addresses, and number and currency words taken out of the description. The text of a request is never stored or logged.
 - **Refuse, do not widen.** `checkFilter` returns null for an unknown category, period or measure. Dropping the bad part would answer a wider question.
 - **Spending never includes savings.** Categories with `group: savings` are their own type, also when their category type is income. Whether a category like gift means money in or out comes from the question.
-- **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused.
+- **Comparing.** While a period is still running, both sides are cut to the same number of days. Totals of periods with different lengths are refused. The app drops a comparison with the current period unless the question names that period, and a comparison of a period with itself.
 - **Monthly average.** Counted from the first entry the user has, up to today. For less than one month the answer is a plain total.
-- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). `AI_USER_DAILY_LIMIT` questions per user (10) and `AI_DAILY_NEURONS` for the whole app (3,000), per UTC day. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed one is given back, up to three tries for each question of the limit.
+- **Limits** (`helpers/aiUsage.js`, model `AiUsage`). `AI_USER_DAILY_LIMIT` requests per user (10), where a question and a category lookup that reaches the AI each count as one, and `AI_DAILY_NEURONS` for the whole app (3,000), per UTC day. Each request first reserves the most it can cost (`maxNeurons`) and settles to the real use, so parallel requests cannot pass the amount. A failed request does not count for the user, up to three tries for each request of the limit, but the amount it reserved stays spent.
 - **Unlimited user.** `User.aiUnlimited` lifts the per-user limit only. No endpoint can set it: change it in the database.
 - **Never 403** from these routes: the frontend reads 401 and 403 as signed out.
 
@@ -2185,17 +2253,18 @@ nothing is indistinguishable from a broken feature. See the
 
 | Method | Path | Rate limit | Auth | Description |
 |--------|------|-----------|------|-------------|
-| GET | `/api/recommendations` | 20/min | ✓ | 1–5 personalised rule-based nudges; query: `?tz=IANA`. A nudge may carry `figures` — either `{ from, to, fromLabel, toLabel, count }` for a change or `{ amount, amountLabel }` for a single figure — as raw numbers the frontend formats; the server never formats money |
+| GET | `/api/recommendations` | 20/min | ✓ | Up to 5 personalised rule-based nudges, or none; query: `?tz=IANA`. A nudge may carry `figures` — either `{ from, to, fromLabel, toLabel, count }` for a change or `{ amount, amountLabel }` for a single figure — as raw numbers the frontend formats; the server never formats money |
 | POST | `/api/recommendations/allocate` | 30/min | ✓ | one-tap allocation of a surplus/windfall into a goal; body: `{ source, sourceKey, goalId, amount }`. An amount above `MAX_AMOUNT`, or a saved total above it, is a 400 |
 | GET | `/api/recommendations/windfall` | 30/min | ✓ | detect a recent unusually large income (THR/bonus) + active goals to split into; query: `?tz=IANA` |
 | GET | `/api/recommendations/zakat` | 30/min | ✓ | zakat-maal estimate from net-worth + social-group giving YTD; query: `?tz=IANA`, optional `?nisab=` |
 
 **Money leads, percentages follow.** A nudge never states a percentage change on
 its own. Amount-driven nudges (category overspend, spending over income, surplus
-sweep, seasonal set-aside) ship raw `figures` and let the frontend format them,
-and they only fire when the amount clears the materiality floor in
-`helpers/materiality.ts` (2% of the larger of this month's spend and the 3-month
-average). A category whose month rests on one transaction is reported as a
+sweep) ship raw `figures` and let the frontend format them, and they only fire
+when the amount clears the materiality floor in `helpers/materiality.ts` (2% of
+the larger of this month's spend and the 3-month average; for the surplus sweep,
+2% of last month's expenses). The seasonal set-aside has no floor, and carries
+`figures` only when a year of history supports an amount. A category whose month rests on one transaction is reported as a
 one-off `info` nudge, not a `warning` to trim.
 
 **Every nudge CTA must lead to a persistent action.** A nudge is only suppressed by
@@ -2270,9 +2339,10 @@ Seasonal Radar's `lookAhead()` pre-warns before a season in which the user's own
 figures rose, or before Ramadan and Lebaran when `Preference.seasonalTips` is on. A
 user with neither never gets it, and the text says the month may cost more, not that
 it will. It is suppressed once the user has a `Goal` reading as a seasonal fund
-(`/ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i`), and its CTA opens the
-goal planner prefilled with that description + target so the suppressing state is one
-click away.
+(`/ramadan|lebaran|thr|hari raya|seasonal|holiday|festive/i`), or a goal named after that
+month and year, such as "March 2027 set-aside". Its CTA opens the goal planner with that
+name, and with a target when there is enough history for one, so the suppressing state is
+one click away.
 
 ---
 
@@ -2290,7 +2360,7 @@ Multi-document writes go through `helpers/withOptionalTransaction.js`. The norma
 
 ### Input sanitization
 
-`sanitizeText()` in `transaction.dto.ts` strips HTML tags and null bytes from `description` and `category` (on add, edit and CSV import), project names, insight subjects and net worth labels before they reach the database. Prevents stored XSS.
+`sanitizeText()` in `transaction.dto.ts` strips HTML tags and null bytes from `description` and `category` (on add, edit and CSV import), project names, insight subjects and net worth labels before they reach the database. A new name from a category rename is cleaned too. Prevents stored XSS.
 
 Text over `MAX_RAW_TEXT_LENGTH` (10,000 characters, counted before cleaning) is returned uncleaned, so every caller must check the length of the result and reject it. A net worth label is shortened to that length first, because it is truncated to 60 characters instead of rejected.
 
@@ -2365,7 +2435,7 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 `readEntryLine()` in `lib/entryLine.js` reads a line such as "lunch 12 yesterday" or "makan siang 25rb kemarin" in the browser and `/add` fills the form with it. It never saves. A field is filled only when the line is clear about it. Otherwise it stays empty, or at its default. A field the user entered is never replaced. No rule catches every line, so `readBack()` always says what the form now holds ("Money out, $12, Tue 29 Dec 2026. Check it, then add it."), with what is unclear and what was kept.
 
-- **Amount.** One number with a currency sign, `rb`, `ribu`, `k`, `jt` or `juta`, or the only number in the line. A number after a word such as "at", "size" or "jam", a year next to this one or after "pajak" or a month, a long account number, a sum and a foreign currency are not used. Beside the amount only a number of the item is fine ("iphone 15 $999", not "lunch $12 tip 5"). In rupiah a bare number needs to be 1,000 or more, and smaller ones before it count things.
+- **Amount.** One number with a currency sign, `rb`, `ribu`, `k`, `thousand`, `jt`, `juta`, `million` or `miliar`, or the only number in the line. A number after a word such as "at", "size" or "jam", a year next to this one or after "pajak" or a month, a long account number, a sum and a foreign currency are not used. Beside the amount only a number of the item is fine ("iphone 15 $999", not "lunch $12 tip 5"). In rupiah a bare number needs to be 1,000 or more, and smaller ones before it count things.
 - **Date.** Day before month, never in the future. Without a year it is the most recent past one, unless the next one is nearer and within 45 days: then the page asks. A weekday counts at the end of the line or after "on", "last" or "hari", and is 1 to 7 days ago. "12 dec 28" fills neither amount nor date.
 - **Type.** Income when the line is only an income word, such as "gaji" or "refund from the shop", or starts with a plus. Any other hint of money coming in, "from" and "dari" included, leaves the default type and the page asks. Without a hint, a description used only for income before is income.
 - **Category.** The first that answers: a past entry with the same description, a category name or known word (`services/ml/categoryWords.ts`), then AI (`services/ai/entryCategory.ts`). A name or word counts only when the description says nothing else ("lunch with Kim", not "coffee table"). A savings category needs the exact word. None is ever created. The form does not wait, and an answer for a description that has changed is dropped.
@@ -2437,7 +2507,7 @@ The Analytics spending heatmap adds **no backend endpoint**. `SpendingCalendar` 
 - **Intensity** is relative to the month's own maximum (4 quartile levels), never an absolute currency band — the scale has to work for any currency and any income level. A zero-spend day is level 0 and renders empty, not pale-but-coloured.
 - **Savings-group outflow is excluded** from the day totals (see *Savings & investment visibility*) but the drill-down still lists every transaction of the day, income included.
 - **Week alignment** honours `Preference.weekStartsOn`. That preference reaches the component through `CurrencyContext`, which already loads `GET /api/profile` once per session — no extra request and no new settings surface.
-- The day drill-down reuses the same modal component as the yearly-bar → month drill-down (`TxnListModal` in `app/(app)/analytics/page.js`); the calendar already holds the day's rows so it opens without a fetch.
+- The day drill-down reuses the same modal component as the yearly-bar → month drill-down (`components/TransactionDrilldownModal.js`); the calendar already holds the day's rows so it opens without a fetch.
 
 Covered by `lib/spendingCalendar.test.js`.
 
@@ -2511,7 +2581,7 @@ All category mutation routes (`PATCH /:id/group`, `PATCH /:id/rename`, `DELETE /
 
 `getGroupSummary` includes `_id` in each category entry so the frontend can address categories by id after a single data fetch. `listCategories` (`GET /api/category`) also returns `_id` for use by the ManageCategories UI.
 
-Regex escaping is still applied internally in `deleteCategory` and `renameCategory` when updating `Transaction` documents by category name (transactions store the name as a string, not an `_id` reference).
+Regex escaping is still applied internally in `deleteCategory` and `renameCategory` when matching by category name: the delete check counts `Transaction` documents, and a rename updates `Transaction` and `Snapshot` documents (both store the name as a string, not an `_id` reference).
 
 ### Analytics drill-down & filters (client-side)
 
@@ -2534,7 +2604,7 @@ The Analytics filter bar (category / group / type / amount range) recomputes the
 - The card is **hidden while filters are active**. Its numbers come from the server's grouping of the whole period, so showing them under filter chips would repeat the mistake the `(filtered)` suffix and the suppressed savings rate were added to avoid.
 - Each row carries the `txIds` the server grouped, so tapping one opens the shared `TransactionDrilldownModal` off the period set the page already caches — no per-merchant request, and the client never re-derives a key the backend owns.
 - Below `sm` the rows are a **stacked list**, not the table: at 390px the usable width is 318px (page `px-4` + card `p-5`), which four money columns cannot share without colliding. The `sm+` table follows the same rules as the category table — `min-w-[440px]`, `whitespace-nowrap`, `overflow-x-auto`, a `sticky left-0` first column and `tabular-nums` amounts.
-- Merchant keys render as **text** and are built from `[a-z ]` only, so nothing a user types can survive into markup.
+- Merchant keys render as **text**, so nothing a user types becomes markup. They are built from `[a-z ]`, or from the first 40 characters of the description when it has no Latin letters.
 
 Every chart click lands in one modal, `components/TransactionDrilldownModal.js` — month bars, donut slices, category bars, category rows and Spending Mix segments all use it. Thin segments (a 3% slice, a narrow mix band) are not the only affordance: the donut legend, the category list rows and the mix legend rows are buttons that open the same drill-down.
 
@@ -2556,7 +2626,7 @@ Recorded from the Insights ADR (issue #91). Each card on Insights answers one qu
 - A banner is asked for its content only when its turn comes, and calls `onDone` when it has none, when its request fails or takes longer than 5 seconds (`lib/inTime.js`), or when it is dismissed. Until it knows, it draws a placeholder. So a banner is never swapped for a more important one that answered later.
 - Opening the year in review clears its banner until the next month, like dismissing it. Profile keeps a permanent link to the story.
 - A new banner must be dismissible or end by itself, or it hides everything after it. For this reason the streak can now be dismissed for the day before anything is logged.
-- Dismissals are flags in localStorage and hold no financial data. Money Recap uses `month_recap_hidden_<year>_<month>`.
+- Dismissals are flags in localStorage and hold no financial data. Money Recap uses `month_recap_hidden_<year>_<month>_<username>`.
 
 ### Dashboard: budget left per day
 
@@ -2566,7 +2636,7 @@ The budget card adds "About $12 a day until the month ends" (`lib/dailyAllowance
 
 Two workflows in `.github/workflows/`:
 
-**`ci.yml`** runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. Backend tests (`bun run test`) only run when `finance-management/**` changed; frontend build check only runs when `finance-management-fe/**` changed. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
+**`ci.yml`** runs on pull requests to `main`. Uses `dorny/paths-filter` to detect which subtree changed. The backend job (type check, tests, `npm audit`) runs when `finance-management/**` changed; the frontend job (lint, type check, unit tests, `npm audit`, build) runs when `finance-management-fe/**` changed. A change in `.github/workflows/**` runs both. Every action in both workflows is pinned to a full commit hash with its version in a comment. To update one, change the hash and the comment together.
 
 **`cd.yml`** runs on push to `main`. Same path filtering, so only changed images are rebuilt. Before an image is built, the backend passes its type check and tests, and the frontend passes lint, type check and unit tests. Backend and frontend build jobs run in parallel. Each image is pushed under its commit SHA, then `:latest` moves to it only if `main` has no newer code in that folder, so quick merges cannot leave an older build live. If the newest run fails its gate, `:latest` stays where it was. The deploy job then restarts the server over SSH and fails if the backend does not become ready (see [Deploy over SSH](#deploy-over-ssh)).
 
@@ -2596,7 +2666,7 @@ A new link that carries a secret needs its path or query name in `lib/redactEven
 ## Contributing
 
 1. Fork the repo and create a branch from `main`.
-2. Run `bun run test` inside `finance-management/` — all tests must pass.
+2. Run `bun run typecheck` and `bun run test` inside `finance-management/`, and `npm run lint`, `npm run typecheck` and `npm run test` inside `finance-management-fe/`. All must pass.
 3. Run `npm run test:e2e` inside `finance-management-fe/` against a running instance.
 4. Keep commits focused — one logical change per commit.
 5. Update this file if you add new routes, models, environment variables, or change service topology.

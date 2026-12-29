@@ -788,7 +788,7 @@ const refreshMLInsights = async (req, res) => {
             logger.error(`Refresh ML insights AI error: ${aiErr.message}`);
             // Fall back to stale cache rather than returning an error
             if (cached) {
-                return res.status(200).json(BaseResponseDTO.success('ML insights (stale — AI unavailable)', _serveCache(cached, true)));
+                return res.status(200).json(BaseResponseDTO.success('ML insights (stale, refresh failed)', _serveCache(cached, true)));
             }
             return res.status(200).json(BaseResponseDTO.success('ML insights (unavailable)', {
                 anomalies: [], anomalyCount: 0,

@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 
-export const alt = 'Finan App — Free Personal Finance Tracker & Planner';
+export const alt = 'Finan App: Free Personal Finance Tracker & Planner';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -71,7 +71,7 @@ export default function Image() {
             marginBottom: '44px',
           }}
         >
-          Budgets · FIRE calculator · Smart insights · Debt payoff · Multi-currency · Free forever
+          Budgets · Smart insights · Finan AI · Planning tools · 10 currencies · Free forever
         </div>
 
         {/* CTA */}

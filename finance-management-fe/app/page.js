@@ -9,9 +9,9 @@ import ForceLightMode from '@/components/ForceLightMode';
 
 const SITE_URL = 'https://finance.lori.my.id';
 const SITE_NAME = 'Finan App';
-const TITLE = 'Finan App — Free Personal Finance Tracker & Planner';
+const TITLE = 'Finan App: Free Personal Finance Tracker & Planner';
 const DESCRIPTION =
-  'Free personal finance tracker with budgets, FIRE calculator, smart insights, and planning tools. Multi-currency support. No ads, free forever.';
+  'Free personal finance tracker with budgets, smart insights, planning tools and questions answered from your own entries. Multi-currency support. No ads, free forever.';
 
 export const metadata = {
   title: TITLE,
@@ -44,15 +44,15 @@ export const metadata = {
 };
 
 const FEATURES = [
-  { icon: '📊', title: 'Smart Dashboard',   desc: 'Balance, income, and expenses at a glance. Filter by month, search, and sort — all in real time.' },
-  { icon: '📈', title: 'Deep Analytics',    desc: 'Monthly & yearly breakdowns, category trends, and savings rate history. Know where money actually goes.' },
-  { icon: '📅', title: 'Custom Reports',    desc: 'Query any date range. Income vs expense summaries, category breakdowns, export everything as CSV.' },
-  { icon: '🔍', title: 'Smart Insights',       desc: 'Money Recap, what is left at payday, 90-day balance projections, seasonal-aware anomaly detection, and explainability.' },
+  { icon: '📊', title: 'Smart Dashboard',   desc: 'Balance, income and expenses at a glance, and what is left of your budget per day. Search, sort and filter your entries.' },
+  { icon: '📈', title: 'Deep Analytics',    desc: 'Months, years or any dates you pick: category breakdowns, top merchants, a spending calendar and your savings rate. Tag a trip or a renovation as a project to see its full cost.' },
+  { icon: '🔍', title: 'Smart Insights',    desc: 'What is left at payday, your balance up to 90 days out, and unusual spending, all calculated from your own entries.' },
+  { icon: '💬', title: 'Finan AI',          desc: 'Ask what your car cost in the last 3 months, in your own words. The AI works out what you are asking. The app finds the entries and does the maths. Off until you turn it on.' },
+  { icon: '🎬', title: 'Year in Review',    desc: 'Your year as a short story with music, once you have three complete months. Save it as a picture or, in most browsers, a video made on your own device.' },
   { icon: '💡', title: 'Planning Tools', desc: 'Debt snowball, FIRE calculator, 50/30/20 budgeting, Indonesian income tax, windfall and zakat planners, all built in.' },
-  { icon: '🔒', title: 'Secure & Private',  desc: 'bcrypt passwords, JWT token versioning, Google OAuth. Your financial data is never sold or shared.' },
-  { icon: '🔌', title: 'Connect to Claude',  desc: 'Add Finan as a custom connector and ask about your own money in plain language. It can read your data, and can add transactions only if you allow it. Remove its access in Settings at any time.' },
+  { icon: '🔌', title: 'Connect to Claude',  desc: 'Add Finan as a custom connector and ask about your own money in plain language. It can only read your data, never change it. Remove its access in Settings at any time.' },
   { icon: '✉️', title: 'Monthly Email Report', desc: 'On the 1st, a summary of the month just closed: what you kept, where it went, and what moved against last month. Off until you turn it on.' },
-  { icon: '🔁', title: 'Subscription Radar', desc: 'Repeating charges are spotted on their own — next due date, what each costs across a year, and a flag when one quietly goes up.' },
+  { icon: '🔁', title: 'Subscription Radar', desc: 'Finan finds repeating charges in your entries. See when each is due next, what it costs a month, and whether its price went up.' },
 ];
 
 const TOOLS = [
@@ -61,35 +61,37 @@ const TOOLS = [
   { icon: '🎯', name: 'Savings Goal',       desc: 'Timeline to any target' },
   { icon: '🛡️', name: 'Emergency Fund',     desc: '3–6 month safety net' },
   { icon: '💳', name: 'Debt Payoff',        desc: 'Snowball vs avalanche' },
-  { icon: '🔥', name: 'FIRE Calculator',    desc: 'Financial independence number' },
-  { icon: '🧾', name: 'Indonesian Tax',     desc: 'Estimate PPh 21 income tax' },
+  { icon: '🔥', name: 'FIRE Calculator',    desc: 'Savings needed to retire' },
+  { icon: '🧾', name: 'Indonesian Tax',     desc: 'PPh 21 estimate' },
   { icon: '📋', name: 'Net Worth',          desc: 'Assets vs liabilities' },
+  { icon: '🎁', name: 'Windfall Planner',   desc: 'Split a bonus into goals' },
+  { icon: '🕌', name: 'Zakat Estimator',    desc: 'Estimate and track giving' },
 ];
 
 const STEPS = [
-  { n: '1', title: 'Create your account',   desc: 'Sign up in 30 seconds — free, no credit card. Or continue with Google.' },
-  { n: '2', title: 'Log your transactions', desc: 'Add income & expenses manually, or import a CSV file for bulk entry.' },
-  { n: '3', title: 'See the full picture',  desc: 'Analytics, insights, and reports update instantly as you add data.' },
+  { n: '1', title: 'Create your account',   desc: 'Sign up free, no credit card. Or continue with Google.' },
+  { n: '2', title: 'Log your transactions', desc: 'Type a line like "lunch 12 yesterday" and check the filled-in form. Or import a CSV, also from your bank.' },
+  { n: '3', title: 'See the full picture',  desc: 'Analytics and insights update as you add data.' },
   { n: '4', title: 'Plan with confidence',  desc: 'Use the built-in tools to make smarter decisions every month.' },
 ];
 
 
 const SECURITY_POINTS = [
-  { icon: '🔐', title: 'Passwords hashed with bcrypt',     desc: 'Your password is never stored in plaintext. We use bcrypt — the industry standard for secure password storage.' },
-  { icon: '🔄', title: 'Sessions invalidated on change',   desc: 'Changing your password instantly revokes every active session on every device — no stale logins anywhere.' },
-  { icon: '📧', title: 'Email verification required',      desc: 'New accounts must verify their email address before accessing any data.' },
-  { icon: '🚫', title: 'No data selling, ever',            desc: 'No third-party analytics, no ads, no data brokers. Your financial data is not a product.' },
+  { icon: '🔐', title: 'Passwords hashed with bcrypt',     desc: 'Your password is never stored in plaintext. We store only a bcrypt hash of it.' },
+  { icon: '🔄', title: 'Sessions invalidated on change',   desc: 'Changing your password instantly revokes every active session on every device.' },
+  { icon: '📧', title: 'Email verification required',      desc: 'A new account with a password opens only after you confirm your email address.' },
+  { icon: '🚫', title: 'No data selling, ever',            desc: 'No third-party analytics, no ads, no data brokers. Finan AI and connected apps stay off until you turn them on.' },
   { icon: '🔍', title: 'Ownership enforced on every call', desc: 'Every API request verifies you own the data you\'re accessing. No cross-user data access possible.' },
-  { icon: '⚡', title: 'Rate-limited endpoints',           desc: 'Sensitive routes are rate-limited per user to prevent brute-force and abuse.' },
+  { icon: '⚡', title: 'Rate-limited endpoints',           desc: 'Sign-in and other sensitive requests are limited, which slows down password guessing and abuse.' },
 ];
 
 const MOBILE_FEATURES = [
-  { icon: '📲', title: 'Install as an app', desc: 'Add to your iPhone or Android home screen — no App Store needed. Opens instantly, full-screen.' },
-  { icon: '🧭', title: 'Bottom navigation', desc: 'Thumb-friendly tab bar: Home, Analytics, Add, Insights, Profile. Everything reachable in one tap.' },
+  { icon: '📲', title: 'Install as an app', desc: 'Add to your iPhone or Android home screen, with no App Store. It opens full-screen.' },
+  { icon: '🧭', title: 'Bottom navigation', desc: 'Thumb-friendly tab bar: Home, Analytics, Add, Insights, Profile. The main pages are one tap away.' },
   { icon: '👆', title: 'Swipe to delete', desc: 'Swipe any transaction left to reveal the delete button. You are asked to confirm before it goes.' },
-  { icon: '✨', title: 'Smooth transitions', desc: 'Native-feel page animations make every tap feel instant and fluid — not like a website.' },
+  { icon: '✨', title: 'Smooth transitions', desc: 'Pages slide into place, so moving around feels like an app and not a website.' },
   { icon: '🌙', title: 'Dark mode', desc: 'Switch between light and dark from the top bar. Finan remembers your choice on this device.' },
-  { icon: '🔒', title: 'Secure on any device', desc: 'JWT auth, bcrypt passwords. Log out from any device instantly by changing your password.' },
+  { icon: '🔒', title: 'Secure on any device', desc: 'See every device you are signed in on, and sign out any of them in Settings.' },
 ];
 
 const FOOTER_LINKS = {
@@ -155,7 +157,7 @@ function LandingFooter() {
               A free personal finance tracker built to help you take full control of your money, without complexity, ads, or paywalls.
             </p>
             <p className="text-sm leading-relaxed text-gray-400 max-w-xs">
-              Planning tools, multi-currency support, smart insights, CSV import/export. Free forever.
+              Planning tools, multi-currency support, smart insights, optional AI, CSV import/export. Free forever.
             </p>
             <p className="mt-5 text-xs font-medium text-teal-400">Free · No ads · No paywalls</p>
           </div>
@@ -209,7 +211,12 @@ const jsonLd = {
     'Debt payoff calculator',
     'Indonesian income tax estimator',
     'Anomaly detection',
-    'CSV import & export',
+    'Subscription tracking',
+    'Project cost tracking',
+    'Entry by typing one line',
+    'Questions in your own words (optional AI)',
+    'Year in review',
+    'CSV import & export, with bank files',
     'Google OAuth',
     'Dark mode',
   ],
@@ -244,7 +251,7 @@ export default function LandingPage() {
             <LandingHeroCTA />
 
             <p className="animate-fade-in delay-400 text-xs text-gray-400 mt-4">
-              No credit card · Free forever · Google OAuth · 10+ currencies
+              No credit card · Free forever · Google sign-in · 10 currencies
             </p>
           </div>
 
@@ -257,7 +264,7 @@ export default function LandingPage() {
             <Reveal variant="blur" className="text-center mb-14">
               <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Features</p>
               <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">Everything you need</h2>
-              <p className="text-gray-500 max-w-xl mx-auto">One app for tracking, analytics, reporting, smart insights, and planning. No spreadsheet juggling.</p>
+              <p className="text-gray-500 max-w-xl mx-auto">One app for tracking, analytics, smart insights and planning. No spreadsheet juggling.</p>
             </Reveal>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {FEATURES.map((f, i) => (
@@ -363,10 +370,10 @@ export default function LandingPage() {
                   <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Mobile</p>
                   <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4 leading-tight">
                     Feels like a native app.<br />
-                    <span className="text-teal-600">Because it is.</span>
+                    <span className="text-teal-600">No app store needed.</span>
                   </h2>
                   <p className="text-gray-500 mb-8 leading-relaxed">
-                    Finan App is built mobile-first. Install it to your home screen and it opens full-screen, no browser bar — just your finances.
+                    Finan App is built mobile-first. Install it to your home screen and it opens full-screen, without the browser bar.
                   </p>
                 </Reveal>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -464,19 +471,19 @@ export default function LandingPage() {
                 {
                   icon: '🔒',
                   title: 'Private by design',
-                  desc: 'No ads, no trackers, no data brokers. bcrypt passwords, JWT token versioning, and zero third-party analytics. Your data is yours alone.',
+                  desc: 'No ads, no trackers, no data brokers. Your data is never sold, and an AI reads your words only if you turn that on.',
                   anim: 'left',
                 },
                 {
                   icon: '⚡',
                   title: 'Fully free, always',
-                  desc: 'No credit card required. No freemium gates. Tracking, analytics, planning tools and smart insights are all free.',
+                  desc: 'No credit card required. No freemium gates. Tracking, analytics, planning tools, smart insights and Finan AI are all free. Finan AI has a daily limit.',
                   anim: 'up',
                 },
                 {
                   icon: '🌏',
                   title: 'Multi-currency ready',
-                  desc: 'Supports 10+ currencies with dot or comma formatting preferences. An income tax estimator for Indonesia is built in.',
+                  desc: 'Supports 10 currencies with dot or comma formatting preferences. An income tax estimator for Indonesia is built in.',
                   anim: 'right',
                 },
               ].map(({ icon, title, desc, anim }, i) => (
@@ -503,7 +510,7 @@ export default function LandingPage() {
               <p className="text-xs font-semibold text-teal-600 uppercase tracking-widest mb-3">Security & Privacy</p>
               <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">Your data is safe with us</h2>
               <p className="text-gray-500 max-w-xl mx-auto">
-                Financial data is sensitive. We built security in from day one — not as an afterthought.
+                Financial data is sensitive. Here is how the app protects it.
               </p>
             </Reveal>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -557,7 +564,7 @@ export default function LandingPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 text-center text-white">
               {[
                 { val: String(TOOLS.length),  label: 'Planning tools' },
-                { val: '10+', label: 'Currencies supported' },
+                { val: '10', label: 'Currencies supported' },
                 { val: 'CSV', label: 'Import & export' },
                 { val: '$0',  label: 'Forever free' },
               ].map(({ val, label }, i) => (
@@ -578,7 +585,7 @@ export default function LandingPage() {
             <Reveal>
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-teal-100 text-teal-700 text-xs font-semibold mb-6">
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-                Join today — completely free
+                Join today, completely free
               </div>
               <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">
                 Start tracking today.

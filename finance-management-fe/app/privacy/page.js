@@ -3,7 +3,7 @@ import Image from 'next/image';
 import AuthNavLink from '@/components/AuthNavLink';
 
 export const metadata = {
-  title: 'Privacy Policy — Finan App',
+  title: 'Privacy Policy | Finan App',
   description: 'How Finan App collects, uses, and protects your personal financial data.',
 };
 
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="2. How we use your data">
-          <p>Your data is used solely to provide the Finan App service — displaying your dashboard, calculating analytics, generating insights, and fulfilling CSV exports you request.</p>
+          <p>Your data is used solely to provide the Finan App service: displaying your dashboard, calculating analytics, generating insights, and fulfilling CSV exports you request.</p>
           <p>We do not use your financial data for advertising, profiling, or any purpose other than running the app.</p>
         </Section>
 
@@ -55,8 +55,8 @@ export default function PrivacyPage() {
             <li><strong>Tencent Cloud</strong> hosts the server.</li>
             <li><strong>Cloudflare</strong> passes traffic between you and the server, and stores copies of our backups. If you turn on Finan AI in Settings, Cloudflare also runs it: when you ask a question about your money, it receives the question, your category names and today&apos;s date. It does not receive your entries, their descriptions and amounts, your name or your email, unless you type them into the question. Email addresses and long numbers in a question are hidden first. When you add an entry by typing one line and the app does not know the words, it receives the description from that line and your category names, so it can pick a category. Digits, email addresses, and common number and currency words in English and Indonesian are taken out of the description first. The rest is sent as you typed it. Cloudflare says it does not keep any of this text or use it to train AI. Finan AI is off until you turn it on. The forecasts, alerts and trends in Insights are calculated on our own server and do not use it.</li>
             <li><strong>Resend</strong> delivers our emails. It receives your email address and the content of each email. If you turn on the monthly report, that includes your monthly figures.</li>
-            <li><strong>Sentry</strong> receives technical reports when something fails. We remove passwords, sign-in tokens and cookies before a report is sent.</li>
-            <li><strong>Google</strong> confirms who you are, if you sign in with Google. After that, Finan App manages your session itself.</li>
+            <li><strong>Sentry</strong> receives technical reports when something fails, and timings for a sample of normal requests. We remove passwords, sign-in tokens and cookies before a report is sent.</li>
+            <li><strong>Google</strong> confirms who you are, if you sign in with Google. The sign-in page loads Google&apos;s button, so Google can see that your browser opened that page even if you sign in another way. After that, Finan App manages your session itself.</li>
           </ul>
           <p>If you connect another app, such as an AI assistant, that app and its provider receive the financial data it asks for. You choose whether to connect one, and you can revoke it in Settings.</p>
           <p>Some of these companies may process data outside your country.</p>
@@ -68,12 +68,12 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="5. Security">
-          <p>Passwords are hashed with bcrypt (never stored in plaintext). API access requires a signed session token delivered in a secure, HttpOnly cookie. Sessions can be invalidated remotely via the &ldquo;Log out all devices&rdquo; feature. Apps you connect get their own token, and each one can be revoked from Authorised connectors in Settings.</p>
+          <p>Passwords are hashed with bcrypt (never stored in plaintext). API access requires a signed session token delivered in a secure, HttpOnly cookie. Sessions can be invalidated remotely via the &ldquo;Sign out all&rdquo; button in Settings. Apps you connect get their own token, and each one can be revoked from Authorised connectors in Settings.</p>
           <p>While we take reasonable security precautions, no system is 100% secure. Do not store information here that you would not want exposed in a worst-case breach.</p>
         </Section>
 
         <Section title="6. Cookies and local storage">
-          <p>Finan App stores your session in an <strong>HttpOnly cookie</strong> set by our backend, so client-side scripts cannot read the session token. We use local storage only for non-sensitive preferences such as theme, currency, number format, and display name. No tracking cookies are set.</p>
+          <p>Finan App stores your session in an <strong>HttpOnly cookie</strong> set by our backend, so client-side scripts cannot read the session token. We use local storage only for your theme, currency, number format, first day of the week and display name, the date of your last export, your last financial health level, and notes that a message was closed or a one-time task is done. No tracking cookies are set.</p>
         </Section>
 
         <Section title="7. Your rights">

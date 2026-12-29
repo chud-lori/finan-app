@@ -82,7 +82,7 @@ export default function MoneyRecap({ onEmpty, onDismiss }) {
       <div className="flex items-center justify-between gap-3 mb-3">
         <div className="flex items-center gap-2 mb-1">
           <h2 className="text-base font-bold text-gray-900 dark:text-slate-100">✨ Money Recap</h2>
-          <Tooltip text="A plain-language wrap-up of your month, stitched from your own numbers: spending vs last month, top category, streak, net worth and more. Built entirely on-device, no AI." align="left" fixed />
+          <Tooltip text="A plain-language wrap-up of your month, stitched from your own numbers: spending vs last month, top category, streak, net worth and more. The app calculates it from your entries, without AI." align="left" fixed />
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {data.monthLabel && (

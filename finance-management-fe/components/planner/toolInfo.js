@@ -74,7 +74,7 @@ export const TOOL_INFO = {
     tip:   { title: 'Estimate, then verify', body: 'This is a planning figure, not a ruling. Nisab tracks the gold price and haul depends on when you acquired each asset — confirm with a scholar before you give.' },
     refs:  [
       { label: 'Rate',            value: '2.5% of base' },
-      { label: 'Base',            value: 'Liquid assets (cash, emergency fund, investments)' },
+      { label: 'Base',            value: 'Cash, emergency fund, investments, money owed to you' },
       { label: 'Less',            value: 'Short-term debts' },
       { label: 'Giving tracked',  value: 'social-group expenses' },
     ],

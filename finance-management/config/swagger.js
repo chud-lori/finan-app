@@ -13,9 +13,10 @@ const swaggerDefinition = {
     components: {
         securitySchemes: {
             bearerAuth: {
-                type: 'http',
-                scheme: 'bearer',
-                bearerFormat: 'JWT'
+                type: 'apiKey',
+                in: 'cookie',
+                name: 'token',
+                description: 'The session cookie set by sign-in'
             }
         }
     }

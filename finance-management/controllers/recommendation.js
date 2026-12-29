@@ -156,8 +156,8 @@ const getSmartRecommendations = async (req, res) => {
                 type: 'info',
                 icon: '🔍',
                 title: `${mlCache.anomalyCount} unusual transaction${mlCache.anomalyCount > 1 ? 's' : ''} detected`,
-                body:  'AI analysis flagged some spending patterns that look out of the ordinary. Review your Insights for details.',
-                cta:  { label: 'View AI Insights', href: '/insights' },
+                body:  'Some of your spending looks out of the ordinary for you. See Spending Alerts in Insights for details.',
+                cta:  { label: 'View Insights', href: '/insights' },
             });
         }
 

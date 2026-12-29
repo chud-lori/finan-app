@@ -8,8 +8,8 @@ import BottomNav from "@/components/BottomNav";
 import AndroidBackHandler from "@/components/AndroidBackHandler";
 
 export const metadata = {
-  title: 'Finan App — Personal Finance Tracker & Planner',
-  description: 'Free personal finance tracker with budgets, FIRE calculator, smart insights, and 11+ planning tools. Multi-currency support. No ads, free forever.',
+  title: 'Finan App: Personal Finance Tracker & Planner',
+  description: 'Free personal finance tracker with budgets, smart insights, planning tools and questions answered from your own entries. Multi-currency support. No ads, free forever.',
   metadataBase: new URL('https://finance.lori.my.id'),
   manifest: '/manifest.json',
   icons: {

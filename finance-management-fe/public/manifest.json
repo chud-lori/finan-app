@@ -1,7 +1,7 @@
 {
   "name": "Finan App",
   "short_name": "Finan",
-  "description": "Personal finance tracker — track income, expenses, budgets, and plan your financial future.",
+  "description": "Personal finance tracker. Record income and expenses, set budgets and plan ahead.",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#f9fafb",
