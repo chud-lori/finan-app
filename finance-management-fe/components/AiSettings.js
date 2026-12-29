@@ -49,6 +49,7 @@ export default function AiSettings() {
           <p id="ai-switch-label" className="text-sm font-medium text-gray-800">Ask questions about your money</p>
           <p id="ai-switch-help" className="text-xs text-gray-500 mt-1 leading-relaxed">
             Ask in your own words, such as what your car cost in the last 3 months. AI works out what to look for, and the app adds up your entries.
+            AI also picks a category when you add an entry in one line and the app does not know the words.
           </p>
         </div>
         <button type="button" role="switch" aria-checked={status.enabled} aria-labelledby="ai-switch-label" aria-describedby="ai-switch-help"
@@ -67,8 +68,11 @@ export default function AiSettings() {
         Email addresses and long numbers in a question are hidden first.
         Cloudflare says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
       </p>
+      <p className="text-xs text-gray-500 mt-2 leading-relaxed">
+        When AI picks a category, the description you typed and your category names go to Cloudflare. The amount, the date and every other number are taken out first.
+      </p>
       <p className="text-xs text-gray-500 mt-2">
-        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today.`}
+        {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today. A category picked by AI counts as one.`}
       </p>
       {error && <p role="alert" className="text-xs text-red-600 mt-2">{error}</p>}
     </Card>

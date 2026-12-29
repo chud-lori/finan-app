@@ -379,6 +379,10 @@ export const askMoney = (question) =>
 export const answerFilter = (filter) =>
   apiFetch('/api/ai/answer', { method: 'POST', body: JSON.stringify({ filter, tz: browserTz() }) });
 
+/** One of the user's own categories for a new entry, or null. @param {string} description @param {'income'|'expense'} type */
+export const suggestCategory = (description, type) =>
+  apiFetch('/api/ai/category', { method: 'POST', body: JSON.stringify({ description, type }) });
+
 // ── Gamification ──────────────────────────────────────────────────────────────
 
 export const getGamificationSummary = () =>

@@ -3,11 +3,14 @@ const Category = require('../models/category.model');
 const Preference = require('../models/preference.model');
 const { isAiConfigured, askAi, maxNeurons } = require('../services/ai/client');
 const { MIN_QUESTION, MAX_QUESTION, buildQuestion, readFilter, checkFilter } = require('../services/ai/question');
+const { buildCategoryRequest, readCategory } = require('../services/ai/entryCategory');
+const { matchCategory } = require('../services/ml/categoryWords');
 const { answerFilter } = require('../helpers/ledgerAnswer');
 const { reserve, settle, refund, usageOf } = require('../helpers/aiUsage');
 const { fail, reportError } = require('../helpers/requestErrors');
 const validTz = require('../helpers/validTz');
 const { BaseResponseDTO } = require('../dtos/base.dto');
+const { MAX_DESCRIPTION_LENGTH } = require('../dtos/transaction.dto');
 
 const REFUSED = {
     user: 'You have used all of today\'s questions. They come back tomorrow.',
@@ -88,4 +91,39 @@ const answer = async (req, res) => {
     }
 };
 
-module.exports = { getAiStatus, ask, answer };
+// Null for every reason there is no answer, because the user can always choose the category.
+const askCategory = async (userId, description, type, categories) => {
+    if (!isAiConfigured() || !(await isAiOn(userId))) return null;
+    const request = buildCategoryRequest(description, type, categories);
+    if (!request) return null;
+    const ticket = await reserve(userId, maxNeurons(request));
+    if (ticket.refused) return null;
+    try {
+        const { content, neurons } = await askAi(request);
+        if (neurons !== null) await settle(ticket, neurons);
+        return readCategory(content, categories);
+    } catch (error) {
+        reportError(error, 'AI category', userId);
+        await refund(userId, ticket);
+        return null;
+    }
+};
+
+// The category for a new entry: known words first, so this also works without AI.
+const suggestCategory = async (req, res) => {
+    try {
+        const { description, type } = req.body || {};
+        if (typeof description !== 'string' || !description.trim() || description.length > MAX_DESCRIPTION_LENGTH || !['income', 'expense'].includes(type)) {
+            return refuse(res, 400, 'Send a description and a type', 'INVALID');
+        }
+        const rows = await Category.find({ user: req.user.id, $or: [{ type }, { type: { $exists: false } }] }).select('name').sort({ _id: 1 }).lean();
+        const categories = rows.map(({ name }) => name.toLowerCase());
+        const known = matchCategory(description, type, categories);
+        const category = known ?? await askCategory(req.user.id, description, type, categories);
+        res.status(200).json(BaseResponseDTO.success('Category', { category, byAi: Boolean(category) && !known }));
+    } catch (error) {
+        return fail(res, error);
+    }
+};
+
+module.exports = { getAiStatus, ask, answer, suggestCategory };

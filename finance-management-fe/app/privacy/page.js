@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       <main className="max-w-2xl mx-auto px-6 py-12">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Privacy Policy</h1>
-          <p className="text-sm text-gray-400">Last updated: 27 December 2026</p>
+          <p className="text-sm text-gray-400">Last updated: 29 December 2026</p>
         </div>
 
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8 text-sm text-amber-800">
@@ -53,7 +53,7 @@ export default function PrivacyPage() {
           <p>We do not sell or rent your personal data. Finan App runs on a server in Jakarta, Indonesia, and your data is stored in a database on that server. These companies handle some of it so the app can work:</p>
           <ul className="list-disc pl-5 space-y-1">
             <li><strong>Tencent Cloud</strong> hosts the server.</li>
-            <li><strong>Cloudflare</strong> passes traffic between you and the server, and stores copies of our backups. If you turn on AI features in Settings, Cloudflare also runs the AI: when you ask a question about your money, it receives the question, your category names and today&apos;s date. It does not receive your entries, their descriptions and amounts, your name or your email, unless you type them into the question. Email addresses and long numbers in a question are hidden first. Cloudflare says it does not keep this text or use it to train AI. AI is off until you turn it on.</li>
+            <li><strong>Cloudflare</strong> passes traffic between you and the server, and stores copies of our backups. If you turn on AI features in Settings, Cloudflare also runs the AI: when you ask a question about your money, it receives the question, your category names and today&apos;s date. It does not receive your entries, their descriptions and amounts, your name or your email, unless you type them into the question. Email addresses and long numbers in a question are hidden first. When you add an entry by typing one line and the app does not know the words, it receives the description from that line and your category names, so it can pick a category. The amount, the date and every other number are taken out first. Cloudflare says it does not keep any of this text or use it to train AI. AI is off until you turn it on.</li>
             <li><strong>Resend</strong> delivers our emails. It receives your email address and the content of each email. If you turn on the monthly report, that includes your monthly figures.</li>
             <li><strong>Sentry</strong> receives technical reports when something fails. We remove passwords, sign-in tokens and cookies before a report is sent.</li>
             <li><strong>Google</strong> confirms who you are, if you sign in with Google. After that, Finan App manages your session itself.</li>

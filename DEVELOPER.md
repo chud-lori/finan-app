@@ -1699,6 +1699,8 @@ bun run test:file test/auth.integration.test.js   # one file
 | `goal.integration.test.js` | Goal creation, savings calculations, multi-goal |
 | `pastDescriptions.integration.test.js` | Past descriptions for the add form: usual category, type split, read and send caps, per-user isolation |
 | `comingBackNudge.integration.test.js` | Who sees the coming-back nudge, its wording, and that an entry removes it |
+| `entryCategory.test.js` | Word lists for categories, and what the AI step may send and accept |
+| `aiCategory.integration.test.js` | Category for a new entry: works without AI, consent, daily limits, failures leave it empty |
 | `end-to-end.test.js` | Full user journey, multi-user data isolation, error recovery |
 | `sessions.integration.test.js` | Logout, password change and log out everywhere end sessions; listing and revoking stay inside one user |
 | `categoryRules.integration.test.js` | A category in use cannot be deleted; group totals for a month |
@@ -1743,6 +1745,7 @@ PLAYWRIGHT_BASE_URL=https://your-domain.com npm run test:e2e
 | `password-confirm.spec.js` | The password asked for before Google is connected and before an account is deleted; answers every API call itself |
 | `verify-email.spec.js` | Opening the link confirms nothing until the button is pressed |
 | `auth-flow.spec.js` | Login, dashboard, add transaction, analytics, logout-all (skipped without credentials) |
+| `one-line-entry.spec.js` | The one-line field on the add form: filling, marks, unclear amounts, category lookup, saving only with the button; answers every API call itself |
 | `faster-add.spec.js` | Past entries on the add form (mouse, keyboard, phone layout, category rules) and the currency picker before the first entry; answers every API call itself |
 
 ### Type checking (opt-in, per file)
@@ -1826,7 +1829,7 @@ Currently opted in:
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
 | `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
 | `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
-| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
+| `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `entryLine`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
 (`MlTransaction`, `DailyTotal`, `SeasonalContext`, `RecurringEntry`). It is
@@ -2121,6 +2124,7 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | GET | `/api/ai/status` | 60/min | ✓ | `{ available, enabled, limit, left }`. `limit` and `left` are null for an unlimited user |
 | POST | `/api/ai/ask` | 10/min | ✓ | Body: `question` (3 to 200 characters), `tz`. Waits for the AI, at most 30 seconds. `{ status: answered or cannot, answer, limit, left }`. 409 `AI_OFF`, 429 `AI_LIMIT`, 502 `AI_FAILED`, 503 `AI_UNAVAILABLE` |
 | POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
+| POST | `/api/ai/category` | 30/min | ✓ | Body: `description` (up to 500 characters), `type`. `{ category, byAi }`, where `category` is one of the user's own or null. Known words answer without AI. Every AI refusal or failure is a 200 with null |
 
 **Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field.
 
@@ -2336,6 +2340,16 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 ### Prefilling the Add form
 
 `setAddPrefill()` in `lib/addPrefill.js` hands a type, description, category and amount to `/add`, which reads it once and always uses today's date. It is held in memory, not in the URL, so amounts and descriptions stay out of browser history and server logs. Nothing is saved until the user submits. "Log it" on a recurring bill uses the detected merchant name, which the detector groups with the earlier charges, so saving clears a missing alert.
+
+### One line on the Add form
+
+`readEntryLine()` in `lib/entryLine.js` reads a line such as "lunch 12 yesterday" or "makan siang 25rb kemarin" in the browser and `/add` fills the form with it. It never saves. Fields from the line are marked "Filled in" until the user edits them.
+
+- **Amount.** A currency sign or `rb`, `ribu`, `k`, `jt`, `juta` decides. Without one, the last number wins when it ends the line and no other number is bigger ("iphone 15 999"). A whole number under 100 that is not last counts things ("2 coffees"). In rupiah a bare number under 100, or one with cents, is not used. Everything else, a sum such as "2 x 8" and a foreign currency leave the amount empty with a message.
+- **Date.** Day before month. Without a year it is the most recent past one, a weekday is 1 to 7 days ago, and a future date is not used.
+- **Type.** Expense, unless the line has an income word or every past entry with that description is income.
+- **Category.** The first that answers: a category name in the line, a past entry with the same description, the word lists in `services/ml/categoryWords.ts`, then AI (`services/ai/entryCategory.ts`). Only categories the user has are used, and none is created. The form does not wait, and drops an answer that is late or that the user has overtaken.
+- **What AI gets.** The description without any word that holds a digit, after `hidePrivate`, and the category names. It needs `Preference.aiQuestions` and counts as one question of the daily limit.
 
 ### Past entries on the Add form
 
