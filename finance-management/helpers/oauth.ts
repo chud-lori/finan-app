@@ -14,7 +14,7 @@ export const ISSUER       = PUBLIC_URL.replace(/\/+$/, '');
 export const MCP_RESOURCE = `${ISSUER}/mcp`;
 
 export const SCOPES = {
-  'finan:read': 'Read your transactions, categories, goals and insights',
+  'finan:read': 'Read your transactions, categories, goals, net worth and monthly totals',
 };
 
 export const randomToken = () => crypto.randomBytes(32).toString('hex');

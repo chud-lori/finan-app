@@ -240,8 +240,7 @@ const start = async () => {
 // Under Docker's 10s SIGTERM timeout, so the forced exit lands before SIGKILL does.
 const SHUTDOWN_GRACE_MS = 8_000;
 
-// Watchtower polls every 5 minutes, so an unhandled SIGTERM kills in-flight writes
-// on every deploy. A CSV import interrupted mid-ledger leaves permanent balance drift.
+// Every deploy sends SIGTERM. Unhandled, it cuts a CSV import halfway and leaves the balance wrong.
 const shutdown = (signal, server) => {
     logger.info(`${signal} received, finishing in-flight requests`);
     const forced = setTimeout(() => {

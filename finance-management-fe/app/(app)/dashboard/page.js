@@ -1004,7 +1004,7 @@ function BudgetCard({ expense, budget, perDay, month, onSaved }) {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-1.5">
           <span className="text-xs sm:text-sm text-gray-500">Budget</span>
-          <Tooltip text="Per-month spending budget. Each month is tracked independently. Saving a new amount also updates the default for future months." fixed />
+          <Tooltip text="Spending budget for the month you are viewing. A month without its own budget uses your default. Saving a new amount also updates the default, unless you untick that option." fixed />
         </div>
         <button onClick={startEdit} title="Edit budget for this month" className="relative p-4 -m-4 text-gray-400 hover:text-teal-600 transition-colors">
           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

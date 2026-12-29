@@ -1145,7 +1145,7 @@ export default function InsightsPage() {
                 headerRight={mlAvailable ? mlHeaderRight : undefined}
                 tooltip={mlAvailable
                   ? "Each transaction is compared with the typical amount you spend in that category. It is flagged when it is much larger than usual, and categories that vary a lot need a bigger jump."
-                  : "A transaction is flagged if its amount is 2× higher than your category average, or if it's a category you've never used before."}
+                  : "A transaction is flagged if it is well above your average in that category, or if it's a category you've never used before. Categories that vary a lot need a bigger jump."}
                 loading={mlAvailable ? loading.ml : loading.anomaly}
                 failed={!mlAvailable && failed.anomaly}
                 onRetry={() => load(['anomaly'])}

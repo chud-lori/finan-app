@@ -94,13 +94,13 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *       - Transaction
  *     summary: Import transactions from CSV file
  *     description: |
- *       Upload a CSV file to bulk-import transactions. Expected columns (case-insensitive):
+ *       Upload a CSV file to bulk-import transactions. Expected columns, written as here or all in lower case (Timestamp and Date only as here):
  *       - **Title** or **Description** — transaction description
  *       - **Amount** — numeric or formatted like "Rp1,000,000"
  *       - **Type**: "income" or "expense"; common words such as "credit" and "debit" also work
- *       - **Category** — must match an existing category name
+ *       - **Category** — created when it does not exist yet
  *       - **Date & Time**, **Timestamp**, **Date**, or **Time** — date/time in common formats (M/D/YYYY H:mm:ss, YYYY-MM-DD HH:mm:ss, ISO 8601, etc.)
- *       - **Timezone** (optional) — IANA timezone identifier, defaults to Asia/Jakarta
+ *       - **Timezone** (optional) — IANA timezone identifier. A missing or unknown one takes `userTimezone`, then UTC
  *       - **Currency** (optional): three-letter code; falls back to the user's saved preference
  *
  *       A title block above the header row is skipped, so this app's own export can be re-imported.
@@ -114,10 +114,19 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *           schema:
  *             type: object
  *             properties:
- *               file:
+ *               files:
+ *                 type: array
+ *                 maxItems: 10
+ *                 items:
+ *                   type: string
+ *                   format: binary
+ *                 description: CSV files to import, at most 5 MB each
+ *               userTimezone:
  *                 type: string
- *                 format: binary
- *                 description: CSV file to import
+ *                 description: IANA timezone for rows without one
+ *               columns:
+ *                 type: string
+ *                 description: JSON list with one entry per file, the columns from the preview or null
  *     responses:
  *       200:
  *         description: Import completed (check success/failed counts)
@@ -135,25 +144,46 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *                 data:
  *                   type: object
  *                   properties:
- *                     total:
- *                       type: integer
- *                       example: 50
- *                     success:
- *                       type: integer
- *                       example: 48
- *                     failed:
- *                       type: integer
- *                       example: 2
- *                     errors:
+ *                     files:
  *                       type: array
  *                       items:
- *                         type: string
+ *                         type: object
+ *                         properties:
+ *                           filename:
+ *                             type: string
+ *                           total:
+ *                             type: integer
+ *                             example: 50
+ *                           success:
+ *                             type: integer
+ *                             example: 45
+ *                           skipped:
+ *                             type: integer
+ *                             description: Rows already in the ledger
+ *                             example: 3
+ *                           failed:
+ *                             type: integer
+ *                             example: 2
+ *                           errors:
+ *                             type: array
+ *                             items:
+ *                               type: string
+ *                           errorsOmitted:
+ *                             type: integer
+ *                     totalSuccess:
+ *                       type: integer
+ *                     totalSkipped:
+ *                       type: integer
+ *                     totalFailed:
+ *                       type: integer
  *       400:
  *         description: No file uploaded, a file over 5 MB, over 20,000 rows in one file, or a row over 64 KB
  *       409:
  *         description: The same user's earlier import is still running
  *       413:
  *         description: The files are over 15 MB together
+ *       411:
+ *         description: The upload does not state its size
  *       500:
  *         description: Server error
  */
@@ -206,7 +236,7 @@ router.post('/import/csv/preview', authenticateJWT, limiter.byUser(40), limitUpl
  *                 type: string
  *                 minLength: 1
  *                 example: "Food & Dining"
- *                 description: Category of the transaction (must exist in system)
+ *                 description: Category of the transaction, created when it does not exist yet
  *               amount:
  *                 type: number
  *                 minimum: 0.01
@@ -216,7 +246,7 @@ router.post('/import/csv/preview', authenticateJWT, limiter.byUser(40), limitUpl
  *                 type: string
  *                 pattern: '^[A-Z]{3}$'
  *                 example: "IDR"
- *                 description: 3-letter ISO 4217 currency code
+ *                 description: 3-letter ISO 4217 currency code, in any letter case. Defaults to IDR
  *               type:
  *                 type: string
  *                 enum: [income, expense]
@@ -225,7 +255,7 @@ router.post('/import/csv/preview', authenticateJWT, limiter.byUser(40), limitUpl
  *               time:
  *                 type: string
  *                 example: "9/27/2025 22:30:00"
- *                 description: Local time in M/D/YYYY H:mm:ss format
+ *                 description: Local time as M/D/YYYY H:mm:ss, YYYY-MM-DD HH:mm:ss or ISO 8601
  *               transaction_timezone:
  *                 type: string
  *                 example: "Asia/Jakarta"
@@ -285,6 +315,8 @@ router.post('/import/csv/preview', authenticateJWT, limiter.byUser(40), limitUpl
  *                           format: date-time
  *       400:
  *         description: Validation error or invalid data
+ *       422:
+ *         description: The description, category, amount or type is missing or not valid
  *       404:
  *         description: User balance not found
  *       500:
@@ -318,13 +350,16 @@ router.post('', transactionValidatorRules(), validate, authenticateJWT, limiter.
  *                   type: string
  *                   example: "Categories seeded"
  *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       name:
- *                         type: string
- *                         example: "Food & Dining"
+ *                   type: object
+ *                   properties:
+ *                     categories:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           name:
+ *                             type: string
+ *                             example: "food"
  *       500:
  *         description: Server error
  */
@@ -346,7 +381,7 @@ router.post('/category', authenticateJWT, limiter.byUser(10), seedCategory)
  *         required: false
  *         schema:
  *           type: string
- *         description: Search term to filter categories (case insensitive)
+ *         description: Text the category name starts with (case insensitive)
  *         example: "food"
  *       - in: query
  *         name: type
@@ -439,6 +474,49 @@ router.post('/recommendation', authenticateJWT, limiter.byUser(30), getRecommend
  *           type: string
  *           enum: [all]
  *         description: With `all`, the list covers every month while the monthly totals still describe `month`.
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Text to find in the description (case insensitive).
+ *       - in: query
+ *         name: sortBy
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [time, amount, description]
+ *           default: time
+ *         description: Field to sort by.
+ *       - in: query
+ *         name: order
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum: [asc, desc]
+ *           default: desc
+ *         description: Sort direction.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *         description: Page number.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *           maximum: 100
+ *         description: Entries per page.
+ *       - in: query
+ *         name: tz
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: IANA timezone that bounds the month (default UTC).
  *     responses:
  *       200:
  *         description: A list of transactions and the user's current balance.
@@ -489,6 +567,21 @@ router.post('/recommendation', authenticateJWT, limiter.byUser(30), getRecommend
  *                         amount:
  *                           type: number
  *                           description: The user's current balance amount.
+ *                     total:
+ *                       type: integer
+ *                     page:
+ *                       type: integer
+ *                     totalPages:
+ *                       type: integer
+ *                     limit:
+ *                       type: integer
+ *                     monthlyIncome:
+ *                       type: number
+ *                     monthlyExpense:
+ *                       type: number
+ *                       description: Spending without savings categories.
+ *                     monthlyBudget:
+ *                       type: number
  *       404:
  *         description: Not Found (e.g., invalid path type).
  *       500:
@@ -530,25 +623,28 @@ router.get('/:type?', authenticateJWT, limiter.byUser(60), getUserTransaction);
  *                   type: string
  *                   example: "transactions at 2025-01-15"
  *                 data:
- *                   type: array
- *                   items:
- *                     type: object
- *                     properties:
- *                       id:
- *                         type: string
- *                       description:
- *                         type: string
- *                       amount:
- *                         type: number
- *                       category:
- *                         type: string
- *                       type:
- *                         type: string
- *                       currency:
- *                         type: string
- *                       time:
- *                         type: string
- *                         format: date-time
+ *                   type: object
+ *                   properties:
+ *                     transactions:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           description:
+ *                             type: string
+ *                           amount:
+ *                             type: number
+ *                           category:
+ *                             type: string
+ *                           type:
+ *                             type: string
+ *                           currency:
+ *                             type: string
+ *                           time:
+ *                             type: string
+ *                             format: date-time
  *       500:
  *         description: Server error
  */
@@ -601,7 +697,7 @@ router.get('/:type?', authenticateJWT, limiter.byUser(60), getUserTransaction);
  *                       type: number
  *                       description: Total income amount in the range
  *                       example: 5000000
- *                     outcome:
+ *                     expense:
  *                       type: number
  *                       description: Total expense amount in the range
  *                       example: 2500000
@@ -694,7 +790,7 @@ router.delete('/:id', authenticateJWT, limiter.byUser(20), deleteTransaction);
  *     tags:
  *       - Transaction
  *     summary: Get budget recommendation
- *     description: Provides budget recommendation based on monthly budget and planned spending
+ *     description: Says whether a planned purchase fits this month's budget, and otherwise whether savings, investments or the emergency fund cover it. Saves nothing
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -730,23 +826,68 @@ router.delete('/:id', authenticateJWT, limiter.byUser(20), deleteTransaction);
  *                 data:
  *                   type: object
  *                   properties:
- *                     outcome:
- *                       type: number
- *                       description: Total expense amount in the last 7 days
- *                       example: 2000000
- *                     threshold:
- *                       type: number
- *                       description: Weekly budget threshold (monthly/4)
- *                       example: 2500000
- *                     leftOverBudget:
- *                       type: number
- *                       description: Remaining budget for the week
- *                       example: 500000
+ *                     verdict:
+ *                       type: string
+ *                       enum: [fits_budget, from_savings, from_investments, uses_emergency_fund, not_enough, over_budget]
+ *                     canAfford:
+ *                       type: integer
+ *                       enum: [0, 1]
+ *                       description: 1 for the first three verdicts and 0 for the rest
  *                     resultRecommendation:
  *                       type: integer
  *                       enum: [0, 1]
- *                       description: 1 if spending is recommended, 0 if not
- *                       example: 1
+ *                       description: The same value as canAfford, for older clients
+ *                     actualSpend:
+ *                       type: number
+ *                       description: Spending so far this month, without savings categories
+ *                     projectedTotal:
+ *                       type: number
+ *                       description: Spending expected by the end of the month
+ *                     budgetRemaining:
+ *                       type: number
+ *                       description: The monthly budget minus projectedTotal
+ *                     desiredSpend:
+ *                       type: number
+ *                     dailyBurnRate:
+ *                       type: number
+ *                     daysElapsed:
+ *                       type: integer
+ *                     daysRemaining:
+ *                       type: integer
+ *                     savingsRateWithout:
+ *                       type: integer
+ *                     savingsRateWith:
+ *                       type: integer
+ *                     velocityStatus:
+ *                       type: string
+ *                       enum: [on_track, fast, very_fast]
+ *                     cashOnHand:
+ *                       type: number
+ *                     cashSource:
+ *                       type: object
+ *                       properties:
+ *                         from:
+ *                           type: string
+ *                           enum: [networth, balance]
+ *                         amount:
+ *                           type: number
+ *                         savedAt:
+ *                           type: string
+ *                           format: date-time
+ *                           nullable: true
+ *                     liveBalance:
+ *                       type: number
+ *                     investments:
+ *                       type: number
+ *                     emergencyFund:
+ *                       type: number
+ *                     knowsBalances:
+ *                       type: boolean
+ *                     projectionConfidence:
+ *                       type: string
+ *                       enum: [ok, low]
+ *       400:
+ *         description: The monthly budget or the amount to spend is not valid
  *       500:
  *         description: Server error
  */

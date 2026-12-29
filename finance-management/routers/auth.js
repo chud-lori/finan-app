@@ -18,18 +18,19 @@ const limiter = require('../middleware/rateLimit');
  *           schema:
  *             type: object
  *             required:
- *               - username
+ *               - identifier
  *               - password
  *             properties:
- *               username:
+ *               identifier:
  *                 type: string
+ *                 description: Username or email. The older field name `username` still works
  *                 example: "jajang_aja"
  *               password:
  *                 type: string
  *                 example: "password123"
  *     responses:
  *       200:
- *         description: Login successful
+ *         description: Login successful. The session is set as an HttpOnly cookie, not returned
  *         content:
  *           application/json:
  *             schema:
@@ -44,11 +45,6 @@ const limiter = require('../middleware/rateLimit');
  *                 data:
  *                   type: object
  *                   properties:
- *                     token:
- *                       type: string
- *                     token_type:
- *                       type: string
- *                       example: "bearer"
  *                     user:
  *                       type: object
  *                       properties:
@@ -57,9 +53,17 @@ const limiter = require('../middleware/rateLimit');
  *                         name:
  *                           type: string
  *       400:
- *         description: Validation error or invalid credentials
- *       404:
- *         description: Username not found
+ *         description: A field is not valid, or the account was created with Google and has no password
+ *       401:
+ *         description: Invalid credentials. The same reply for an unknown user and a wrong password
+ *       403:
+ *         description: The email address is not verified yet (code EMAIL_NOT_VERIFIED)
+ *       409:
+ *         description: The account changed during sign-in, try again
+ *       422:
+ *         description: The identifier or the password is missing
+ *       429:
+ *         description: Too many requests, or too many failed sign-in attempts for this account
  *       500:
  *         description: Server error
  */
@@ -136,9 +140,11 @@ router.post('/login', limiter.byIp(10), loginValidatorRules(), validate, loginUs
  *                         updatedAt:
  *                           type: string
  *       400:
- *         description: Validation error
+ *         description: A field is not valid or is too long
  *       409:
- *         description: Username or email already exists
+ *         description: The account cannot be created. The reply does not say which field was taken
+ *       422:
+ *         description: A field is missing, or the password has fewer than 8 characters
  *       500:
  *         description: Server error
  */
@@ -188,11 +194,11 @@ router.get('/check', authenticateJWT, checkAuth);
  *   post:
  *     tags:
  *       - Auth
- *     summary: Verify Google id_token and issue a JWT
+ *     summary: Verify Google id_token and sign in
  *     description: |
  *       Accepts the Google credential (id_token) obtained by the frontend via
  *       the Google Identity Services popup. Verifies it server-side with google-auth-library,
- *       then finds or creates a user and returns a JWT.
+ *       then finds or creates a user and sets the session cookie.
  *     requestBody:
  *       required: true
  *       content:
@@ -206,10 +212,10 @@ router.get('/check', authenticateJWT, checkAuth);
  *                 description: Google id_token JWT from the frontend
  *               password:
  *                 type: string
- *                 description: Current password, needed once when Google is first connected to an account that has one
+ *                 description: Current password, needed when a Google account is first connected to an account that has one
  *     responses:
  *       200:
- *         description: Login successful — returns JWT
+ *         description: Login successful. The session is set as an HttpOnly cookie
  *       400:
  *         description: Missing credential
  *       401:

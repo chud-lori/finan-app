@@ -56,6 +56,7 @@ const CSV_COLUMNS = [
   { col: 'Category',            required: true,  note: 'Auto-created if not found' },
   { col: 'Timestamp',           required: true,  note: 'M/D/YYYY H:mm:ss or YYYY-MM-DD or ISO 8601' },
   { col: 'Timezone',            required: false, note: 'IANA zone e.g. Asia/Tokyo. Defaults to browser.' },
+  { col: 'Currency',            required: false, note: '3-letter code e.g. USD. Defaults to your currency.' },
 ];
 
 // The server takes no larger file, so a larger one is not read here either.
@@ -1229,7 +1230,7 @@ export default function ProfilePage() {
                   <div>
                     <label htmlFor="pref-budget" className="block text-xs font-medium text-gray-600 mb-1">
                       Monthly budget ({prefs.currency})
-                      <span className="ml-1 text-gray-400 font-normal">— auto-fills Planner tools</span>
+                      <span className="ml-1 text-gray-400 font-normal">(used for months without their own budget)</span>
                     </label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{prefs.currency}</span>

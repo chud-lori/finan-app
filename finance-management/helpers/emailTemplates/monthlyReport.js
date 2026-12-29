@@ -255,7 +255,7 @@ const nothingRecordedEmail = ({ monthLabel, subjectMonth, appUrl, lastActive = n
       heading('What one month of entries turns on')
         + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
              ${bullet('Where it actually goes.', 'Every category ranked by money, not by how often you noticed it.')}
-             ${bullet('The charges you forgot.', 'Repeating payments get spotted on their own, with the next due date and what they cost you across a year.')}
+             ${bullet('The charges you forgot.', 'Repeating payments get spotted on their own, with the next due date and what they cost you a month.')}
              ${bullet('A number that is unusual for you.', 'Not a fixed threshold — your own history in that category sets the bar.')}
              ${bullet('Savings rate and net worth over time.', 'Both need consecutive months, so a skipped month is a hole in the line.')}
            </table>`,

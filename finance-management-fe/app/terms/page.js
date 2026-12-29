@@ -3,7 +3,7 @@ import Image from 'next/image';
 import AuthNavLink from '@/components/AuthNavLink';
 
 export const metadata = {
-  title: 'Terms of Service — Finan App',
+  title: 'Terms of Service | Finan App',
   description: 'Terms and conditions for using Finan App.',
 };
 
@@ -55,7 +55,7 @@ export default function TermsPage() {
         </Section>
 
         <Section title="6. Disclaimer of warranties">
-          <p>The Service is provided &ldquo;as is&rdquo; without warranties of any kind. Finan App is a personal tool — it does not provide financial, legal, or tax advice. Always consult a qualified professional before making significant financial decisions.</p>
+          <p>The Service is provided &ldquo;as is&rdquo; without warranties of any kind. Finan App is a personal tool. It does not provide financial, legal, or tax advice. Always consult a qualified professional before making significant financial decisions.</p>
           <p>We do not guarantee uninterrupted or error-free operation of the Service.</p>
         </Section>
 
