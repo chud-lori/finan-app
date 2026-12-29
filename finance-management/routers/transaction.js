@@ -14,6 +14,7 @@ const {
     patchTransaction,
     getRecommendation,
     importCsv,
+    previewCsv,
     getSuggestedCategories,
     getPastDescriptions,
 } = require('../controllers/transaction');
@@ -103,6 +104,7 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *       - **Currency** (optional): three-letter code; falls back to the user's saved preference
  *
  *       A title block above the header row is skipped, so this app's own export can be re-imported.
+ *       A file with other column names needs the `columns` field, as returned by `POST /api/transaction/import/csv/preview`.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -155,8 +157,8 @@ router.post('/ml-insights/refresh', authenticateJWT, limiter.byUser(10), refresh
  *       500:
  *         description: Server error
  */
-router.post('/import/csv', authenticateJWT, limiter.byUser(10), limitUploadSize, (req, res, next) => {
-    upload.array('files', 10)(req, res, (err) => {
+const receive = (accept) => (req, res, next) => {
+    accept(req, res, (err) => {
         if (!err) return next();
         if (err instanceof multer.MulterError) {
             const msg = err.code === 'LIMIT_FILE_SIZE' ? 'File too large. The limit is 5 MB per file.'
@@ -165,7 +167,11 @@ router.post('/import/csv', authenticateJWT, limiter.byUser(10), limitUploadSize,
         }
         return refuseUpload(res, 400, err.message || 'Upload failed');
     });
-}, importCsv);
+};
+
+router.post('/import/csv', authenticateJWT, limiter.byUser(10), limitUploadSize, receive(upload.array('files', 10)), importCsv);
+// Asked again after every choice in the column picker, so it is allowed more often than the import.
+router.post('/import/csv/preview', authenticateJWT, limiter.byUser(40), limitUploadSize, receive(upload.single('file')), previewCsv);
 
 /**
  * @openapi

@@ -18,7 +18,7 @@ import {
   deleteCategoryApi,
   repairCategoryTypes,
 } from '@/lib/api';
-import { csvPreview } from '@/lib/csvPreview';
+import { csvPreview, hasKnownColumns } from '@/lib/csvPreview';
 import { describeHabit } from '@/lib/habitTitle';
 import { SPENDING_GROUPS } from '@/lib/spendingGroups';
 import { CURRENCIES, formatDay, toCents, toTitleCase, timeAgo } from '@/lib/format';
@@ -27,6 +27,8 @@ import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { Card, Toggle } from '@/components/SectionCard';
 import LoadFailed from '@/components/LoadFailed';
 import MoneyInput from '@/components/MoneyInput';
+import CsvColumnPicker from '@/components/CsvColumnPicker';
+import { useToast } from '@/components/ToastContext';
 import MobileLogoutButton from '@/components/MobileLogoutButton';
 import MonthCalendarPicker from '@/components/MonthCalendarPicker';
 import { chartFailed } from '@/components/charts/chartFailed';
@@ -55,6 +57,9 @@ const CSV_COLUMNS = [
   { col: 'Timestamp',           required: true,  note: 'M/D/YYYY H:mm:ss or YYYY-MM-DD or ISO 8601' },
   { col: 'Timezone',            required: false, note: 'IANA zone e.g. Asia/Tokyo. Defaults to browser.' },
 ];
+
+// Enough to find the header without reading a whole file into the page.
+const CSV_START_BYTES = 256 * 1024;
 
 const IMPORT_STEPS = ['Reading file', 'Uploading', 'Processing rows', 'Saving'];
 
@@ -770,6 +775,8 @@ export default function ProfilePage() {
   const [importError,   setImportError]   = useState('');
   const [showCsvGuide,  setShowCsvGuide]  = useState(false);
   const [preview,       setPreview]       = useState(null); // { headers, rows }
+  const [unknownFiles,  setUnknownFiles]  = useState([]);   // files whose columns the user has to pick
+  const toast = useToast();
   const importInputRef = useRef(null);
 
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -859,33 +866,36 @@ export default function ProfilePage() {
     }
   };
 
-  const handleImportFiles = (fileList) => {
+  const handleImportFiles = async (fileList) => {
     if (!fileList || fileList.length === 0) return;
     const valid = Array.from(fileList).filter(f => f.name.endsWith('.csv') || f.type === 'text/csv');
     const invalid = fileList.length - valid.length;
     if (invalid > 0) setImportError(`${invalid} file(s) skipped — only .csv allowed`);
     else setImportError('');
     if (valid.length === 0) return;
+    const starts = await Promise.all(valid.map(f => f.slice(0, CSV_START_BYTES).text()));
+    const unknown = valid.filter((_, i) => !hasKnownColumns(starts[i]));
     setImportFiles(valid); setImportResult(null);
-    const reader = new FileReader();
-    reader.onload = (e) => setPreview(csvPreview(e.target.result));
-    reader.readAsText(valid[0]);
+    setUnknownFiles(unknown);
+    setPreview(unknown.length ? null : csvPreview(starts[0]));
   };
 
   const clearImportFiles = () => {
     setImportFiles([]);
+    setUnknownFiles([]);
     setPreview(null);
     if (importInputRef.current) importInputRef.current.value = '';
   };
 
-  const handleImportSubmit = async (e) => {
-    e.preventDefault();
+  const submitImport = async (picks) => {
     if (!importFiles.length) { setImportError('Please select at least one CSV file'); return; }
     setImportLoading(true); setImportError('');
     try {
-      const res = await importCsv(importFiles);
+      const res = await importCsv(importFiles, picks && importFiles.map(f => picks.get(f) ?? null));
       clearImportFiles();
       setImportResult(res.data);
+      const added = res.data.totalSuccess;
+      if (added > 0) toast(added === 1 ? '1 entry imported' : `${added} entries imported`);
     } catch (err) {
       setImportError(err.message);
     } finally {
@@ -1346,7 +1356,7 @@ export default function ProfilePage() {
                       </table>
                     </div>
                   )}
-                  <form onSubmit={handleImportSubmit}>
+                  <form onSubmit={(e) => { e.preventDefault(); submitImport(); }}>
                     <div
                       onClick={() => importInputRef.current?.click()}
                       onDragOver={(e) => { e.preventDefault(); setImportDrag(true); }}
@@ -1379,10 +1389,11 @@ export default function ProfilePage() {
                             Drop CSV(s) or <span className="text-teal-600 underline">browse</span>
                           </p>
                           <p className="text-xs text-gray-400">Multiple .csv files supported, max 5 MB each</p>
+                          <p className="text-xs text-gray-400 text-center">Bank statements work too. You choose the columns if we do not know them.</p>
                         </>
                       )}
                     </div>
-                    {importError && <p className="mt-2 text-xs text-red-600">{importError}</p>}
+                    {importError && !unknownFiles.length && <p className="mt-2 text-xs text-red-600">{importError}</p>}
 
                     {/* CSV preview */}
                     {preview && !importError && (
@@ -1417,11 +1428,16 @@ export default function ProfilePage() {
                       </div>
                     )}
 
-                    <button type="submit" disabled={!importFiles.length || importLoading}
-                      className="mt-3 w-full py-2 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed">
-                      Import
-                    </button>
+                    {!unknownFiles.length && (
+                      <button type="submit" disabled={!importFiles.length || importLoading}
+                        className="mt-3 w-full py-2 rounded-xl bg-teal-600 text-white text-sm font-semibold hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                        Import
+                      </button>
+                    )}
                   </form>
+                  {unknownFiles.length > 0 && (
+                    <CsvColumnPicker files={unknownFiles} busy={importLoading} error={importError} onImport={submitImport} onCancel={clearImportFiles} />
+                  )}
                 </div>
               </Card>
 

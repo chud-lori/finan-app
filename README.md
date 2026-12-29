@@ -24,7 +24,7 @@ Most people have no clear picture of their finances. They earn money, spend it, 
 - **Smart category suggestions** — predicts your most likely category based on time of day and past habits
 - **Past entries as you type**: start typing a description and pick one you used before to fill in its usual category too
 - **Inline editing** — fix transaction description or category directly in the dashboard table
-- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once, up to 20,000 rows and 5 MB per file and 15 MB together. Rows you already have are skipped, so importing a file twice adds nothing
+- **Multi-file CSV import** — bulk-import months of history from Excel or Google Sheets exports; select or drag multiple files at once, up to 20,000 rows and 5 MB per file and 15 MB together. Rows you already have are skipped, so importing a file twice adds nothing. A statement from any bank works too: choose which column is which, and check the first rows before anything is saved
 - **CSV export**: download your full transaction history at any time. The file holds transactions only, not goals, projects, net worth or budgets
 - **Full timezone support** — records each transaction in the timezone it was made
 
