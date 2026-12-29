@@ -98,6 +98,15 @@ describe('AI questions', () => {
         expect(JSON.stringify(sent[0])).to.not.match(/tyres|270|askcar|example\.com/);
     });
 
+    it('counts only the salary when the AI names no category for it', async () => {
+        const { ask, add } = await signUp('asksalary');
+        await add([...LEDGER, ['Birthday money', 75, 'gift', '2026-05-06', 'income']]);
+        reply = says({ type: 'income' });
+        const { body: { data: { answer } } } = await ask('gaji bulan ini udah masuk berapa');
+        expect(answer.filter.categories).to.deep.equal(['salary']);
+        expect(answer.total).to.equal(3000);
+    });
+
     it('keeps savings out of spending, and income apart', async () => {
         const { run, add } = await signUp('asktypes');
         await add(LEDGER);
