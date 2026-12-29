@@ -99,7 +99,9 @@ export const checkFilter = (raw: any, categories: AskCategory[], now: moment.Mom
   const main = readPeriod(period, now);
   const other = compare ? readPeriod(compare, now) : null;
   if (!main || (compare && !(other && canCompare(raw.measure, main, other)))) return null;
-  return { measure: raw.measure, type, categories: [...new Set(chosen.map((c) => c.name))], words, period, compare: compare === period ? '' : compare };
+  // "2026-04" and "last_month" can be the same days.
+  const same = other && main.from.isSame(other.from) && main.to.isSame(other.to);
+  return { measure: raw.measure, type, categories: [...new Set(chosen.map((c) => c.name))], words, period, compare: same ? '' : compare };
 };
 
 const SYSTEM = `You turn a question about one person's own recorded money into a filter. The question may be in Indonesian, English or slang, with spelling mistakes.
@@ -160,11 +162,16 @@ export const readFilter = (content: string, categories: AskCategory[], now: mome
   let names = answer.categories.map((n: unknown) => sent[Number(n) - 1]?.name);
   // A long list with every category of the type means "all of it".
   const every = sent.filter(listed[answer.type as EntryType] ?? (() => false));
-  if (every.length > 10 && names.length === every.length && every.every((c) => names.includes(c.name))) names = [];
+  const whole = names.length === every.length && every.every((c) => names.includes(c.name));
+  if (whole && every.length > 10) names = [];
   // "cat (kucing)" is two words to look for.
   const words = Array.isArray(answer.words) ? answer.words.flatMap((w: unknown) => (typeof w === 'string' ? w.split(/[()/]/).filter((part) => part.trim()) : [w])) : answer.words;
   const lost = answer.words?.length && !words.length;
-  if (!words?.length) names = addNamed(question, answer.measure, answer.type, names, sent);
+  if (!words?.length) {
+    // Listing every category is no choice, so one the question plainly names wins. With a few categories it can be one.
+    const named = addNamed(question, answer.measure, answer.type, whole && every.length > 4 ? [] : names, sent);
+    if (named.length) names = named;
+  }
   let period = answer.period;
   // The last time can be longer ago than this month.
   if (answer.measure === 'latest' && (!period || period === DEFAULT_PERIOD)) period = 'all';

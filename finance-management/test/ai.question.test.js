@@ -57,6 +57,8 @@ describe('services/ai/question', () => {
 
     it('compares only periods of about the same length, except for averages', () => {
         expect(read({ compare: 'last_month' })).to.include({ compare: 'last_month' });
+        expect(read({ period: '2026-04', compare: 'last_month' })).to.include({ period: '2026-04', compare: '' });
+        expect(read({ period: '2026-04', compare: '2026-03' })).to.include({ compare: '2026-03' });
         for (const compare of ['all', 'last_3_months', 'last_year']) {
             expect(read({ compare }), compare).to.equal(null);
             expect(read({ compare, measure: 'average_per_month' })).to.include({ compare });
@@ -106,6 +108,15 @@ describe('services/ai/question', () => {
             expect(pick('gifts this month', 'spending', ['kado'], own('kado', 'kado kantor'))).to.deep.equal(['kado']);
             for (const measure of ['latest', 'average_per_purchase', 'biggest']) expect(pick('How much did I last pay for my car?', 'spending', ['vehicle'], DEFAULTS, [], measure), measure).to.deep.equal(['vehicle']);
             expect(pick('How much is my car per month?', 'spending', ['vehicle'], DEFAULTS, [], 'average_per_month')).to.deep.equal(['vehicle', 'gasoline']);
+        });
+
+        it('uses the named category when the AI lists every one', () => {
+            const income = DEFAULTS.filter(c => c.income).map(c => c.name);
+            for (const q of ['gaji bulan ini udah masuk berapa', 'upah yang aku terima bulan lalu berapa']) expect(pick(q, 'income', income), q).to.deep.equal(['salary']);
+            expect(pick('total gifts I received in 2025', 'income', income)).to.deep.equal(['gift']);
+            for (const q of ['how much did I earn', 'income besides salary', 'gaji sama bonus']) expect(pick(q, 'income', income), q).to.deep.equal(income);
+            expect(pick('gaji bulan ini berapa', 'income', income.slice(0, 5))).to.deep.equal(income.slice(0, 5));
+            expect(pick('gajiku berapa', 'income', ['kantor', 'gaji istri'], own('+kantor', '+gaji istri'))).to.deep.equal(['kantor', 'gaji istri']);
         });
 
         it('uses the names this user has', () => {
