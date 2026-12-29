@@ -45,12 +45,15 @@ const wordDirection = (raw: string): Direction | 'blank' | null => {
     return EXPENSE_WORDS.has(word) || ['d', '-'].includes(word) ? 'expense' : null;
 };
 
-// Fewer than the words above, because "45K" beside an amount means thousands.
+// Fewer than the words above: the K of 45K is not kredit.
 const LETTERS: ReadonlyMap<string, Direction> = new Map([
     ['cr', 'income'], ['c', 'income'], ['credit', 'income'], ['kredit', 'income'],
     ['db', 'expense'], ['dr', 'expense'], ['d', 'expense'], ['debit', 'expense'], ['debet', 'expense'],
 ]);
 const CURRENCY_CODES = new Set(Intl.supportedValuesOf('currency').map((code) => code.toLowerCase()));
+
+// Any other word beside an amount refuses it, because 45K or 5 jt is not 45 or 5.
+const CURRENCY_TEXT = new Set([...CURRENCY_CODES, 'rp', 'rm', 'kr', 'fr', 'tl', 'dh']);
 
 const isBlankCell = (cell: string) => /^[-\s]*$/.test(cell);
 const shortCell = (text: string) => text.slice(0, 40);
@@ -75,7 +78,7 @@ const splitAmount = (cell: string): AmountParts | null => {
     const words = around.toLowerCase().match(/[a-z]+/g) ?? [];
     const directions = new Set(words.flatMap((word) => LETTERS.get(word) ?? []));
     const others = words.filter((word) => !LETTERS.has(word));
-    if (minuses > 1 || (minuses && around.includes('+')) || directions.size > 1 || others.length > 1 || others.some((word) => word.length > 3)) return null;
+    if (minuses > 1 || (minuses && around.includes('+')) || directions.size > 1 || others.length > 1 || others.some((word) => !CURRENCY_TEXT.has(word))) return null;
     return {
         core,
         negative: minuses === 1,

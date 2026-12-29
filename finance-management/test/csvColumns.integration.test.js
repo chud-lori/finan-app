@@ -184,12 +184,11 @@ describe('CSV import with picked columns', () => {
             it(error, async () => { expect(await errorsFor(header, row, over)).to.deep.equal([error]); });
         }
 
-        it('reads the C of a currency sign and the K of thousands as neither credit nor money', async () => {
-            const { rows } = await preview('Date,Description,Debit,Credit\n2026-01-25,Tea,C$3.50,\n2026-01-26,Pay,,C$9.00', undefined);
-            expect(rows).to.deep.equal([]);
-            const { columns } = await preview('Date,Description,Debit,Credit\n2026-01-25,Tea,C$3.50,\n2026-01-26,Pay,,C$9.00');
-            const shown = await preview('Date,Description,Debit,Credit\n2026-01-25,Tea,C$3.50,\n2026-01-26,Pay,,C$9.00\n2026-01-27,Rent,45K1,', { ...columns, ...ANSWERS });
-            expect(shown).to.include({ ready: 2, failed: 1 });
+        it('accepts currency text beside an amount, and refuses a K or anything else that could change it', async () => {
+            const text = `${two}\n2026-01-25,Tea,C$3.50,\n2026-01-26,Pay,,EUR 9.00\n2026-01-27,Rent,45K,\n2026-01-28,Rent,5 jt,\n2026-01-29,Fee,12%,`;
+            const shown = await preview(text, { date: 0, description: 1, layout: 'two', moneyOut: 2, moneyIn: 3, ...ANSWERS });
+            expect(shown.rows.map((row) => [row.type, row.amount, row.currency])).to.deep.equal([['expense', 3.5, 'idr'], ['income', 9, 'eur']]);
+            expect(shown.errors).to.deep.equal(['Row 4: invalid amount "45K"', 'Row 5: invalid amount "5 jt"', 'Row 6: invalid amount "12%"']);
         });
     });
 
