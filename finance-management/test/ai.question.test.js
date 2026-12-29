@@ -65,6 +65,13 @@ describe('services/ai/question', () => {
         }
     });
 
+    it('drops a comparison with the current period that nobody asked for', () => {
+        const compared = (question) => read({ period: 'last_month', compare: 'this_month' }, question).compare;
+        for (const q of ['listrik bulan lalu berapa', 'how much was electricity last month']) expect(compared(q), q).to.equal('');
+        for (const q of ['listrik bulan lalu vs bulan ini', 'Did I spend more last month than this month?', 'bulan lalu sama sekarang gedean mana']) expect(compared(q), q).to.equal('this_month');
+        expect(read({ compare: 'last_month' }, 'did I spend less than last month?').compare).to.equal('last_month');
+    });
+
     it('refuses rather than answering a wider question', () => {
         for (const over of [{ categories: [99] }, { categories: [1, 4] }, { categories: 'food' }, { words: [''] }, { period: 'soon' }, { compare: 'soon' }, { measure: 'delete' }, { type: 'x' }]) {
             expect(read(over), JSON.stringify(over)).to.equal(null);

@@ -176,5 +176,7 @@ export const readFilter = (content: string, categories: AskCategory[], now: mome
   // The last time can be longer ago than this month.
   if (answer.measure === 'latest' && (!period || period === DEFAULT_PERIOD)) period = 'all';
   if (answer.measure === 'average_per_month' && !period) period = 'all';
-  return lost ? null : checkFilter({ ...answer, categories: names, words, period }, sent, now);
+  // Comparing with a running month cuts the other one short, so only when the question names the current period.
+  const unasked = /^this_/.test(answer.compare) && !/\b(this|now|current|currently|ini|sekarang|skrg|skrng)\b/i.test(question);
+  return lost ? null : checkFilter({ ...answer, categories: names, words, period, compare: unasked ? '' : answer.compare }, sent, now);
 };
