@@ -92,7 +92,9 @@ test('the homepage link opens the field, ready to type', async ({ page }, info) 
   await page.evaluate(() => window.scrollTo(0, 0));
   const height = (await card(page).boundingBox())?.height ?? 0;
   expect(height).toBeGreaterThan(80);
-  expect(height).toBeLessThan(200);
+  expect(height).toBeLessThan(400);
+  // Nothing in the card may need a sideways scroll.
+  expect(await card(page).evaluate((node) => [node, ...node.querySelectorAll('*:not(.sr-only)')].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1).length)).toBe(0);
   await page.screenshot({ path: info.outputPath('insights.png') });
   // Opening Insights the normal way leaves the keyboard alone.
   await page.goto('/insights');
@@ -168,12 +170,7 @@ for (const theme of ['light', 'dark']) {
     });
     await page.goto('/insights');
     const field = page.getByLabel('Your question');
-    await page.getByRole('button', { name: 'How much did I spend on food in the last 3 months?' }).click();
-    await expect(field).toHaveValue('How much did I spend on food in the last 3 months?');
-    await expect(field).toBeFocused();
     await expect(card(page).getByText('10 of 10 questions left today')).toBeVisible();
-    // An example only fills the field.
-    expect(calls).toHaveLength(0);
     if (info.project.name === 'Mobile Chrome') expect(await field.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16);
     await page.screenshot({ path: info.outputPath('field.png') });
 
@@ -211,6 +208,37 @@ for (const theme of ['light', 'dark']) {
     expect(calls[2].filter).toMatchObject({ categories: ['gasoline'], period: 'last_month' });
   });
 }
+
+test('one tap on an example asks it, Enter asks, and Shift + Enter starts a new line', async ({ page }, info) => {
+  /** @type {string[]} */
+  const asked = [];
+  await serve(page, (_m, path, body) => {
+    if (path === '/ai/status') return status({});
+    if (path === '/ai/ask') { asked.push(body.question); return reply(asked.length === 1 ? null : ANSWER); }
+    return undefined;
+  });
+  await page.goto('/insights');
+  const field = page.getByLabel('Your question');
+  await card(page).getByRole('button', { name: 'Did I spend more than last month?' }).click();
+  await expect(card(page).getByRole('status')).toHaveText("I can't answer that one.");
+  await expect(field).toHaveValue('Did I spend more than last month?');
+  expect(asked).toEqual(['Did I spend more than last month?']);
+
+  await field.fill('How much on food');
+  const oneLine = (await field.boundingBox())?.height ?? 0;
+  await field.press('Shift+Enter');
+  await field.pressSequentially('last month?');
+  await expect(field).toHaveValue('How much on food\nlast month?');
+  expect((await field.boundingBox())?.height ?? 0).toBeGreaterThan(oneLine);
+  expect(asked).toHaveLength(1);
+  await page.screenshot({ path: info.outputPath('two-lines.png') });
+  // Enter while a word is still being composed only confirms the word.
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  expect(asked).toHaveLength(1);
+  await field.press('Enter');
+  await expect(card(page).getByRole('status')).toHaveText('You spent $420 on gasoline and vehicle.');
+  expect(asked).toHaveLength(2);
+});
 
 test('a comparison gives both amounts with their dates', async ({ page }, info) => {
   await serve(page, (_m, path) => (path === '/ai/status' ? status({ limit: null, left: null }) : path === '/ai/ask' ? { ...reply(COMPARED), limit: null, left: null } : undefined));
@@ -250,6 +278,8 @@ test('a question it cannot answer, a failure and a used-up limit are said plainl
   await expect(page.getByLabel('Your question')).toBeEnabled();
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   await expect(card(page).getByRole('alert')).toContainText("all of today's questions");
+  // With no questions left, an example would only fail.
+  await expect(card(page).getByRole('list', { name: 'Example questions' })).toHaveCount(0);
   await expect(card(page).getByText('0 of 10 questions left today. They come back tomorrow.')).toBeVisible();
 });
 
