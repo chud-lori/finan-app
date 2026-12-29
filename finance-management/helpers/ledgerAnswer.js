@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const moment = require('moment-timezone');
 const Transaction = require('../models/transaction.model');
 const escapeRegex = require('./escapeRegex');
+const { merchantKey } = require('./merchantKey');
 const { toCents } = require('./toCents');
 const { readPeriod } = require('../services/ai/question');
 
@@ -40,6 +41,22 @@ const measureValue = (measure, { total, count, categories, entries }, range) => 
     if (measure === 'average_per_purchase') return toCents(total / count);
     if (measure === 'average_per_month') return toCents(total / monthsIn(range));
     return total;
+};
+
+// Rent paid every month ties with itself, so the newest payment alone would look like something special.
+const readRepeats = async (userId, filter, categories, range) => {
+    const rows = await Transaction.aggregate([
+        ...matchFor(userId, filter, categories, range),
+        { $sort: { amount: -1, time: -1, _id: -1 } },
+        { $project: { description: 1, amount: 1, category: 1, time: 1 } },
+    ]);
+    if (!rows.length) return {};
+    const keys = rows.map(r => merchantKey(r.description, { stripFiller: true }) || r.category);
+    const seen = new Map();
+    for (const key of keys) seen.set(key, (seen.get(key) || 0) + 1);
+    const times = rows.filter((r, i) => keys[i] === keys[0] && r.amount === rows[0].amount).length;
+    const oneOff = seen.get(keys[0]) > 1 ? rows.find((_, i) => seen.get(keys[i]) === 1) : null;
+    return { times, oneOff: oneOff || null };
 };
 
 const readRange = async (userId, filter, categories, range) => {
@@ -90,14 +107,19 @@ const answerFilter = async (userId, filter, categories, now) => {
         if (other) return null;
         return answerFilter(userId, { ...filter, measure: 'total' }, categories, now);
     }
-    if (!other) return { filter, ...(await readRange(userId, filter, categories, main)), compare: null };
+    const repeats = filter.measure === 'biggest' ? readRepeats : async () => ({});
+    if (!other) {
+        const [answer, extra] = await Promise.all([readRange, repeats].map(read => read(userId, filter, categories, main)));
+        return { filter, ...answer, ...extra, compare: null };
+    }
 
     if (filter.measure !== 'average_per_month') [main, other] = cutToSameLength(main, other, today);
-    const [answer, { period, value, total, count }] = await Promise.all([
+    const [answer, { period, value, total, count }, extra] = await Promise.all([
         readRange(userId, filter, categories, main),
         readRange(userId, filter, categories, other),
+        repeats(userId, filter, categories, main),
     ]);
-    return { filter, ...answer, compare: { period, value, total, count } };
+    return { filter, ...answer, ...extra, compare: { period, value, total, count } };
 };
 
 module.exports = { answerFilter };

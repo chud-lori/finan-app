@@ -11,7 +11,7 @@ const day = (line, currency) => {
 describe('readEntryLine', () => {
   it('reads a whole line in English and Indonesian', () => {
     expect(read('lunch 12 yesterday')).toEqual({
-      type: 'expense', description: 'lunch', amount: 12, date: new Date(2026, 4, 13, 15, 30), problem: null, dateUnread: false,
+      type: 'expense', description: 'lunch', amount: 12, date: new Date(2026, 4, 13, 15, 30), problem: null, dateUnread: false, timeRead: false,
     });
     expect(read('makan siang 25rb kemarin', 'IDR')).toMatchObject({ description: 'makan siang', amount: 25000, date: new Date(2026, 4, 13, 15, 30) });
   });
@@ -39,7 +39,7 @@ describe('readEntryLine', () => {
   it.each([
     '999 iphone 15', 'iphone 15 999', '2 coffees 8', '10 eggs 3.20', '10 eggs 3', '4k tv 499', '2 x 8 socks', '2 coffees @4', 'shoes 40k or 50k',
     'cable 1.2.3', 'pulsa 081234567890', 'car 25 000', 'lunch 10-12', 'lunch 0', 'tax 2025 300', '3 for 10 socks',
-    'lunch at 12', 'dinner for 4', 'bus to 5', 'shoes size 42', 'kamar no 5', 'transfer rek 123456', 'makan jam 7', 'lunch 7 pm', 'kado buat 3',
+    'lunch at 12', 'dinner for 4', 'bus to 5', 'shoes size 42', 'kamar no 5', 'transfer rek 123456', 'makan jam 7', 'kado buat 3',
     'calendar 2027', 'tax 2020', 'gaji mei 2020', 'transfer 1234567', 'lunch $12 tip 5', 'tip 5 lunch $12',
   ])('leaves an unclear amount empty and its number in the description: %s', (line) => {
     expect(read(line)).toMatchObject({ amount: null, problem: 'unclear', description: line });
@@ -114,11 +114,36 @@ describe('readEntryLine', () => {
     expect(read(line)).toMatchObject({ amount: Number(/\d+/.exec(line)[0]), date: null, dateUnread: true, description: line.replace(/ \d+$/, '') });
   });
 
+  it.each([
+    ['belanja sabun, sampo, dll malam ini 20:17 sebesar 99500', 'belanja sabun, sampo, dll', [14, 20, 17]], ['makan 20:17 25rb', 'makan', [14, 20, 17]],
+    ['makan jam 8 malam 25rb', 'makan', [14, 20, 0]], ['makan tadi malam jam 8 25rb', 'makan', [13, 20, 0]], ['makan semalam pukul 19.30 25rb', 'makan', [13, 19, 30]],
+    ['kopi jam 7 pagi ini 25rb', 'kopi', [14, 7, 0]], ['kopi kemarin jam 3 sore 25rb', 'kopi', [13, 15, 0]], ['makan jam 12 siang 25rb', 'makan', [14, 12, 0]],
+    ['makan jam 1 siang 25rb', 'makan', [14, 13, 0]], ['makan pkl 14 25rb', 'makan', [14, 14, 0]], ['lunch at 12:30 25k', 'lunch', [14, 12, 30]],
+    ['dinner 25k yesterday 7pm', 'dinner', [13, 19, 0]], ['dinner 25k last night 8:15', 'dinner', [13, 20, 15]], ['dinner 25k 7:30 p.m. 3 may', 'dinner', [3, 19, 30]],
+    ['snack 25k 12 am', 'snack', [14, 0, 0]],
+  ])('reads the time in %s', (line, description, [date, hour, minute]) => {
+    expect(readEntryLine(line, { currency: 'IDR', now: new Date(2026, 4, 14, 22, 46) }))
+      .toMatchObject({ description, date: new Date(2026, 4, date, hour, minute), timeRead: true, dateUnread: false, problem: null });
+  });
+
+  it('asks about a time that is still to come or can be on two days', () => {
+    for (const line of ['dinner at 19:30 50', 'dinner 50 today 19:30', 'dinner 50 tonight 8pm', 'snack 50 last night 1am', 'snack 50 jam 1 malam', 'snack 50 jam 12 malam', 'lunch 50 at 9:00 tomorrow']) {
+      expect(read(line), line).toMatchObject({ amount: 50, date: null, dateUnread: true, timeRead: false });
+    }
+  });
+
+  it('leaves two times, half a time and an impossible one in the description', () => {
+    for (const line of ['court 10:00 to 12:00 $50', 'makan jam 7 $50', 'code 25:10 $50', 'code 10:75 $50']) {
+      expect(read(line), line).toMatchObject({ amount: 50, description: line.replace(' $50', ''), date: null, dateUnread: false, timeRead: false });
+    }
+    expect(read('lunch 7 pm')).toMatchObject({ amount: null, problem: 'missing', description: 'lunch' });
+  });
+
   it('asks about a day without a month', () => {
     for (const line of ['lunch 12 the 28th', 'lunch 12 5th', 'the 5th lunch 12']) expect(read(line)).toMatchObject({ amount: 12, date: null, dateUnread: true });
   });
 
-  it.each(['24/7 gym 50', '1/2 chicken 8', '50/50 pizza 9', 'dinner at 19:30 50'])('says nothing about a date in %s', (line) => {
+  it.each(['24/7 gym 50', '1/2 chicken 8', '50/50 pizza 9'])('says nothing about a date in %s', (line) => {
     expect(read(line)).toMatchObject({ problem: null, date: null, dateUnread: false });
   });
 
@@ -152,6 +177,10 @@ describe('readBack', () => {
   it('says the type, amount and full date', () => {
     expect(readBack(form)).toBe('Money out, $12, Tue 29 Dec 2026. Check it, then add it.');
     expect(readBack({ ...form, type: 'income' })).toBe('Money in, $12, Tue 29 Dec 2026. Check it, then add it.');
+  });
+
+  it('says the time when the line had one', () => {
+    expect(readBack({ ...form, date: new Date(2026, 11, 29, 20, 17), timeRead: true })).toBe('Money out, $12, Tue 29 Dec 2026, 20:17. Check it, then add it.');
   });
 
   it('starts with an unclear type and ends with what else to fill', () => {

@@ -162,6 +162,22 @@ describe('AI questions', () => {
         expect((await run({ words: ['.*'], period: 'all' })).count).to.equal(0);
     });
 
+    it('says when the biggest one is a repeated payment, and finds the biggest that is not', async () => {
+        const { run, add } = await signUp('askrepeats');
+        await add([
+            ['Pay rent', 900, 'rent/mortgage', '2026-02-01'], ['Pay rent', 1000, 'rent/mortgage', '2026-03-01'], ['pay  rent', 1000, 'rent/mortgage', '2026-04-01'], ['Pay rent', 1000, 'rent/mortgage', '2026-05-01'],
+            ['Tyres', 200, 'vehicle', '2026-04-05'], ['Dinner', 250, 'food', '2026-04-06'], ['Dinner', 30, 'food', '2026-05-06'],
+        ]);
+        const year = await run({ measure: 'biggest', period: 'this_year' });
+        expect(year).to.include({ value: 1000, times: 3 });
+        expect(year.oneOff).to.include({ description: 'Tyres', amount: 200 });
+        // One rent payment in the period, so nothing repeats.
+        expect(await run({ measure: 'biggest' })).to.include({ value: 1000, times: 1, oneOff: null });
+        expect(await run({ measure: 'biggest', categories: ['rent/mortgage'], period: 'this_year' })).to.include({ times: 3, oneOff: null });
+        expect((await run({ measure: 'biggest', period: 'this_year', compare: 'last_year' })).times).to.equal(3);
+        expect(await run({ period: 'this_year' })).to.not.have.any.keys('times', 'oneOff');
+    });
+
     it('compares the same number of days while the month is running', async () => {
         const { run, add } = await signUp('askcompare');
         await add(LEDGER);

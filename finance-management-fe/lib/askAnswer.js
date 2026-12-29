@@ -35,8 +35,11 @@ const day = (ymd) => formatDay(`${ymd}T00:00:00`, { year: true });
 /** @param {{ from: string, to: string }} period */
 export const formatPeriod = ({ from, to }) => (from === to ? day(from) : `${day(from)} to ${day(to)}`);
 
+/** @param {import('@/lib/api').AskEntry} entry */
+const nameEntry = (entry) => entry.description || capitalizeFirst(entry.category);
+
 /** The answer in one sentence. @param {AskAnswer} answer @param {FormatAmount} formatAmount @returns {string} */
-export const answerSentence = ({ filter, value, categories, entries }, formatAmount) => {
+export const answerSentence = ({ filter, value, categories, entries, times = 1 }, formatAmount) => {
   if (value === null) return 'Nothing found.';
   const { verb, to, everything, biggest } = WORDING[filter.type];
   const about = filter.categories.length ? ` for ${nameCategories(filter.categories)}` : '';
@@ -47,14 +50,20 @@ export const answerSentence = ({ filter, value, categories, entries }, formatAmo
 
   switch (filter.measure) {
     case 'count': return `You have ${value} ${filter.type} ${value === 1 ? 'entry' : 'entries'}${about}${only}.`;
-    case 'biggest': return `${entry.description || capitalizeFirst(entry.category)} on ${formatDay(entry.time, { year: true })} was your ${biggest}${about}${only}: ${amount}.`;
-    case 'latest': return `${formatDay(entry.time, { year: true })} was the last time you ${verb} money${subject}: ${entry.description || capitalizeFirst(entry.category)}, ${amount}.`;
+    case 'biggest': return times > 1
+      ? `${nameEntry(entry)} was your ${biggest}${about}${only}: ${amount} each time, ${times} times.`
+      : `${nameEntry(entry)} on ${formatDay(entry.time, { year: true })} was your ${biggest}${about}${only}: ${amount}.`;
+    case 'latest': return `${formatDay(entry.time, { year: true })} was the last time you ${verb} money${subject}: ${nameEntry(entry)}, ${amount}.`;
     case 'top_category': return `You ${verb} the most ${to} ${categories[0].name}${only}: ${amount}.`;
     case 'average_per_month': return `On average, you ${verb} ${amount} a month${subject}.`;
     case 'average_per_purchase': return `On average, you ${verb} ${amount} each time${subject}.`;
     default: return `You ${verb} ${amount}${subject}.`;
   }
 };
+
+/** The biggest entry that is not a repeated payment, or null. @param {AskAnswer} answer @param {FormatAmount} formatAmount */
+export const oneOffSentence = ({ oneOff }, formatAmount) => (oneOff
+  ? `Biggest one that does not repeat: ${nameEntry(oneOff)} on ${formatDay(oneOff.time, { year: true })}, ${formatAmount(oneOff.amount)}.` : null);
 
 /** What was searched, for an answer with nothing in it. @param {AskAnswer} answer */
 export const searchedSentence = ({ filter, period }) => {
