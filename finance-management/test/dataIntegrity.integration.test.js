@@ -242,5 +242,24 @@ describe('Data integrity regressions', () => {
                 emailReport: 0, session: 0, balance: 0, user: 0,
             });
         });
+
+        it('leaves no session behind when a sign-in lands in the middle', async () => {
+            const { cookie, creds } = await register('deleterace');
+            const { _id: userId } = await User.findOne({ email: creds.email });
+            const deleteOne = User.deleteOne;
+            User.deleteOne = async function (...args) {
+                User.deleteOne = deleteOne;
+                const login = await chai.request(server).post('/api/auth/login').send({ identifier: creds.email, password: creds.password });
+                expect(login).to.have.status(200);
+                return deleteOne.apply(User, args);
+            };
+            try {
+                const res = await chai.request(server).delete('/api/auth/account').set('Cookie', cookie).send({ currentPassword: creds.password });
+                expect(res).to.have.status(200);
+            } finally {
+                User.deleteOne = deleteOne;
+            }
+            expect(await Session.countDocuments({ user: userId })).to.equal(0);
+        });
     });
 });

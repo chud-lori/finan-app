@@ -61,7 +61,11 @@ const CLEAR_COOKIE_OPTS = {
     path:     '/',
 };
 
-const createSession = async (userId, token, req, res) => {
+// Status 409, because the frontend reads a 401 here as an expired Google sign-in.
+const SIGN_IN_INTERRUPTED = 'Your account changed while you were signing in. Please try again.';
+
+// `user` must be the document the credential was checked against. Returns false when nobody was signed in.
+const createSession = async (user, token, req, res) => {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
     const ua      = new UAParser(req.headers['user-agent'] || '').getResult();
@@ -70,7 +74,7 @@ const createSession = async (userId, token, req, res) => {
     const deviceName = `${browser} on ${os}`;
 
     await Session.create({
-        user:      userId,
+        user:      user._id,
         tokenHash,
         device: {
             name:    deviceName,
@@ -84,7 +88,15 @@ const createSession = async (userId, token, req, res) => {
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
     });
 
+    // Read after the insert: whoever raises tokenVersion deletes sessions next, so one of the two catches this row.
+    const current = await User.findById(user._id).select('tokenVersion').lean();
+    if (!current || (current.tokenVersion || 0) !== (user.tokenVersion || 0)) {
+        await Session.deleteOne({ tokenHash });
+        return false;
+    }
+
     res.cookie('token', token, COOKIE_OPTS);
+    return true;
 };
 
 const registerUser = async (req, res, next) => {
@@ -220,13 +232,14 @@ const loginUser = async (req, res, next) => {
     const payload = {
       id: user._id,
       name: user.name,
-      tv: user.tokenVersion || 0,
       // iat is second-resolution, so without this two logins in one second collide on Session.tokenHash.
       jti: crypto.randomUUID(),
     };
 
     const token = jwt.sign(payload, SECRET_TOKEN, { expiresIn: '7d' });
-    await createSession(user._id, token, req, res);
+    if (!await createSession(user, token, req, res)) {
+      return res.status(409).json(BaseResponseDTO.error(SIGN_IN_INTERRUPTED));
+    }
 
     logger.info(`Auth Login: user ${user._id} signed in`);
     track(User.findByIdAndUpdate(user._id, { lastLoginAt: new Date() }).catch(() => {}));
@@ -325,10 +338,11 @@ const verifyGoogleToken = async (req, res) => {
 
     const user = await findOrCreateGoogleUser(googleId, email, name, password);
 
-    const token = jwt.sign({ id: user._id, name: user.name, tv: user.tokenVersion || 0, jti: crypto.randomUUID() }, SECRET_TOKEN, { expiresIn: '7d' });
+    const token = jwt.sign({ id: user._id, name: user.name, jti: crypto.randomUUID() }, SECRET_TOKEN, { expiresIn: '7d' });
+    if (!await createSession(user, token, req, res)) {
+      return res.status(409).json(BaseResponseDTO.error(SIGN_IN_INTERRUPTED));
+    }
     logger.info(`Google verify: issued token for user ${user._id}`);
-
-    await createSession(user._id, token, req, res);
     track(User.findByIdAndUpdate(user._id, { lastLoginAt: new Date() }).catch(() => {}));
 
     res.status(200).json(BaseResponseDTO.success('Login successful', {
@@ -390,6 +404,8 @@ const deleteAccount = async (req, res) => {
             Session.deleteMany({ user: userId }),
         ]);
         await User.deleteOne({ _id: userId });
+        // A sign-in that landed during the deletes; later ones are refused because the user is gone.
+        await Session.deleteMany({ user: userId });
 
         res.clearCookie('token', CLEAR_COOKIE_OPTS);
 
@@ -450,10 +466,11 @@ const logout = async (req, res) => {
 
 const logoutAllDevices = async (req, res) => {
     try {
+        // Raised before the sessions go, as createSession relies on.
+        await User.findByIdAndUpdate(req.user.id, { $inc: { tokenVersion: 1 } });
         await Session.deleteMany({ user: req.user.id });
         // A connector token outlives a session, so "log out everywhere" has to cut it too.
         await OAuthToken.updateMany({ user: req.user.id, revokedAt: null }, { revokedAt: new Date() });
-        await User.findByIdAndUpdate(req.user.id, { $inc: { tokenVersion: 1 } });
         res.clearCookie('token', CLEAR_COOKIE_OPTS);
         res.status(200).json(BaseResponseDTO.success('All sessions invalidated. Please log in again.'));
     } catch (e) {
