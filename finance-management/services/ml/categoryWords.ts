@@ -1,4 +1,4 @@
-// Finds one of the user's own categories from the words of a description. Every word also sits in KEYWORD_RULES.
+// Finds one of the user's own categories when a description is about one known thing. Every word also sits in KEYWORD_RULES.
 import { asWords } from './classifier';
 
 interface Subject {
@@ -34,7 +34,7 @@ export const EXPENSE_SUBJECTS: Subject[] = [
   { names: ['taxes', 'tax', 'pajak'], words: ['tax', 'taxes', 'pajak'] },
   { names: ['sharing', 'donation', 'charity', 'sedekah'], words: ['donation', 'charity', 'sedekah', 'zakat', 'infaq', 'wakaf'] },
   { names: ['mutual fund', 'reksa dana'], words: ['mutual fund', 'reksa dana', 'reksadana'] },
-  { names: ['stocks', 'stock', 'saham'], words: ['stock', 'stocks', 'saham'] },
+  { names: ['stocks', 'stock', 'saham'], words: ['stocks', 'saham'] },
   { names: ['savings', 'saving', 'tabungan'], words: ['savings', 'tabungan', 'menabung', 'nabung', 'emergency fund', 'dana darurat'] },
 ];
 
@@ -48,14 +48,23 @@ export const INCOME_SUBJECTS: Subject[] = [
   { names: ['other income'], words: ['refund', 'cashback', 'reimburse'] },
 ];
 
-/** The longest word that names a subject the user has a category for, or null. */
-export const matchCategory = (description: string, type: 'income' | 'expense', categories: string[]): string | null => {
-  const text = asWords(description);
-  let best: { name: string | null; length: number } = { name: null, length: 0 };
+export interface OwnCategory { name: string; saving: boolean }
+
+// "beli obat" and "lunch with Kim" are about one thing. "coffee table" and "rent a movie" are not that thing.
+const BUYING = /^(?:beli|bayar|isi|buy|bought|pay|paid) /;
+const DETAILS = / (?:with|at|for|from|to|in|on|di|ke|dari|sama|bareng|buat|untuk) .*$/;
+
+/** The category named by the description, or by a known word for it. Null when the description says anything more. */
+export const matchCategory = (description: string, type: 'income' | 'expense', categories: OwnCategory[]): string | null => {
+  const whole = asWords(description).trim();
+  const subject = whole.replace(BUYING, '').replace(DETAILS, '');
+  // Savings are left out of spending, so only the exact words will do.
+  const fits = (words: string[], category: OwnCategory) => words.includes(category.saving ? whole : subject);
+  const named = categories.find((c) => fits([asWords(c.name).trim()], c));
+  if (named) return named.name;
   for (const { names, words } of type === 'income' ? INCOME_SUBJECTS : EXPENSE_SUBJECTS) {
-    const length = Math.max(0, ...words.filter((w) => text.includes(` ${w} `)).map((w) => w.length));
-    if (length <= best.length) continue;
-    best = { name: names.find((n) => categories.includes(n)) ?? null, length };
+    const own = names.map((n) => categories.find((c) => c.name === n)).find(Boolean);
+    if (own && fits(words, own)) return own.name;
   }
-  return best.name;
+  return null;
 };

@@ -10,8 +10,8 @@ const CATEGORIES = { expense: ['food', 'transport', 'gifts'], income: ['salary',
 
 /** @param {import('@playwright/test').Page} page @param {{ currency?: string, category?: (body: any) => any }} [options] */
 const open = async (page, { currency = 'USD', category = () => ({ category: null, byAi: false }) } = {}) => {
-  /** @type {{ added: any[], asked: any[], urls: string[] }} */
-  const calls = { added: [], asked: [], urls: [] };
+  /** @type {{ added: any[], asked: any[], urls: string[], hold: Promise<void> | null }} */
+  const calls = { added: [], asked: [], urls: [], hold: null };
   await page.clock.setFixedTime(new Date('2026-06-15T12:00:00Z'));
   await page.addInitScript((code) => { localStorage.setItem('username', 'sam'); localStorage.setItem('currency', code); }, currency);
   await page.route(/\/api\//, async (route) => {
@@ -27,7 +27,10 @@ const open = async (page, { currency = 'USD', category = () => ({ category: null
         data = await category(request.postDataJSON());
         if (!data) status = 500;
       }
-    } else if (request.method() === 'POST') calls.added.push(request.postDataJSON());
+    } else if (request.method() === 'POST') {
+      calls.added.push(request.postDataJSON());
+      await calls.hold;
+    }
     else if (pathname.endsWith('/profile')) data = { preferences: { currency, numberFormat: 'dot' } };
     else if (pathname.endsWith('/descriptions')) data = { descriptions: PAST };
     else if (pathname.endsWith('/category')) data = { categories: CATEGORIES[/** @type {'income'} */ (searchParams.get('type'))] };
@@ -99,36 +102,68 @@ test('reads Indonesian and rupiah', async ({ page }) => {
   await expect(page.getByText(/14 Jun 2026/).first()).toBeVisible();
 });
 
-test('a missing or unclear amount stays empty and gets the cursor', async ({ page }) => {
+test('what the line does not say clearly stays empty and is named', async ({ page }) => {
   await open(page);
-  const { amount, description } = parts(page);
+  const { amount, description, marks } = parts(page);
   await type(page, 'green market yesterday');
   await expect(page.getByText('No amount found. Type it below.')).toBeVisible();
   await expect(amount).toHaveValue('');
   await expect(amount).toBeFocused();
-  await type(page, '2 coffees');
+  await type(page, '2 coffees 8');
   await expect(page.getByText('Not sure which amount you mean. Type it below.')).toBeVisible();
-  await expect(description).toHaveValue('2 coffees');
+  await expect(description).toHaveValue('2 coffees 8');
   // Yesterday came from the line before, so it is gone.
   await expect(page.getByText(/15 Jun 2026/).first()).toBeVisible();
   await amount.fill('8');
   await expect(page.getByText('Check the form below, then add it.')).toBeVisible();
-  await type(page, 'rent 900 tomorrow');
-  await expect(page.getByText('The date was not used, so choose it below.')).toBeVisible();
-  await expect(amount).toHaveValue('900');
+  await amount.fill('');
+  await type(page, 'ruby tuesday 40');
+  await expect(page.getByText('Check the date: the line was not clear about it.')).toBeVisible();
+  await expect(amount).toHaveValue('40');
+  await type(page, 'lunch 12 6/4');
+  await expect(page.getByText('Read “6/4” as 6 Apr 2026.')).toBeVisible();
+  await type(page, 'sold bike 200');
+  await expect(page.getByText('Check the type: is this money in or out?')).toBeVisible();
+  await expect(marks).toHaveCount(2);
 });
 
-test('the category comes from the line or an earlier entry without asking the server', async ({ page }) => {
+test('a second line replaces the first, and never what the user entered', async ({ page }) => {
+  // Tall enough to show the date field: scrolling closes the calendar.
+  await page.setViewportSize({ width: 800, height: 1400 });
+  const calls = await open(page, { category: () => ({ category: 'food', byAi: false }) });
+  const { amount, description, category } = parts(page);
+  await type(page, 'lunch 12');
+  await expect(category('Food')).toBeVisible();
+  await type(page, 'dinner 20');
+  await expect(amount).toHaveValue('20');
+  await expect(description).toHaveValue('dinner');
+
+  await amount.fill('25');
+  await description.fill('Dinner with Kim');
+  await category('Food').click();
+  await page.getByRole('button', { name: 'Gifts' }).click();
+  await type(page, 'salary 3000 yesterday');
+  await expect(page.getByText('Kept what you entered: type, amount, description.')).toBeVisible();
+  await expect(amount).toHaveValue('25');
+  await expect(description).toHaveValue('Dinner with Kim');
+  await expect(category('Gifts')).toBeVisible();
+  await expect(page.getByText(/14 Jun 2026/).first()).toBeVisible();
+
+  await page.getByRole('button', { name: /\d{4}, \d{2}:\d{2}$/ }).click();
+  await page.getByRole('gridcell').getByRole('button', { name: /June 10th/ }).click();
+  await type(page, 'dinner 20 yesterday');
+  await expect(page.getByText('Kept what you entered: amount, description, date.')).toBeVisible();
+  await expect(page.getByText(/10 Jun 2026/).first()).toBeVisible();
+  expect(calls.asked).toHaveLength(2);
+});
+
+test('the category of an earlier entry is used without asking the server', async ({ page }) => {
   const calls = await open(page);
   const { category } = parts(page);
-  await type(page, 'gifts for Kim 30');
-  await expect(category('Gifts')).toBeVisible();
   await type(page, 'green market 30');
   await expect(category('Food')).toBeVisible();
   await type(page, 'client work 500');
   await expect(category('Freelance')).toBeVisible();
-  await type(page, 'salary 3000');
-  await expect(category('Salary')).toBeVisible();
   expect(calls.asked).toEqual([]);
 });
 
@@ -147,6 +182,7 @@ test('a slow or failed lookup never blocks the form or replaces a choice', async
   await expect(category('Gifts')).toBeVisible();
   await expect(page.getByText('Filled in by AI')).toHaveCount(0);
 
+  await page.getByRole('button', { name: 'Clear category' }).click();
   await type(page, 'broken 20');
   await expect.poll(() => calls.asked.length).toBe(2);
   await expect(page.getByText('Looking for a category…')).toHaveCount(0);
@@ -172,4 +208,35 @@ test('save and add another goes back to an empty line', async ({ page }) => {
   await type(page, 'green market 12');
   await page.getByRole('button', { name: 'Save and add another' }).click();
   await expect.poll(() => calls.added.map(a => a.amount)).toEqual([30, 12]);
+});
+
+test('a late category does not land on a new description', async ({ page }) => {
+  /** @type {(value: any) => void} */
+  let answer = () => {};
+  const calls = await open(page, { category: () => new Promise((done) => { answer = done; }) });
+  await type(page, 'wooden blocks 20');
+  await expect.poll(() => calls.asked.length).toBe(1);
+  await parts(page).description.fill('Train ticket');
+  answer({ category: 'gifts', byAi: true });
+  await expect(page.getByText('Looking for a category…')).toHaveCount(0);
+  await expect(parts(page).category('Select or create a category…')).toBeVisible();
+});
+
+test('a line typed while the last entry is saving is kept', async ({ page }) => {
+  const calls = await open(page);
+  const { line, amount, description } = parts(page);
+  /** @type {() => void} */
+  let release = () => {};
+  calls.hold = new Promise((done) => { release = () => done(); });
+  await type(page, 'green market 30');
+  await page.getByRole('button', { name: 'Save and add another' }).click();
+  await expect.poll(() => calls.added.length).toBe(1);
+  await type(page, 'green market 12');
+  release();
+  await expect(page.getByText('Transaction added')).toBeVisible();
+  await expect(line).toHaveValue('green market 12');
+  await expect(amount).toHaveValue('');
+  await expect(description).toHaveValue('');
+  await line.press('Enter');
+  await expect(amount).toHaveValue('12');
 });

@@ -2343,13 +2343,13 @@ The app is used mostly on a phone, installed as a PWA. Every chart is designed a
 
 ### One line on the Add form
 
-`readEntryLine()` in `lib/entryLine.js` reads a line such as "lunch 12 yesterday" or "makan siang 25rb kemarin" in the browser and `/add` fills the form with it. It never saves. Fields from the line are marked "Filled in" until the user edits them.
+`readEntryLine()` in `lib/entryLine.js` reads a line such as "lunch 12 yesterday" or "makan siang 25rb kemarin" in the browser and `/add` fills the form with it. It never saves. A field is filled only when the line is clear about it. Otherwise it stays empty, or at its default, and the page says what to check. A field the user entered is never replaced, and the page names it.
 
-- **Amount.** A currency sign or `rb`, `ribu`, `k`, `jt`, `juta` decides. Without one, the last number wins when it ends the line and no other number is bigger ("iphone 15 999"). A whole number under 100 that is not last counts things ("2 coffees"). In rupiah a bare number under 100, or one with cents, is not used. Everything else, a sum such as "2 x 8" and a foreign currency leave the amount empty with a message.
-- **Date.** Day before month. Without a year it is the most recent past one, a weekday is 1 to 7 days ago, and a future date is not used.
-- **Type.** Expense, unless the line has an income word or every past entry with that description is income.
-- **Category.** The first that answers: a category name in the line, a past entry with the same description, the word lists in `services/ml/categoryWords.ts`, then AI (`services/ai/entryCategory.ts`). Only categories the user has are used, and none is created. The form does not wait, and drops an answer that is late or that the user has overtaken.
-- **What AI gets.** The description without any word that holds a digit, after `hidePrivate`, and the category names. It needs `Preference.aiQuestions` and counts as one question of the daily limit.
+- **Amount.** One number with a currency sign, `rb`, `ribu`, `k`, `jt` or `juta` decides. Without one there may be only one number, at the end, with a separator, or before a word such as "for". A number after a word such as "at", "size" or "jam", a year, a long account number, a sum and a foreign currency are not used. In rupiah a bare number needs to be 1,000 or more, and smaller ones beside it count things.
+- **Date.** Day before month, never in the future. Without a year it is the most recent past one. A weekday counts at the end of the line or after "on", "last" or "hari", and is 1 to 7 days ago. The page shows how it read a weekday or a date such as 6/12. "12 dec 28" fills neither amount nor date.
+- **Type.** Income when the line is only an income word, such as "gaji" or "refund from the shop", or starts with a plus. Any other hint of money coming in leaves the default type with a request to check it. Without a hint, a description used only for income before is income.
+- **Category.** The first that answers: a past entry with the same description, a category name or known word (`services/ml/categoryWords.ts`), then AI (`services/ai/entryCategory.ts`). A name or word counts only when the description says nothing else ("lunch with Kim", not "coffee table"). A savings category needs the exact word. None is ever created. The form does not wait, and an answer for a description that has changed is dropped.
+- **What AI gets.** The category names and the description without digits, email addresses, and common number and currency words in English and Indonesian. It is not asked when hardly anything is left. It needs `Preference.aiQuestions` and counts as one question of the daily limit.
 
 ### Past entries on the Add form
 

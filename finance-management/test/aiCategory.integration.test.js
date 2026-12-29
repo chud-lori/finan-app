@@ -47,7 +47,7 @@ describe('Category for a new entry', () => {
 
     it('uses known words without AI, also when AI is off or not set up', async () => {
         const { guess } = await signUp('catwords', { on: false });
-        expect((await guess('makan siang')).body.data).to.deep.equal({ category: 'food', byAi: false });
+        expect((await guess('makan siang di kantor')).body.data).to.deep.equal({ category: 'food', byAi: false });
         expect((await guess('wooden blocks')).body.data).to.deep.equal({ category: null, byAi: false });
         keys.CF_AI_API_TOKEN = undefined;
         expect((await guess('lunch')).body.data.category).to.equal('food');

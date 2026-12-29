@@ -6,11 +6,11 @@ import LoadFailed from '@/components/LoadFailed';
 import DateTimePicker from '@/components/DateTimePicker';
 import { addTransaction, getCategories, getCategorySuggestions, getPastDescriptions, getRangeTransactions, getTransactions, suggestCategory, updatePreferences } from '@/lib/api';
 import MoneyInput from '@/components/MoneyInput';
-import { CURRENCIES, currencySymbol, toTitleCase } from '@/lib/format';
+import { CURRENCIES, currencySymbol, formatDay, toTitleCase } from '@/lib/format';
 import { useFormatAmount, useCurrency } from '@/components/CurrencyContext';
 import { useToast } from '@/components/ToastContext';
 import { takeAddPrefill } from '@/lib/addPrefill';
-import { categoryInText, readEntryLine } from '@/lib/entryLine';
+import { readEntryLine } from '@/lib/entryLine';
 import { inTime } from '@/lib/inTime';
 
 function CategoryCombobox({ value, onChange, categories, failed, onRetry }) {
@@ -480,7 +480,8 @@ export default function AddPage() {
       category: prefill?.category?.toLowerCase() ?? '',
       categoryFilled: false, // true when a past entry or the line chose it, so the next one may replace it
       time: new Date(),
-      fromLine: {}, // field name to true, or to 'ai', while it holds what the line gave
+      // Who filled each field: 'line', 'ai' or 'user'. Nothing means it was empty or came with the form.
+      from: prefill ? { type: 'user' } : {},
     };
   });
   const [line, setLine] = useState('');
@@ -512,9 +513,8 @@ export default function AddPage() {
       .catch(() => setPast(null));
   }, [savedCount]);
 
-  // What the user sets by hand is no longer marked as filled in.
   const edit = (values) => setForm(f => ({
-    ...f, ...values, fromLine: { ...f.fromLine, ...Object.fromEntries(Object.keys(values).map(field => [field, false])) },
+    ...f, ...values, from: { ...f.from, ...Object.fromEntries(Object.keys(values).map(field => [field, 'user'])) },
   }));
   const setCategory = (category) => edit({ category, categoryFilled: false });
   const canFillCategory = !form.category || form.categoryFilled;
@@ -522,51 +522,88 @@ export default function AddPage() {
   const pickPast = ({ description, category }) =>
     edit({ description, ...(canFillCategory && { category, categoryFilled: true }) });
 
-  /** A category the user already has: named in the text, used for the same description before, or chosen by the server. */
+  /** A category the user already has: used for the same description before, or chosen by the server. */
   const findCategory = async (type, description, before) => {
-    const own = type === form.type && categories.length ? categories : (await getCategories(type)).data?.categories ?? [];
-    const names = own.map(c => c.toLowerCase());
-    const category = categoryInText(description, names) ?? names.find(c => c === before?.category.toLowerCase());
-    if (category) return { category };
+    if (before) {
+      const own = type === form.type && categories.length ? categories : (await getCategories(type)).data?.categories ?? [];
+      const category = own.map(c => c.toLowerCase()).find(c => c === before.category.toLowerCase());
+      if (category) return { category };
+    }
     return (await inTime(suggestCategory(description, type), 8000)).data;
   };
 
   const fillFromLine = async () => {
+    if (loading || success) return; // the line stays, ready for the next entry
     const entry = readEntryLine(line, { currency, now: new Date() });
-    const same = (past ?? []).filter(p => p.description.trim().toLowerCase() === entry.description.toLowerCase());
-    const type = entry.income || (same.length > 0 && same.every(p => p.type === 'income')) ? 'income' : 'expense';
-    setRead(entry);
+    // The line replaces what a line filled in, never what the user entered.
+    const fromLine = (field) => form.from[field] === 'line' || form.from[field] === 'ai';
+    const keeps = {
+      amount: form.amount > 0 && !fromLine('amount'),
+      description: Boolean(form.description.trim()) && !fromLine('description'),
+      category: Boolean(form.category) && !fromLine('category'),
+      time: form.from.time === 'user',
+    };
+    keeps.type = form.from.type === 'user' || keeps.category; // a category belongs to one type
+
+    const description = keeps.description ? form.description : entry.description;
+    const before = (past ?? []).filter(p => p.description.trim().toLowerCase() === description.trim().toLowerCase());
+    const pastType = before.length > 0 && before.every(p => p.type === before[0].type) ? before[0].type : null;
+    const readType = entry.type === 'expense' ? pastType ?? 'expense' : entry.type ?? pastType;
+    const type = keeps.type ? form.type : readType ?? 'expense';
+    // Without a date in the line, a day from the last line goes back to today.
+    const time = keeps.time ? form.time : entry.date ?? (fromLine('time') || entry.dateUnread ? new Date() : form.time);
+
+    setRead({
+      ...entry,
+      typeUnread: !keeps.type && !readType,
+      dateUnread: entry.dateUnread && !keeps.time,
+      dateWords: keeps.time ? null : entry.dateWords,
+      kept: [
+        keeps.type && readType && readType !== form.type && 'type',
+        keeps.amount && entry.amount !== null && entry.amount !== form.amount && 'amount',
+        keeps.description && entry.description && entry.description !== form.description && 'description',
+        keeps.time && entry.date && entry.date.toDateString() !== form.time.toDateString() && 'date',
+      ].filter(Boolean),
+    });
     setForm(f => ({
       ...f,
       type,
-      amount: entry.amount ?? 0,
-      description: entry.description,
-      category: '',
-      categoryFilled: false,
-      // A day the user picked stays for the next line; one that came from the last line does not.
-      time: entry.date ?? (f.fromLine.time || entry.dateUnread ? new Date() : f.time),
-      fromLine: { type: true, amount: entry.amount !== null, description: Boolean(entry.description), time: entry.date !== null },
+      description,
+      time,
+      ...(!keeps.amount && { amount: entry.amount ?? 0 }),
+      ...(!keeps.category && { category: '', categoryFilled: false }),
+      from: {
+        type: keeps.type ? f.from.type : readType && 'line',
+        amount: keeps.amount ? f.from.amount : entry.amount !== null && 'line',
+        description: keeps.description ? f.from.description : entry.description && 'line',
+        category: keeps.category ? f.from.category : null,
+        time: keeps.time ? 'user' : entry.date && 'line',
+      },
     }));
-    if (entry.amount === null) amountRef.current?.focus();
+    if (!keeps.amount && entry.amount === null) amountRef.current?.focus();
     // On a phone the keyboard would hide the form that has to be checked.
     else if (window.matchMedia('(pointer: coarse)').matches) lineRef.current?.blur();
 
     const id = ++lookup.current;
-    if (!entry.description) return setLooking(false);
+    if (!description || keeps.category) return setLooking(false);
     setLooking(true);
     // Any failure leaves the category for the user to choose.
-    const found = await findCategory(type, entry.description, same.find(p => p.type === type)).catch(() => null);
+    const found = await findCategory(type, description, before.find(p => p.type === type)).catch(() => null);
     if (id !== lookup.current) return;
     setLooking(false);
     if (!found?.category) return;
-    setForm(f => (f.category || f.type !== type ? f : {
-      ...f, category: found.category, categoryFilled: true, fromLine: { ...f.fromLine, category: found.byAi ? 'ai' : true },
+    // An answer for a description or type that has changed since is no answer.
+    setForm(f => (f.category || f.type !== type || f.description !== description ? f : {
+      ...f, category: found.category, categoryFilled: true, from: { ...f.from, category: found.byAi ? 'ai' : 'line' },
     }));
   };
 
   const lineNotes = !read ? [] : [
+    read.kept.length > 0 && `Kept what you entered: ${read.kept.join(', ')}.`,
     read.problem && !form.amount && AMOUNT_PROBLEMS[read.problem](currency),
-    read.dateUnread && 'The date was not used, so choose it below.',
+    read.typeUnread && form.from.type !== 'user' && 'Check the type: is this money in or out?',
+    read.dateUnread && form.from.time !== 'user' && 'Check the date: the line was not clear about it.',
+    read.dateWords && form.from.time === 'line' && `Read “${read.dateWords}” as ${formatDay(form.time, { year: true })}.`,
   ].filter(Boolean);
   if (read && !lineNotes.length) lineNotes.push('Check the form below, then add it.');
 
@@ -608,11 +645,18 @@ export default function AddPage() {
       if (addAnother) {
         lookup.current += 1;
         setLooking(false);
-        setForm(f => ({ ...f, amount: 0, description: '', category: '', fromLine: { time: f.fromLine.time } }));
+        // Only what was sent is cleared: the user may already be typing the next one.
+        setForm(f => ({
+          ...f,
+          amount: f.amount === form.amount ? 0 : f.amount,
+          description: f.description === form.description ? '' : f.description,
+          category: f.category === form.category ? '' : f.category,
+          from: { time: f.from.time === 'line' && 'line' },
+        }));
         setSavedCount(n => n + 1);
         toast('Transaction added');
-        (read ? lineRef : amountRef).current?.focus();
-        setLine('');
+        (read || lineRef.current?.value ? lineRef : amountRef).current?.focus();
+        setLine(now => (now === line ? '' : now));
         setRead(null);
         return;
       }
@@ -659,7 +703,7 @@ export default function AddPage() {
                 <form onSubmit={handleSubmit} className="space-y-5">
 
                   {/* Type toggle — pill style, prominent */}
-                  <Field label="Type" filled={form.fromLine.type}>
+                  <Field label="Type" from={form.from.type}>
                     <div className="grid grid-cols-2 gap-1.5 p-1 bg-gray-100 rounded-xl">
                       {['income', 'expense'].map((t) => (
                         <button
@@ -682,7 +726,7 @@ export default function AddPage() {
                   </Field>
 
                   {/* Amount — large, prominent */}
-                  <Field label={`Amount (${currency})`} filled={form.fromLine.amount}>
+                  <Field label={`Amount (${currency})`} from={form.from.amount}>
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">{currencySymbol(currency)}</span>
                       <MoneyInput
@@ -714,7 +758,7 @@ export default function AddPage() {
                     )}
                   </Field>
 
-                  <Field label="Description" filled={form.fromLine.description}>
+                  <Field label="Description" from={form.from.description}>
                     <DescriptionInput
                       value={form.description}
                       onChange={(description) => edit({ description })}
@@ -724,7 +768,7 @@ export default function AddPage() {
                     />
                   </Field>
 
-                  <Field label="Category" filled={form.fromLine.category}>
+                  <Field label="Category" from={form.from.category}>
                     {suggestions.length > 0 && (
                       <div className="mb-2">
                         <p className="text-xs text-gray-400 mb-1.5">✨ Suggested</p>
@@ -774,7 +818,7 @@ export default function AddPage() {
                     )}
                   </Field>
 
-                  <Field label="Date & Time" filled={form.fromLine.time}>
+                  <Field label="Date & Time" from={form.from.time}>
                     <DateTimePicker
                       value={form.time}
                       onChange={(date) => edit({ time: date })}
@@ -830,15 +874,15 @@ const currencyNames = new Intl.DisplayNames('en', { type: 'currency' });
 
 const inputCls = 'w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-base focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition bg-white';
 
-/** `filled` marks a value that came from the line: true, or 'ai' when AI chose it. */
-function Field({ label, filled, children }) {
+/** `from` is who filled the field. Only a value from the line is marked. */
+function Field({ label, from, children }) {
   return (
     <div>
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <label className="block text-sm font-medium text-gray-700">{label}</label>
-        {filled && (
+        {(from === 'line' || from === 'ai') && (
           <span className="px-2 text-xs leading-5 font-medium rounded-full bg-teal-50 text-teal-700">
-            {filled === 'ai' ? 'Filled in by AI' : 'Filled in'}
+            {from === 'ai' ? 'Filled in by AI' : 'Filled in'}
           </span>
         )}
       </div>

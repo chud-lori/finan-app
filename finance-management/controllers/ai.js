@@ -116,10 +116,10 @@ const suggestCategory = async (req, res) => {
         if (typeof description !== 'string' || !description.trim() || description.length > MAX_DESCRIPTION_LENGTH || !['income', 'expense'].includes(type)) {
             return refuse(res, 400, 'Send a description and a type', 'INVALID');
         }
-        const rows = await Category.find({ user: req.user.id, $or: [{ type }, { type: { $exists: false } }] }).select('name').sort({ _id: 1 }).lean();
-        const categories = rows.map(({ name }) => name.toLowerCase());
+        const rows = await Category.find({ user: req.user.id, $or: [{ type }, { type: { $exists: false } }] }).select('name group').sort({ _id: 1 }).lean();
+        const categories = rows.map(({ name, group }) => ({ name: name.toLowerCase(), saving: group === 'savings' }));
         const known = matchCategory(description, type, categories);
-        const category = known ?? await askCategory(req.user.id, description, type, categories);
+        const category = known ?? await askCategory(req.user.id, description, type, categories.map(c => c.name));
         res.status(200).json(BaseResponseDTO.success('Category', { category, byAi: Boolean(category) && !known }));
     } catch (error) {
         return fail(res, error);

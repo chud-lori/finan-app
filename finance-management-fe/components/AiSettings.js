@@ -69,7 +69,7 @@ export default function AiSettings() {
         Cloudflare says it does not keep the text or train AI on it. <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy policy</Link>
       </p>
       <p className="text-xs text-gray-500 mt-2 leading-relaxed">
-        When AI picks a category, the description you typed and your category names go to Cloudflare. The amount, the date and every other number are taken out first.
+        When AI picks a category, the description you typed and your category names go to Cloudflare. Digits, email addresses, and common number and currency words in English and Indonesian are taken out first. The rest of the description is sent as you typed it.
       </p>
       <p className="text-xs text-gray-500 mt-2">
         {status.limit === null ? 'No daily limit on your account.' : `${status.left} of ${status.limit} questions left today. A category picked by AI counts as one.`}
