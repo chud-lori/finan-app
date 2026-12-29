@@ -2659,6 +2659,8 @@ Two separate Sentry projects:
 
 **Browser:** errors only, with no tracing, Session Replay or breadcrumbs. `instrumentation-client.js`, `app/error.js` and `components/ErrorBoundary.js` call `lib/reportError.js`, which downloads `lib/sentryBrowser.js` (51 KB compressed) the first time something fails. Loading it with every page would add those 51 KB to each first visit; this way a page gains about 0.6 KB. Browser and server events use the same redaction, which also removes everything after `?` or `#` in an address. Nothing is sent without `NEXT_PUBLIC_SENTRY_DSN` or outside production.
 
+**Source maps:** `cd.yml` uploads them to Sentry while it builds the frontend image, so a report names the original file and line. It needs the repository variables `SENTRY_ORG` and `SENTRY_PROJECT` and the repository secret `SENTRY_AUTH_TOKEN`, a Sentry organization token. Without them the build skips the upload. The token reaches the build as a secret mount, so it is not stored in the image, and the maps are deleted after the upload, so the site never serves them.
+
 A new link that carries a secret needs its path or query name in `lib/redactEvent.js`.
 
 ---
