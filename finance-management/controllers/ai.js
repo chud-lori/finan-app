@@ -65,7 +65,7 @@ const ask = async (req, res) => {
         try {
             const { content, neurons } = await askAi(request);
             if (neurons !== null) await settle(ticket, neurons);
-            filter = readFilter(content, categories, now);
+            filter = readFilter(content, categories, now, question);
         } catch (error) {
             reportError(error, 'AI question', userId);
             await refund(userId, ticket);

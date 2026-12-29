@@ -125,6 +125,8 @@ finan-app/                          ← monorepo root
 │   │   ├── seedDefaultCategories.ts ← idempotent per-user upsert of default categories from categories.json
 │   │   ├── validator.ts            ← express-validator rule sets
 │   │   ├── mailer.js               ← Resend SDK (password reset + email verification)
+│   │   ├── csvColumns.ts           ← bank CSVs: finds the header, guesses columns, reads rows for preview and import
+│   │   ├── csvReader.ts            ← CSV text to cells, for every import: file alphabet, quotes, row size
 │   │   ├── snapshot.ts             ← refreshSnapshot() + applySnapshotDelta()
 │   │   ├── spendingVolatility.ts  ← classifyVolatility() — CV-based fixed/flexible category class
 │   │   ├── savingsCategories.ts   ← getSavingsCategoryNames() — group==='savings' names to exclude from spend
@@ -196,7 +198,7 @@ finan-app/                          ← monorepo root
     │   ├── recapSeason.js          ← banner window and the dismissed flag for each month
     │   ├── spendingGroups.js       ← one name and colour per spending group, used by every screen that draws them
     │   ├── nudgeDismissals.js      ← dashboard nudges hidden for the month, kept per user in localStorage
-    │   ├── csvPreview.js           ← header and first rows of a CSV, past a title block
+    │   ├── csvPreview.js           ← header and first rows of a CSV, past a title block; whether its columns are known
     │   └── format.js               ← formatCurrency(), dates in one English format (en-GB), dueLabel()
     └── e2e/
         ├── clearer-pages.spec.js
@@ -1685,6 +1687,8 @@ bun run test:file test/auth.integration.test.js   # one file
 | `auth.integration.test.js` | Register, login, JWT, duplicate prevention |
 | `transaction.integration.test.js` | CRUD, balance updates, categories, CSV import, analytics |
 | `csvImport.integration.test.js` | Import type words, rows already in the ledger, batches saved with their balance change on a replica set |
+| `csvColumns.integration.test.js` | Bank files with picked columns: made-up samples where the preview must equal the saved rows, questions, refused rows, the `columns` field, limits |
+| `csvBankFiles.integration.test.js` | Harder bank files: broken quotes, other alphabets, currency text, dates without a year, footers, how long reading may take |
 | `requestLimits.integration.test.js` | Field, password, connector registration and CSV upload limits, text cleaning on edit and import, `no-store` on `/api` |
 | `patchTransaction.integration.test.js` | Edits: balance difference, both months refreshed, category change, parallel edits with and without a replica set |
 | `seasonalTip.integration.test.js` | The seasonal tip needs a rise in the user's own history or the `seasonalTips` preference |
@@ -1828,7 +1832,7 @@ Currently opted in:
 | `finance-management-fe/playwright.config.js` | Already carried `// @ts-check` before this convention existed |
 | `finance-management/dtos/*.ts` | The request-validation and response-shaping boundary, every file |
 | `finance-management/services/ml/*.ts` | Every module. Pure arithmetic with no Mongoose in reach, where a wrong type is a silently wrong number on the dashboard rather than a crash |
-| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
+| `finance-management/helpers/` | `validTz`, `toCents`, `unsubscribeToken`, `merchantKey`, `materiality`, `spendingVolatility`, `financialHealth`, `snapshot`, `resolveBudget`, `savingsCategories`, `insightDismissals`, `seedDefaultCategories`, `csvColumns`, `csvReader`, `categoryClassifier`, `cache`, `seasonalRadar`, `oauth`, `zakat`, `validator`, `windfall`, `logger` |
 | `finance-management-fe/lib/` | The pure decision modules: `addPrefill`, `analyticsFilters`, `backupReminder`, `categorySpendRow`, `csvPreview`, `dailyAllowance`, `entryLine`, `inTime`, `insightFeed`, `moneyFlow`, `monthTurn`, `nudgeDismissals`, `pickerPlacement`, `pieData`, `plannerPrefill`, `projects`, `publicPaths`, `rangePresets`, `recapSeason`, `ruleSplit`, `savingsCategories`, `spendingCalendar`, `spendingGroups`, `windfallSplit`; plus the year in review: `recap/` and `recapFiles`, `recapFonts`, `recapSound`, `recapVideo` |
 
 `services/ml/types.d.ts` holds the shapes those modules pass between each other
@@ -2029,7 +2033,8 @@ docker exec finan-be bun scripts/sendYearRecapEmail.js --send                # s
 | PUT | `/api/transaction/budget/:yearMonth` | 30/min | ✓ | Set budget for a month; body: `{ amount, updateDefault? }`. Clears the cached forecast of that month, or of every month with `updateDefault` |
 | GET | `/api/transaction/ml-insights` | 20/min | ✓ | ML anomaly detection + month-end forecast (cached; degrades gracefully) |
 | POST | `/api/transaction/ml-insights/refresh` | 10/min | ✓ | Force-refresh ML insights; bypasses tx-count cache check |
-| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each. 413 when the upload is over 15 MB in total, 411 when it does not state its size, 400 when one file has over 20,000 rows or a row over 64 KB; nothing is saved in any of these cases. Blank rows are skipped and count towards nothing. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. See CSV import rules |
+| POST | `/api/transaction/import/csv` | 10/min | ✓ | Bulk CSV import; `multipart/form-data`, field: `files`, up to 10 files, max 5 MB each. 413 when the upload is over 15 MB in total, 411 when it does not state its size, 400 when one file has over 20,000 rows or a row over 64 KB; nothing is saved in any of these cases. Blank rows are skipped and count towards nothing. An optional per-row `Timezone` column wins when it names a real zone, otherwise the row falls back to the request's `userTimezone` — never to UTC, which would move the row to a different calendar day. Accepts this app's own export, title block and `Date & Time` header included. Returns `{ files[], totalSuccess, totalSkipped, totalFailed }`, each file with `total`, `success`, `skipped`, `failed` and up to 100 `errors`. 409 while the same user's earlier import still runs. An optional `columns` field holds a JSON list with one entry per file: the columns from the preview below, or `null` for a file with the names in the table below. 400 when an entry is not valid or leaves a question open. See CSV import rules |
+| POST | `/api/transaction/import/csv/preview` | 40/min | ✓ | Reads one CSV the way the import would and saves nothing; `multipart/form-data`, field: `file`, with the same limits. Without `columns` it answers with a first guess. Returns `names`, `sample`, `columns`, `questions` (what the file leaves open, each with an example and what it becomes for every answer), `missing`, `categories`, and once nothing is missing `ready`, `failed`, the first `rows` and `errors`, and the count and totals of `income` and `expense` |
 | GET | `/api/transaction/category` | 60/min | ✓ | List categories; query: `?search=X&type=income\|expense&sort=recent&tz=<IANA>`. `sort=recent` puts categories used today (in `tz`) first, then ranks by use over the last 90 days with a 14-day half-life, ties by name; unused categories follow in default order. One aggregate on the `(user, type, time)` index |
 | GET | `/api/transaction/category/suggestions` | 60/min | ✓ | Smart category suggestions based on time of day and the last 180 days |
 | GET | `/api/transaction/descriptions` | 60/min | ✓ | The user's own past descriptions, for the add form. Returns `{ descriptions: [{ description, category, type }] }`, newest first within each type. Reads the latest 500 entries of each type on the `(user, type, time)` index and sends at most 200 per type. Upper and lower case count as the same description; `category` is the one used most often with it, the newest on a tie. Takes no search text on purpose, see Past entries on the Add form |
@@ -2059,8 +2064,22 @@ column names, so the preamble `GET /api/profile/export` writes does not become t
 - **A row without a `Timezone` or `Currency` is matched with the values it is read with**, the browser's zone and the preferred currency, so the same file is not recognised after either one changes. A row timed inside the hour that repeats when clocks go back may not be recognised either.
 - **Older imports read `credit` as an expense.** Those entries are still stored as expenses, so importing the same file again adds the rows as income instead of recognising them. Delete the old entries first.
 - **Each batch of 100 rows and its balance change are saved together** through `withOptionalTransaction`. A row the database refuses undoes its batch, which is then saved again without that row. After an import that did not finish, importing the file again adds only what is missing.
+- **One reader for every file, `helpers/csvReader.ts`.** A quote opens a quoted cell only at the start of the cell, so `TV 24" LG` is text. A quote that does not close where its cell ends refuses the file and names the row. A file with more broken UTF-8 letters than whole ones is read as Windows-1252; `lib/csvPreview.js#csvDecode` does the same in the browser.
 - A row the database refuses gets one plain sentence; the original error goes to the log. An error repeats at most 40 characters of a cell.
 - One import per user at a time, held in the backend process.
+
+**Files with other column names** go through `helpers/csvColumns.ts`, for the preview and the import alike, so what the user confirms is what is saved.
+
+- Columns are known by position, never by name, because a name in a file is untrusted and can appear twice.
+- The app guesses from the header and proves the guess with the cells. What it cannot prove, it asks: the date order when every date fits two, `1.234` when no other amount settles it, what a minus sign means, rows with no CR or DB, a year the dates leave out, and which currency a plain `$` is. An answer counts only while the file leaves that question open.
+- Only a row that can be saved proves anything, so a total under the table cannot settle how amounts are written.
+- Dates without a year take it from a period above the table (`Periode : 01/12/2026 - 31/12/2026`), only when that places every row and no other period disagrees.
+- A row with more cells than the header is refused, because a comma inside an amount splits it. A separator at the end of every row is fine.
+- Everything beside an amount must be understood (a sign, CR or DB, a known currency), otherwise the row is refused.
+- A row with only a date counts as already saved when an entry has the same local day, so another browser zone adds nothing twice.
+- A row that contradicts the rest is refused with a reason: money in both columns, a sign unlike the other rows, letters that disagree with their column.
+- A row without a category takes the one used most often with the same description, otherwise the category the user picked for money out or money in.
+- `lib/csvPreview.js#hasKnownColumns` decides whether the picker opens. It must accept only names `readImportRow` reads; a wrong "no" just opens the picker.
 
 ### Goals
 
@@ -2126,7 +2145,7 @@ The dashboard's edit form sets one entry's project through these two calls, befo
 | POST | `/api/ai/answer` | 60/min | ✓ | Body: `filter`, `tz`. The same answer for a filter the user corrected. No AI, no daily limit |
 | POST | `/api/ai/category` | 30/min | ✓ | Body: `description` (up to 500 characters), `type`. `{ category, byAi }`, where `category` is one of the user's own or null. Known words answer without AI. Every AI refusal or failure is a 200 with null |
 
-**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field. Enter asks, Shift + Enter starts a new line, and an example is asked on the first tap, so it uses a question.
+**Ask your money a question** (`services/ai/question.ts`, `helpers/ledgerAnswer.js`, `controllers/ai.js`). The model turns a question into a filter: measure, type, categories, words, period and an optional second period. The app checks the filter, reads the ledger and does the maths, so an amount cannot be invented. When a question is only about salary, gifts, a car or a motorcycle, `services/ai/namedCategories.ts` adds the matching categories of the user that the model left out; any other word in the question leaves the model's choice alone. The field sits on Insights; people who turned it on also get a link on the dashboard, `/insights#ask-question`, which puts the cursor in the field. Enter asks, Shift + Enter starts a new line, and an example is asked on the first tap, so it uses a question.
 
 - **Naming.** The app calls these features Finan AI. The forecasts, alerts and trends in Insights are calculated in `services/ml`, are called smart and never AI, and work with it off.
 - **Consent and data.** One switch in Settings covers every Finan AI feature. Nothing is sent until `Preference.aiQuestions` is on. When a feature starts sending something new, the card in Settings and the privacy page must say it. A request holds the question, the user's category names and today's date. No entry, description or amount. `hidePrivate` hides email addresses and numbers of seven digits or more, but keeps dates. Nothing about a question is stored or logged.

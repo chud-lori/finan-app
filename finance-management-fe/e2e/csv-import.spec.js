@@ -20,7 +20,7 @@ const importWith = async (page, result) => {
   });
   await page.goto('/profile');
   await page.locator('input[type=file]').setInputFiles({
-    name: 'march.csv', mimeType: 'text/csv', buffer: Buffer.from('Description,Amount\nCoffee,4'),
+    name: 'march.csv', mimeType: 'text/csv', buffer: Buffer.from('Description,Amount,Type,Category,Date\nCoffee,4,expense,food,2026-03-02'),
   });
   await page.getByRole('button', { name: /^Import/ }).last().click();
 };
@@ -33,6 +33,7 @@ test('says how many rows were already there', async ({ page }) => {
   await expect(page.getByText('6 rows were already in your transactions, so nothing was added twice.')).toBeVisible();
   await expect(page.getByText('Skipped', { exact: true })).toBeVisible();
   await expect(page.getByText('Rows with errors')).toBeVisible();
+  await expect(page.locator('[data-toasts]').getByText('5 entries imported')).toBeVisible();
 });
 
 test('says so when the whole file was already there', async ({ page }) => {

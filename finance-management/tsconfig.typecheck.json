@@ -34,6 +34,8 @@
     "helpers/savingsCategories.ts",
     "helpers/insightDismissals.ts",
     "helpers/seedDefaultCategories.ts",
+    "helpers/csvColumns.ts",
+    "helpers/csvReader.ts",
     "helpers/categoryClassifier.ts",
     "helpers/cache.js",
     "helpers/seasonalRadar.ts",
@@ -46,6 +48,7 @@
     "services/ai/client.ts",
     "services/ai/question.ts",
     "services/ai/entryCategory.ts",
+    "services/ai/namedCategories.ts",
 
     "services/ml/index.ts",
     "services/ml/keywords.ts",

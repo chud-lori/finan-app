@@ -1,8 +1,6 @@
 const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const escapeRegex = require('../helpers/escapeRegex');
-const { Readable } = require('stream');
-const csv = require('csv-parser');
 const Balance = require('../models/balance.model');
 const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
@@ -20,6 +18,19 @@ const { seedDefaultCategories } = require('../helpers/seedDefaultCategories');
 const { toCents } = require('../helpers/toCents');
 const { track } = require('../helpers/backgroundJobs');
 const withOptionalTransaction = require('../helpers/withOptionalTransaction');
+const {
+    INCOME_WORDS,
+    EXPENSE_WORDS,
+    MAX_COLUMNS,
+    tableRows,
+    holdsRow,
+    findTable,
+    guessColumns,
+    checkColumns,
+    planColumns,
+    readPlannedRow,
+} = require('../helpers/csvColumns');
+const { MAX_ROW_BYTES, csvText, readCells } = require('../helpers/csvReader');
 const NetWorth = require('../models/netWorth.model');
 const path = require('path');
 const fs = require('fs');
@@ -820,14 +831,11 @@ const getPastDescriptions = async (req, res, next) => {
     }
 }
 
-// Our own export opens with a title block, and csv-parser takes line 1 as the header,
+// Our own export opens with a title block, and line 1 is taken as the header,
 // so the real header has to be found before parsing or every column key is wrong.
 const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
 
 const MAX_IMPORT_ROWS = 20_000;
-const MAX_ROW_BYTES = 64 * 1024;
-// Larger pieces were no faster and doubled peak memory on a file of blank lines.
-const PIECE_LENGTH = 4 * 1024;
 
 const stripPreamble = (text) => {
     // Lines and their line breaks take turns, so what comes before the header can be measured.
@@ -850,40 +858,55 @@ const pushError = (results, message) => {
     else results.errorsOmitted = (results.errorsOmitted || 0) + 1;
 };
 
-// Cuts only at line breaks: csv-parser misreads a doubled quote that falls across two pieces.
-const inPieces = function* (text) {
-    const lineBreak = /\n|\r(?!\n)/g;
-    let start = 0;
-    while (start < text.length) {
-        lineBreak.lastIndex = start + PIECE_LENGTH;
-        const end = lineBreak.exec(text) ? lineBreak.lastIndex : text.length;
-        yield text.slice(start, end);
-        start = end;
-    }
-};
-
 const refuseFile = (file, problem) =>
     Object.assign(new Error(`"${file.originalname}" ${problem} Nothing was imported.`), { statusCode: 400 });
 
 const isBlank = (row) => Object.values(row).every((cell) => !cell.trim());
 
+// Rows keyed by the names in the header. A cell past the last name keeps its place as its name.
+const namedRows = function* (text) {
+    let names;
+    for (const cells of readCells(text)) {
+        if (names) {
+            const row = {};
+            cells.forEach((cell, i) => {
+                const name = names[i] ?? `_${i}`;
+                if (!UNSAFE_NAMES.has(name)) row[name] = cell;
+            });
+            yield row;
+        }
+        names ??= cells;
+    }
+};
+const UNSAFE_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Other requests get a turn this often, whether a file has millions of blank lines or a few enormous ones.
+const TURN_MS = 20;
+
 // Yields each row with its number in the file. Blank rows are left out but still numbered.
-const readCsvRows = async function* (file) {
-    // csv-parser turns a whole piece into rows before handing over the first, so pieces keep the row limit effective.
-    const parser = Readable.from(inPieces(stripPreamble(file.buffer.toString('utf8')))).pipe(csv({ maxRowBytes: MAX_ROW_BYTES }));
+// With a table from findTable, a row is a list of cells instead of being keyed by name.
+const readCsvRows = async function* (file, table) {
+    const rows = table ? tableRows(file.buffer, table) : namedRows(stripPreamble(csvText(file.buffer)));
+    const badQuote = (row) => refuseFile(file, `has a quote mark in row ${row} that does not close where its cell ends.`);
     let count = 0;
-    let rowNum = 1; // the header
+    let rowNum = table && !table.hasHeader ? 0 : 1; // the header
+    let turnStart = performance.now();
     try {
-        for await (const row of parser) {
+        for (const row of rows) {
             rowNum++;
-            // A file of blank lines has millions, so other requests get a turn.
-            if (rowNum % MAX_IMPORT_ROWS === 0) await new Promise(resolve => setImmediate(resolve));
+            if (performance.now() - turnStart > TURN_MS) {
+                await new Promise(resolve => setImmediate(resolve));
+                turnStart = performance.now();
+            }
             if (isBlank(row)) continue;
+            if (table && holdsRow(row, table)) throw badQuote(rowNum);
             if (++count > MAX_IMPORT_ROWS) break;
             yield { row, rowNum };
         }
     } catch (err) {
-        logger.warn(`Import CSV: could not read a file: ${err.message}`);
+        if (err.reason === 'quote') throw badQuote(rowNum + 1);
+        if (err.reason !== 'long') throw err;
+        logger.warn('Import CSV: a row is too long');
         throw refuseFile(file, `has a row over ${MAX_ROW_BYTES / 1024} KB, which is too long to read. A missing closing quote can cause this.`);
     }
     if (count > MAX_IMPORT_ROWS) {
@@ -922,10 +945,6 @@ const parseAmount = (str) => {
 
 // Larger chunks were barely faster and held enough documents at once to raise peak memory.
 const IMPORT_CHUNK_SIZE = 100;
-
-// Bank words read from the account holder's side: credit is money in, debit is money out.
-const INCOME_WORDS = new Set(['income', 'credit', 'cr', 'in', 'deposit', 'pemasukan', 'pendapatan', 'kredit', 'masuk', 'uang masuk', 'dana masuk']);
-const EXPENSE_WORDS = new Set(['', 'expense', 'expenses', 'debit', 'dr', 'db', 'out', 'withdraw', 'withdrawal', 'purchase', 'spending', 'pengeluaran', 'debet', 'keluar', 'uang keluar', 'dana keluar']);
 
 const importedType = (raw) => {
     const word = raw.toLowerCase();
@@ -994,8 +1013,15 @@ const entryKey = ({ time, amount, currency, type, description }) => {
     return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
 };
 
+// A bank row with only a date is saved at midnight in the zone of the browser, so its day is compared and not its second.
+const bankEntryKey = (entry, timezone) => {
+    const local = moment.tz(entry.time, validTz(timezone));
+    const isMidnight = local.valueOf() === local.clone().startOf('day').valueOf();
+    return isMidnight ? entryKey({ ...entry, time: new Date(Date.UTC(local.year(), local.month(), local.date())) }) + '|day' : entryKey(entry);
+};
+
 // How many times each entry is already in the ledger, over the dates the rows cover.
-const countLedgerEntries = async (userId, rows) => {
+const countLedgerEntries = async (userId, rows, keyOf, margin) => {
     const counts = new Map();
     let first = Infinity;
     let last = -Infinity;
@@ -1006,12 +1032,12 @@ const countLedgerEntries = async (userId, rows) => {
     }
     if (first > last) return counts;
 
-    const range = { $gte: new Date(first * 1000), $lt: new Date((last + 1) * 1000) };
-    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description -_id').lean()
+    const range = { $gte: new Date(first * 1000 - margin), $lt: new Date((last + 1) * 1000 + margin) };
+    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description transaction_timezone -_id').lean()
         // The default batch of 1000 raised peak memory by about 200 MB on a large ledger.
         .cursor({ batchSize: 100 });
     for await (const entry of saved) {
-        const key = entryKey(entry);
+        const key = keyOf(entry, entry.transaction_timezone);
         counts.set(key, (counts.get(key) || 0) + 1);
     }
     return counts;
@@ -1060,6 +1086,101 @@ const saveBatch = async (userId, docs) => {
     return refused;
 };
 
+const badRequest = (message) => Object.assign(new Error(message), { statusCode: 400 });
+
+// A row with no usable Timezone or Currency takes the browser's zone and the user's preferred currency.
+const importFallbacks = async (userId, userTimezone) => {
+    // moment.tz accepts an unknown zone name and silently ignores it, so the string must be checked here.
+    if (userTimezone !== undefined && !moment.tz.zone(userTimezone)) throw badRequest('Invalid userTimezone');
+    const prefs = await Preference.findOne({ user: userId }).lean();
+    return {
+        fallbackTz: validTz(userTimezone),
+        fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
+        storedCategories: new Set(await Category.distinct('name', { user: userId })),
+    };
+};
+
+// A file with columns the user picks: a row without a category takes the one used before with that description.
+const pickedFallbacks = async (userId, fallbacks) => {
+    const past = (await Promise.all(['income', 'expense'].map(type => pastDescriptions(userId, type)))).flat();
+    return {
+        ...fallbacks,
+        pastCategories: new Map(past.filter(({ category }) => fallbacks.storedCategories.has(category))
+            .map(({ type, description, category }) => [`${type}|${description.trim().toLowerCase()}`, category])),
+    };
+};
+
+const parseJsonField = (text) => {
+    try {
+        return JSON.parse(text);
+    } catch {
+        throw badRequest('Invalid columns');
+    }
+};
+
+const openTable = (file) => {
+    const table = findTable(file.buffer);
+    if (!table) throw refuseFile(file, 'does not look like a table with columns.');
+    if (table.names.length > MAX_COLUMNS) throw refuseFile(file, `has more than ${MAX_COLUMNS} columns.`);
+    return table;
+};
+
+const planFile = async (file, table, picked, fallbacks) => {
+    const columns = checkColumns(picked, table.names.length);
+    if (!columns) throw badRequest('Invalid columns');
+    return planColumns(() => readCsvRows(file, table), columns, table, fallbacks);
+};
+
+const PREVIEW_ROWS = 5;
+const PREVIEW_ERRORS = 3;
+const USUAL_INCOME_CATEGORY = 'other income';
+
+// Reads a file the way importCsv would and saves nothing.
+const previewCsv = async (req, res, next) => {
+    try {
+        const { file } = req;
+        if (!file) throw badRequest('No CSV file uploaded');
+        const fallbacks = await pickedFallbacks(req.user.id, await importFallbacks(req.user.id, req.body.userTimezone));
+        const table = openTable(file);
+        const picked = req.body.columns === undefined
+            ? { ...guessColumns(table), incomeCategory: fallbacks.storedCategories.has(USUAL_INCOME_CATEGORY) ? USUAL_INCOME_CATEGORY : null }
+            : parseJsonField(req.body.columns);
+        const plan = await planFile(file, table, picked, fallbacks);
+
+        const result = { ready: 0, failed: 0, rows: [], errors: [], income: { count: 0, totals: {} }, expense: { count: 0, totals: {} } };
+        if (plan.missing.length === 0) {
+            for await (const { row, rowNum } of readCsvRows(file, table)) {
+                const entry = readPlannedRow(row, rowNum, plan, fallbacks);
+                if (entry.error) {
+                    result.failed++;
+                    if (result.errors.length < PREVIEW_ERRORS) result.errors.push(`Row ${entry.rowNum}: ${entry.error}`);
+                    continue;
+                }
+                const { type, day, description, amount, currency, category } = entry;
+                const side = result[type];
+                // Past the first few, only the first of each type, so both directions can be checked.
+                if (result.rows.length < PREVIEW_ROWS || side.count === 0) result.rows.push({ rowNum, type, day, description, amount, currency, category });
+                result.ready++;
+                side.count++;
+                side.totals[currency] = toCents((side.totals[currency] || 0) + amount);
+            }
+        }
+
+        const { columns, questions, missing, needsCategory } = plan;
+        const categories = needsCategory
+            ? await Category.find({ user: req.user.id }).select('name type -_id').sort({ name: 1 }).lean()
+            : [];
+        res.status(200).json(BaseResponseDTO.success('CSV preview', {
+            names: table.names,
+            sample: table.sample.slice(0, 3).map(cells => cells.map(cell => cell.slice(0, 80))),
+            columns, questions, missing, needsCategory, categories, ...result,
+        }));
+    } catch (error) {
+        if (error.statusCode === 400) return res.status(400).json(BaseResponseDTO.error(error.message));
+        fail(res, error);
+    }
+};
+
 // shortcut: held in this process, move it to the database if a second backend instance is ever added.
 const importsRunning = new Set();
 
@@ -1082,18 +1203,11 @@ const importCsv = async (req, res, next) => {
             return res.status(404).json(BaseResponseDTO.error('User balance not found'));
         }
 
-        // moment.tz accepts an unknown zone name and silently ignores it, so the string must be checked here.
-        if (req.body.userTimezone !== undefined && !moment.tz.zone(req.body.userTimezone)) {
-            return res.status(400).json(BaseResponseDTO.error('Invalid userTimezone'));
-        }
-
-        // A row with no usable Timezone or Currency takes the browser's zone and the user's preferred currency.
-        const prefs = await Preference.findOne({ user: user.id }).lean();
-        const fallbacks = {
-            fallbackTz: validTz(req.body.userTimezone),
-            fallbackCurrency: (prefs?.currency || 'IDR').toLowerCase(),
-            storedCategories: new Set(await Category.distinct('name', { user: user.id })),
-        };
+        const fallbacks = await importFallbacks(user.id, req.body.userTimezone);
+        // One entry per file: the columns the user picked, or null for a file with the app's own names.
+        const picks = req.body.columns === undefined ? files.map(() => null) : parseJsonField(req.body.columns);
+        if (!Array.isArray(picks) || picks.length !== files.length) throw badRequest('Invalid columns');
+        const pickedOptions = picks.some(Boolean) && await pickedFallbacks(user.id, fallbacks);
         // Track which yearMonths were affected so we can refresh their snapshots
         const affectedMonths = new Map(); // 'YYYY-MM' -> tz used for that month
 
@@ -1133,10 +1247,10 @@ const importCsv = async (req, res, next) => {
         };
 
         // Reports in file order, so counts and errors read as if rows were saved one by one.
-        const importBatch = async (rows, inLedger, results) => {
+        const importBatch = async (rows, inLedger, keyOf, results) => {
             for (const row of rows) {
                 if (row.error) continue;
-                const key = entryKey(row);
+                const key = keyOf(row, row.timezone);
                 const held = inLedger.get(key) || 0;
                 if (held > 0) {
                     inLedger.set(key, held - 1);
@@ -1171,25 +1285,36 @@ const importCsv = async (req, res, next) => {
 
         try {
             // Read once without keeping anything, so a file that is refused leaves the others unsaved too.
-            for (const file of files) {
-                for await (const _row of readCsvRows(file));
+            const sources = [];
+            for (const [i, file] of files.entries()) {
+                if (picks[i] === null) {
+                    for await (const _row of readCsvRows(file));
+                    sources.push({ file, readRow: (row, rowNum) => readImportRow(row, rowNum, fallbacks) });
+                    continue;
+                }
+                const table = openTable(file);
+                const plan = await planFile(file, table, picks[i], fallbacks);
+                if (plan.missing.length > 0) throw refuseFile(file, 'still needs some choices about its columns.');
+                sources.push({ file, table, readRow: (row, rowNum) => readPlannedRow(row, rowNum, plan, pickedOptions) });
             }
 
-            for (const file of files) {
+            for (const { file, table, readRow } of sources) {
                 const rows = [];
-                for await (const { row, rowNum } of readCsvRows(file)) {
+                for await (const { row, rowNum } of readCsvRows(file, table)) {
                     // Reading dates is slow, so other requests get a turn between batches.
                     if (rows.length % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
                     try {
-                        rows.push(readImportRow(row, rowNum, fallbacks));
+                        rows.push(readRow(row, rowNum));
                     } catch (rowErr) {
                         rows.push({ rowNum, error: rowErr.message });
                     }
                 }
                 const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
-                const inLedger = await countLedgerEntries(user.id, rows);
-                while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, results);
+                const keyOf = table ? bankEntryKey : entryKey;
+                // Zones are up to 26 hours apart.
+                const inLedger = await countLedgerEntries(user.id, rows, keyOf, table ? 2 * DAY_MS : 0);
+                while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, keyOf, results);
                 fileResults.push(results);
             }
         } finally {
@@ -1234,4 +1359,5 @@ module.exports = {
     patchTransaction,
     getRecommendation,
     importCsv,
+    previewCsv,
 };
