@@ -1,8 +1,6 @@
 const moment = require('moment-timezone');
 const mongoose = require('mongoose');
 const escapeRegex = require('../helpers/escapeRegex');
-const { Readable } = require('stream');
-const csv = require('csv-parser');
 const Balance = require('../models/balance.model');
 const Transaction = require('../models/transaction.model');
 const Category = require('../models/category.model');
@@ -24,14 +22,15 @@ const {
     INCOME_WORDS,
     EXPENSE_WORDS,
     MAX_COLUMNS,
-    csvText,
-    tableText,
+    tableRows,
+    holdsRow,
     findTable,
     guessColumns,
     checkColumns,
     planColumns,
     readPlannedRow,
 } = require('../helpers/csvColumns');
+const { MAX_ROW_BYTES, csvText, readCells } = require('../helpers/csvReader');
 const NetWorth = require('../models/netWorth.model');
 const path = require('path');
 const fs = require('fs');
@@ -832,14 +831,11 @@ const getPastDescriptions = async (req, res, next) => {
     }
 }
 
-// Our own export opens with a title block, and csv-parser takes line 1 as the header,
+// Our own export opens with a title block, and line 1 is taken as the header,
 // so the real header has to be found before parsing or every column key is wrong.
 const HEADER_HINTS = ['description', 'title', 'amount', 'type', 'category'];
 
 const MAX_IMPORT_ROWS = 20_000;
-const MAX_ROW_BYTES = 64 * 1024;
-// Larger pieces were no faster and doubled peak memory on a file of blank lines.
-const PIECE_LENGTH = 4 * 1024;
 
 const stripPreamble = (text) => {
     // Lines and their line breaks take turns, so what comes before the header can be measured.
@@ -862,43 +858,55 @@ const pushError = (results, message) => {
     else results.errorsOmitted = (results.errorsOmitted || 0) + 1;
 };
 
-// Cuts only at line breaks: csv-parser misreads a doubled quote that falls across two pieces.
-const inPieces = function* (text) {
-    const lineBreak = /\n|\r(?!\n)/g;
-    let start = 0;
-    while (start < text.length) {
-        lineBreak.lastIndex = start + PIECE_LENGTH;
-        const end = lineBreak.exec(text) ? lineBreak.lastIndex : text.length;
-        yield text.slice(start, end);
-        start = end;
-    }
-};
-
 const refuseFile = (file, problem) =>
     Object.assign(new Error(`"${file.originalname}" ${problem} Nothing was imported.`), { statusCode: 400 });
 
 const isBlank = (row) => Object.values(row).every((cell) => !cell.trim());
 
+// Rows keyed by the names in the header. A cell past the last name keeps its place as its name.
+const namedRows = function* (text) {
+    let names;
+    for (const cells of readCells(text)) {
+        if (names) {
+            const row = {};
+            cells.forEach((cell, i) => {
+                const name = names[i] ?? `_${i}`;
+                if (!UNSAFE_NAMES.has(name)) row[name] = cell;
+            });
+            yield row;
+        }
+        names ??= cells;
+    }
+};
+const UNSAFE_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+// Other requests get a turn this often, whether a file has millions of blank lines or a few enormous ones.
+const TURN_MS = 20;
+
 // Yields each row with its number in the file. Blank rows are left out but still numbered.
-// With a table from findTable, the cells of a row are keyed by position instead of by name.
+// With a table from findTable, a row is a list of cells instead of being keyed by name.
 const readCsvRows = async function* (file, table) {
-    const text = table ? tableText(file.buffer, table.start) : stripPreamble(csvText(file.buffer));
-    const byPosition = table && { headers: false, separator: table.separator };
-    // csv-parser turns a whole piece into rows before handing over the first, so pieces keep the row limit effective.
-    const parser = Readable.from(inPieces(text)).pipe(csv({ maxRowBytes: MAX_ROW_BYTES, ...byPosition }));
+    const rows = table ? tableRows(file.buffer, table) : namedRows(stripPreamble(csvText(file.buffer)));
+    const badQuote = (row) => refuseFile(file, `has a quote mark in row ${row} that does not close where its cell ends.`);
     let count = 0;
     let rowNum = table && !table.hasHeader ? 0 : 1; // the header
+    let turnStart = performance.now();
     try {
-        for await (const row of parser) {
+        for (const row of rows) {
             rowNum++;
-            // A file of blank lines has millions, so other requests get a turn.
-            if (rowNum % MAX_IMPORT_ROWS === 0) await new Promise(resolve => setImmediate(resolve));
+            if (performance.now() - turnStart > TURN_MS) {
+                await new Promise(resolve => setImmediate(resolve));
+                turnStart = performance.now();
+            }
             if (isBlank(row)) continue;
+            if (table && holdsRow(row, table.separator)) throw badQuote(rowNum);
             if (++count > MAX_IMPORT_ROWS) break;
             yield { row, rowNum };
         }
     } catch (err) {
-        logger.warn(`Import CSV: could not read a file: ${err.message}`);
+        if (err.reason === 'quote') throw badQuote(rowNum + 1);
+        if (err.reason !== 'long') throw err;
+        logger.warn('Import CSV: a row is too long');
         throw refuseFile(file, `has a row over ${MAX_ROW_BYTES / 1024} KB, which is too long to read. A missing closing quote can cause this.`);
     }
     if (count > MAX_IMPORT_ROWS) {
@@ -1005,8 +1013,15 @@ const entryKey = ({ time, amount, currency, type, description }) => {
     return `${wholeSecond(time)}|${amount}|${currency?.toLowerCase()}|${type}|${text}`;
 };
 
+// A bank row with only a date is saved at midnight in the zone of the browser, so its day is compared and not its second.
+const bankEntryKey = (entry, timezone) => {
+    const local = moment.tz(entry.time, validTz(timezone));
+    const isMidnight = local.valueOf() === local.clone().startOf('day').valueOf();
+    return isMidnight ? entryKey({ ...entry, time: new Date(Date.UTC(local.year(), local.month(), local.date())) }) + '|day' : entryKey(entry);
+};
+
 // How many times each entry is already in the ledger, over the dates the rows cover.
-const countLedgerEntries = async (userId, rows) => {
+const countLedgerEntries = async (userId, rows, keyOf, margin) => {
     const counts = new Map();
     let first = Infinity;
     let last = -Infinity;
@@ -1017,12 +1032,12 @@ const countLedgerEntries = async (userId, rows) => {
     }
     if (first > last) return counts;
 
-    const range = { $gte: new Date(first * 1000), $lt: new Date((last + 1) * 1000) };
-    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description -_id').lean()
+    const range = { $gte: new Date(first * 1000 - margin), $lt: new Date((last + 1) * 1000 + margin) };
+    const saved = Transaction.find({ user: userId, time: range }).select('time amount currency type description transaction_timezone -_id').lean()
         // The default batch of 1000 raised peak memory by about 200 MB on a large ledger.
         .cursor({ batchSize: 100 });
     for await (const entry of saved) {
-        const key = entryKey(entry);
+        const key = keyOf(entry, entry.transaction_timezone);
         counts.set(key, (counts.get(key) || 0) + 1);
     }
     return counts;
@@ -1110,10 +1125,10 @@ const openTable = (file) => {
     return table;
 };
 
-const planFile = async (file, table, picked, { storedCategories }) => {
+const planFile = async (file, table, picked, fallbacks) => {
     const columns = checkColumns(picked, table.names.length);
     if (!columns) throw badRequest('Invalid columns');
-    return planColumns(readCsvRows(file, table), columns, storedCategories);
+    return planColumns(() => readCsvRows(file, table), columns, table, fallbacks);
 };
 
 const PREVIEW_ROWS = 5;
@@ -1135,7 +1150,6 @@ const previewCsv = async (req, res, next) => {
         const result = { ready: 0, failed: 0, rows: [], errors: [], income: { count: 0, totals: {} }, expense: { count: 0, totals: {} } };
         if (plan.missing.length === 0) {
             for await (const { row, rowNum } of readCsvRows(file, table)) {
-                if (rowNum % IMPORT_CHUNK_SIZE === 0) await new Promise(resolve => setImmediate(resolve));
                 const entry = readPlannedRow(row, rowNum, plan, fallbacks);
                 if (entry.error) {
                     result.failed++;
@@ -1233,10 +1247,10 @@ const importCsv = async (req, res, next) => {
         };
 
         // Reports in file order, so counts and errors read as if rows were saved one by one.
-        const importBatch = async (rows, inLedger, results) => {
+        const importBatch = async (rows, inLedger, keyOf, results) => {
             for (const row of rows) {
                 if (row.error) continue;
-                const key = entryKey(row);
+                const key = keyOf(row, row.timezone);
                 const held = inLedger.get(key) || 0;
                 if (held > 0) {
                     inLedger.set(key, held - 1);
@@ -1297,8 +1311,10 @@ const importCsv = async (req, res, next) => {
                 }
                 const results = { filename: file.originalname, total: rows.length, success: 0, skipped: 0, failed: 0, errors: [], errorsOmitted: 0 };
 
-                const inLedger = await countLedgerEntries(user.id, rows);
-                while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, results);
+                const keyOf = table ? bankEntryKey : entryKey;
+                // Zones are up to 26 hours apart.
+                const inLedger = await countLedgerEntries(user.id, rows, keyOf, table ? 2 * DAY_MS : 0);
+                while (rows.length > 0) await importBatch(rows.splice(0, IMPORT_CHUNK_SIZE), inLedger, keyOf, results);
                 fileResults.push(results);
             }
         } finally {
