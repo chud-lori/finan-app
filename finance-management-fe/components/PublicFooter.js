@@ -4,10 +4,10 @@ import { DEVELOPER_URL, PUBLIC_PAGES } from '@/lib/site';
 
 const FOOTER_LINKS = {
   Product: [
-    { label: 'Features',       href: '/#features' },
-    { label: 'Planning Tools', href: '/#tools' },
-    { label: 'How it works',   href: '/#how' },
-    { label: 'Dashboard',      href: '/dashboard' },
+    { label: 'Insights',  href: '/#insights' },
+    { label: 'Features',  href: '/#features' },
+    { label: 'Planning',  href: '/#planning' },
+    { label: 'Dashboard', href: '/dashboard' },
   ],
   Account: [
     { label: 'Sign in',        href: '/login' },
@@ -17,10 +17,10 @@ const FOOTER_LINKS = {
   Legal: PUBLIC_PAGES.slice(3),
 };
 
-export default function PublicFooter() {
+export default function PublicFooter({ wrap = 'max-w-6xl mx-auto px-4 sm:px-6' }) {
   return (
     <footer className="bg-teal-950">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10">
+      <div className={`${wrap} pt-12 pb-10`}>
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-10">
           <div className="col-span-2">
             <div className="mb-4">
@@ -29,7 +29,7 @@ export default function PublicFooter() {
               </Link>
             </div>
             <p className="text-sm leading-relaxed text-gray-400 max-w-xs mb-3">
-              A free personal finance tracker built to help you take full control of your money, without complexity, ads, or paywalls.
+              A free personal finance app that helps you understand your money.
             </p>
             <p className="text-sm leading-relaxed text-gray-400 max-w-xs">
               Planning tools, multi-currency support, smart insights, optional AI, CSV import/export. Free forever.
@@ -50,8 +50,8 @@ export default function PublicFooter() {
           ))}
         </div>
       </div>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6"><div className="border-t border-teal-900" /></div>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div className={wrap}><div className="border-t border-teal-900" /></div>
+      <div className={`${wrap} py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}>
         <div className="flex items-center gap-4 text-xs text-gray-400">
           <span>© {new Date().getFullYear()} Finan App</span>
         </div>

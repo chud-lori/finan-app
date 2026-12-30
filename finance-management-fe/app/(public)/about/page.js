@@ -23,17 +23,17 @@ export default function AboutPage() {
         intro="Finan is a free web app for keeping track of your own money. You record what comes in and what goes out, and it helps you see what those numbers mean." />
 
       <div className="mt-16 sm:mt-24 grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-16">
-        <Reveal variant="soft">
+        <Reveal>
           <h2 className="mb-4 text-2xl font-bold tracking-tight text-gray-900">Why it exists</h2>
           <div className="doc-text">
             <p>A list of transactions tells you what you spent. It does not tell you if that is normal for you, which bill is due next, or how much you can still spend this week.</p>
             <p>Finan answers those questions from your own history. When it points something out, it shows the amount behind it. When there is not enough data to say something useful, it says nothing.</p>
           </div>
         </Reveal>
-        <Reveal variant="soft" delay="80ms"><LandingInsightMotion /></Reveal>
+        <Reveal delay="80ms"><LandingInsightMotion /></Reveal>
       </div>
 
-      <Reveal variant="soft" className="mt-16 sm:mt-24">
+      <Reveal className="mt-16 sm:mt-24">
         <h2 className="mb-6 text-2xl font-bold tracking-tight text-gray-900">What you can do with it</h2>
         <dl className="grid gap-x-16 sm:grid-cols-2">
           {DOES.map(([name, text]) => (
@@ -45,7 +45,7 @@ export default function AboutPage() {
         </dl>
       </Reveal>
 
-      <Reveal variant="soft" className="mt-12 sm:mt-20 max-w-2xl">
+      <Reveal className="mt-12 sm:mt-20 max-w-2xl">
         <h2 className="mb-4 text-2xl font-bold tracking-tight text-gray-900">Who makes it</h2>
         <div className="doc-text">
           <p>Finan is made and run by one independent developer, <Developer />. It is free, shows no ads and does not sell your data.</p>
@@ -53,7 +53,7 @@ export default function AboutPage() {
         </div>
       </Reveal>
 
-      <Reveal variant="soft" className="mt-16 sm:mt-24">
+      <Reveal className="mt-16 sm:mt-24">
         <NextLinks items={[
           { href: '/help', title: 'Help and FAQ', text: 'How to start, import, export and more.' },
           { href: '/security', title: 'Security', text: 'How your account and records are protected.' },

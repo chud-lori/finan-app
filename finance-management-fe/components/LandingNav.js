@@ -5,9 +5,9 @@ import Link from 'next/link';
 import Image from 'next/image';
 import useEscape from '@/components/useEscape';
 
-const LINKS = [['/#features', 'Features'], ['/#tools', 'Tools'], ['/#how', 'How it works'], ['/about', 'About'], ['/help', 'Help']];
+const LINKS = [['/#insights', 'Insights'], ['/#features', 'Features'], ['/#planning', 'Planning'], ['/about', 'About'], ['/help', 'Help']];
 
-export default function LandingNav() {
+export default function LandingNav({ wrap = 'max-w-6xl mx-auto px-4 sm:px-6' }) {
   const pathname = usePathname();
   const menuButton = useRef(null);
   const [loggedIn, setLoggedIn] = useState(false);
@@ -22,7 +22,7 @@ export default function LandingNav() {
   return (
     <>
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-gray-100">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+        <div className={`${wrap} h-14 flex items-center justify-between`}>
           <Link href={loggedIn ? '/dashboard' : '/'} className="flex min-h-11 items-center">
             <Image src="/logo.png" alt="Finan App" width={120} height={64} className="h-8 w-auto" priority />
           </Link>
@@ -41,7 +41,7 @@ export default function LandingNav() {
           <div className="hidden md:flex items-center gap-2">
             {loggedIn ? (
               <Link href="/dashboard"
-                className="px-4 py-1.5 rounded-xl text-sm font-semibold btn-cta text-white shadow-sm shadow-teal-300/30 hover:shadow-md hover:shadow-teal-300/50 active:scale-95 transition-all">
+                className="px-4 py-1.5 rounded-xl text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-sm shadow-teal-300/30 hover:shadow-md hover:shadow-teal-300/50 active:scale-95 transition-all">
                 Dashboard
               </Link>
             ) : (
@@ -51,8 +51,8 @@ export default function LandingNav() {
                   Sign in
                 </Link>
                 <Link href="/register"
-                  className="px-3.5 py-1.5 rounded-xl text-sm font-semibold btn-cta text-white shadow-sm shadow-teal-300/30 hover:shadow-md hover:shadow-teal-300/50 active:scale-95 transition-all">
-                  Get started
+                  className="px-3.5 py-1.5 rounded-xl text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white shadow-sm shadow-teal-300/30 hover:shadow-md hover:shadow-teal-300/50 active:scale-95 transition-all">
+                  Start for free
                 </Link>
               </>
             )}
@@ -90,7 +90,7 @@ export default function LandingNav() {
             <div className="border-t border-gray-100 mt-2 pt-2 flex flex-col gap-1">
               {loggedIn ? (
                 <Link href="/dashboard" onClick={() => setOpen(false)}
-                  className="px-3 py-3 rounded-xl text-sm font-semibold text-white btn-cta text-center">
+                  className="px-3 py-3 rounded-xl text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 text-center">
                   Go to Dashboard
                 </Link>
               ) : (
@@ -100,8 +100,8 @@ export default function LandingNav() {
                     Sign in
                   </Link>
                   <Link href="/register" onClick={() => setOpen(false)}
-                    className="px-3 py-3 rounded-xl text-sm font-semibold text-white btn-cta text-center">
-                    Get started &mdash; it&apos;s free
+                    className="px-3 py-3 rounded-xl text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 text-center">
+                    Start for free
                   </Link>
                 </>
               )}

@@ -38,14 +38,21 @@ test.describe('Landing page', () => {
   });
 
   for (const reducedMotion of /** @type {const} */ (['no-preference', 'reduce'])) {
-    test(`the Finan AI example plays through to its entries (motion: ${reducedMotion})`, async ({ page }) => {
+    test(`every section link, picture and text works with motion ${reducedMotion}`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion });
       await page.goto('/');
-      const example = page.locator('figure', { hasText: 'How I read your question' });
-      const lastEntry = example.getByText('Gasoline, 11 August').locator('xpath=ancestor::li');
-      if (reducedMotion === 'no-preference') await expect(lastEntry).toHaveCSS('opacity', '0');
-      await example.scrollIntoViewIfNeeded();
-      await expect(lastEntry).toHaveCSS('opacity', '1', { timeout: 15_000 });
+      const missing = await page.locator('a[href*="#"]').evaluateAll((links) => links
+        .map((link) => /** @type {HTMLAnchorElement} */ (link).hash.slice(1)).filter((id) => !document.getElementById(id)));
+      expect(missing).toEqual([]);
+
+      for (const picture of await page.locator('main img').all()) {
+        await picture.scrollIntoViewIfNeeded();
+        await expect.poll(() => picture.evaluate((node) => /** @type {HTMLImageElement} */ (node).naturalWidth)).toBeGreaterThan(0);
+      }
+      for (const heading of await page.locator('main h2').all()) {
+        await heading.scrollIntoViewIfNeeded();
+        await expect(heading.locator('xpath=ancestor::div[contains(@class, "reveal")][1]')).toHaveCSS('opacity', '1');
+      }
     });
   }
 });
