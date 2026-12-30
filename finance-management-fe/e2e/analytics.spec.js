@@ -232,6 +232,5 @@ test('the category chart names every bar', async ({ page }) => {
   const categories = Array.from({ length: 10 }, (_, i) => ({ category: `group ${i}`, total: 1000 - i * 90, count: 2, type: 'expense' }));
   await mockApi(page, async (url) => analytics(url) && { ...month(6000, 5950), categories });
   await page.goto('/analytics?tab=monthly&year=2026&month=6');
-  const chart = page.locator('.recharts-wrapper').filter({ has: page.locator('.recharts-layer.recharts-yAxis', { hasText: 'group' }) });
-  await expect(chart.locator('.recharts-yAxis .recharts-cartesian-axis-tick-value')).toHaveCount(10);
+  await expect(page.locator('.recharts-cartesian-axis-tick-value', { hasText: 'group' })).toHaveCount(10);
 });
