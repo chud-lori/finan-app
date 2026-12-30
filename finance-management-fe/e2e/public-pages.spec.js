@@ -20,11 +20,16 @@ test.describe('Landing page', () => {
     expect(anyVisible).toBe(true);
   });
 
-  test('footer links to Privacy Policy and Terms', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.locator('a[href="/privacy"]')).toBeVisible();
-    await expect(page.locator('a[href="/terms"]')).toBeVisible();
-  });
+  for (const from of ['/', '/help']) {
+    test(`the footer on ${from} leads to every public page`, async ({ page }) => {
+      for (const [label, path] of [['About', '/about'], ['Help / FAQ', '/help'], ['Contact', '/contact'], ['Privacy Policy', '/privacy'], ['Terms of Service', '/terms'], ['Security', '/security']]) {
+        await page.goto(path === from ? '/about' : from);
+        await page.locator('footer').getByRole('link', { name: label, exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`${path}$`));
+        await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      }
+    });
+  }
 
   test('is rendered in light mode (no dark class on html)', async ({ page }) => {
     await page.goto('/');
@@ -109,6 +114,77 @@ test.describe('Terms of Service page', () => {
   });
 });
 
+test.describe('Before an account exists', () => {
+  for (const path of ['/register', '/login']) {
+    test(`${path} links to the terms and the privacy policy`, async ({ page }) => {
+      await page.goto(path);
+      const note = page.getByText('18 or older');
+      await expect(note.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', '/terms');
+      await expect(note.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
+    });
+  }
+});
+
+test.describe('Public pages in motion', () => {
+  test('the example chart draws its bars to scale', async ({ page }) => {
+    await page.goto('/about');
+    const chart = page.locator('figure', { hasText: 'Six months of spending' });
+    await chart.scrollIntoViewIfNeeded();
+    await expect(chart.getByText('September is well outside')).toHaveCSS('opacity', '1');
+    const heights = () => chart.locator('[data-bar]').evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().height));
+    // 142 in September against 58 in April.
+    await expect.poll(async () => { const all = await heights(); return Math.round((all[5] / all[0]) * 10) / 10; }).toBe(2.4);
+  });
+
+  test('an FAQ answer unfolds over time and folds away again', async ({ page }) => {
+    await page.goto('/help');
+    const item = page.locator('main details').first();
+    const height = () => item.evaluate((node) => node.getBoundingClientRect().height);
+    const closed = await height();
+    const steps = await item.evaluate(async (node) => {
+      node.querySelector('summary')?.click();
+      const seen = new Set();
+      for (const end = performance.now() + 400; performance.now() < end;) {
+        await new Promise(requestAnimationFrame);
+        seen.add(Math.round(node.getBoundingClientRect().height));
+      }
+      return seen.size;
+    });
+    expect(steps).toBeGreaterThan(3);
+    await expect(item.getByText('It does not connect to your bank')).toBeVisible();
+    await item.locator('summary').click();
+    await expect.poll(height).toBe(closed);
+  });
+
+  test('nothing waits for motion when the reader asked for less', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/about');
+    await page.waitForLoadState('networkidle');
+    const hidden = await page.locator('main .reveal-soft, main .rise').evaluateAll((nodes) => nodes.filter((node) => getComputedStyle(node).opacity !== '1').length);
+    expect(hidden).toBe(0);
+  });
+
+  test('sections nobody scrolled to still print', async ({ page }) => {
+    await page.goto('/about');
+    const last = page.locator('main .reveal-soft').last();
+    await expect(last).toHaveCSS('opacity', '0');
+    await page.emulateMedia({ media: 'print' });
+    await expect(last).toHaveCSS('opacity', '1');
+  });
+
+  test('the phone menu stays out of the way until it is opened', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'a wide screen shows the links directly');
+    await page.goto('/privacy');
+    const help = page.getByRole('banner').getByRole('link', { name: 'Help' });
+    await expect(help).toBeHidden();
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(help).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(help).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Menu' })).toBeFocused();
+  });
+});
+
 test.describe('Auth guard', () => {
   // Only an explicit refusal leads to login, so the API has to answer.
   test.beforeEach(({ page }) => page.route(/\/api\//, (route) => route.fulfill({
@@ -121,7 +197,7 @@ test.describe('Auth guard', () => {
     json: { message: 'Unauthorized' },
   })));
 
-  for (const path of ['/unsubscribe?token=abc.def', '/privacy', '/terms']) {
+  for (const path of ['/unsubscribe?token=abc.def', '/privacy', '/terms', '/help', '/contact']) {
     test(`${path} stays open when an old session has expired`, async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem('username', 'sam'));
       const refused = page.waitForResponse((res) => res.url().includes('/api/profile') && res.status() === 401);

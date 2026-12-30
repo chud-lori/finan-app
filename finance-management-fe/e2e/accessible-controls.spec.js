@@ -446,10 +446,14 @@ test("today's summary counts the whole day", async ({ page }) => {
   await expect(card).toContainText('$1,484.50');
 });
 
-test('privacy and terms link a signed-in reader to the dashboard', async ({ page }) => {
+test('privacy and terms link a signed-in reader to the dashboard', async ({ page, isMobile }) => {
+  const nav = page.getByRole('banner');
+  const openMenu = async () => { if (isMobile) await nav.getByRole('button', { name: 'Menu' }).click(); };
   await page.goto('/privacy');
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await openMenu();
+  await expect(nav.getByRole('link', { name: 'Sign in' })).toBeVisible();
   await page.evaluate(() => localStorage.setItem('username', 'sam'));
   await page.goto('/terms');
-  await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible();
+  await openMenu();
+  await expect(nav.getByRole('link', { name: 'Dashboard' })).toBeVisible();
 });

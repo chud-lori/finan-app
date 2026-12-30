@@ -12,6 +12,7 @@ export default function Reveal({ children, className = '', variant = 'up', delay
       variant === 'right' ? 'reveal-right' :
       variant === 'scale' ? 'reveal-scale' :
       variant === 'blur'  ? 'reveal-blur'  :
+      variant === 'soft'  ? 'reveal-soft'  :
                             'reveal';
     el.classList.add(cls);
     el.style.transitionDelay = delay;

@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import Image from 'next/image';
 import Reveal from '@/components/Reveal';
 import LandingNav from '@/components/LandingNav';
 import LandingHeroCTA from '@/components/LandingHeroCTA';
@@ -7,6 +6,7 @@ import LandingAppMotion from '@/components/LandingAppMotion';
 import LandingInsightMotion from '@/components/LandingInsightMotion';
 import LandingAskMotion from '@/components/LandingAskMotion';
 import ForceLightMode from '@/components/ForceLightMode';
+import PublicFooter from '@/components/PublicFooter';
 
 const SITE_URL = 'https://finance.lori.my.id';
 const SITE_NAME = 'Finan App';
@@ -81,8 +81,8 @@ const SECURITY_POINTS = [
   { icon: '🔐', title: 'Passwords hashed with bcrypt',     desc: 'Your password is never stored in plaintext. We store only a bcrypt hash of it.' },
   { icon: '🔄', title: 'Sessions invalidated on change',   desc: 'Changing your password instantly revokes every active session on every device.' },
   { icon: '📧', title: 'Email verification required',      desc: 'A new account with a password opens only after you confirm your email address.' },
-  { icon: '🚫', title: 'No data selling, ever',            desc: 'No third-party analytics, no ads, no data brokers. Finan AI and connected apps stay off until you turn them on.' },
-  { icon: '🔍', title: 'Ownership enforced on every call', desc: 'Every API request verifies you own the data you\'re accessing. No cross-user data access possible.' },
+  { icon: '🚫', title: 'No data selling, ever',            desc: 'No ads and no data brokers. Finan AI and connected apps stay off until you turn them on.' },
+  { icon: '🔍', title: 'Ownership enforced on every call', desc: 'Every request for your records is tied to the account that is signed in, and automated tests check it.' },
   { icon: '⚡', title: 'Rate-limited endpoints',           desc: 'Sign-in and other sensitive requests are limited, which slows down password guessing and abuse.' },
 ];
 
@@ -94,26 +94,6 @@ const MOBILE_FEATURES = [
   { icon: '🌙', title: 'Dark mode', desc: 'Switch between light and dark from the top bar. Finan remembers your choice on this device.' },
   { icon: '🔒', title: 'Secure on any device', desc: 'See every device you are signed in on, and sign out any of them in Settings.' },
 ];
-
-const FOOTER_LINKS = {
-  Product: [
-    { label: 'Features',       href: '#features' },
-    { label: 'Planning Tools', href: '#tools' },
-    { label: 'How it works',   href: '#how' },
-    { label: 'Dashboard',      href: '/dashboard' },
-  ],
-  Account: [
-    { label: 'Sign in',        href: '/login' },
-    { label: 'Create account', href: '/register' },
-  ],
-  Tools: [
-    { label: 'Can I Afford This?', href: '/register' },
-    { label: 'FIRE Calculator',    href: '/register' },
-    { label: 'Debt Payoff',        href: '/register' },
-    { label: 'Indonesian Tax',     href: '/register' },
-    { label: 'Net Worth',          href: '/register' },
-  ],
-};
 
 function FeatureCard({ icon, title, desc, delay }) {
   return (
@@ -140,56 +120,6 @@ function ToolPill({ icon, name, desc, delay }) {
         </div>
       </div>
     </Reveal>
-  );
-}
-
-function LandingFooter() {
-  return (
-    <footer className="bg-teal-950">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-10">
-          <div className="lg:col-span-2">
-            <div className="mb-4">
-              <Link href="/">
-                <Image src="/logo.png" alt="Finan App" width={140} height={74} className="h-8 w-auto brightness-0 invert" />
-              </Link>
-            </div>
-            <p className="text-sm leading-relaxed text-gray-400 max-w-xs mb-3">
-              A free personal finance tracker built to help you take full control of your money, without complexity, ads, or paywalls.
-            </p>
-            <p className="text-sm leading-relaxed text-gray-400 max-w-xs">
-              Planning tools, multi-currency support, smart insights, optional AI, CSV import/export. Free forever.
-            </p>
-            <p className="mt-5 text-xs font-medium text-teal-400">Free · No ads · No paywalls</p>
-          </div>
-          {Object.entries(FOOTER_LINKS).map(([section, links]) => (
-            <div key={section}>
-              <p className="text-gray-200 text-sm font-semibold mb-4">{section}</p>
-              <ul className="space-y-2.5">
-                {links.map(({ label, href }) => (
-                  <li key={label}>
-                    <Link href={href} className="text-sm text-gray-400 hover:text-teal-400 transition-colors duration-200">{label}</Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6"><div className="border-t border-teal-900" /></div>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-4 text-xs text-gray-400">
-          <span>© {new Date().getFullYear()} Finan App</span>
-          <Link href="/privacy" className="hover:text-teal-400 transition-colors">Privacy Policy</Link>
-          <Link href="/terms"   className="hover:text-teal-400 transition-colors">Terms</Link>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-gray-400">
-          <span>Built by</span>
-          <a href="https://profile.lori.my.id/" target="_blank" rel="noopener noreferrer"
-            className="text-teal-400 font-semibold hover:text-teal-300 transition-colors">Lori</a>
-        </div>
-      </div>
-    </footer>
   );
 }
 
@@ -472,7 +402,7 @@ export default function LandingPage() {
                 {
                   icon: '🔒',
                   title: 'Private by design',
-                  desc: 'No ads, no trackers, no data brokers. Your data is never sold, and an AI reads your words only if you turn that on.',
+                  desc: 'No ads, no data brokers. Your data is never sold, and an AI reads your words only if you turn that on.',
                   anim: 'left',
                 },
                 {
@@ -626,7 +556,7 @@ export default function LandingPage() {
         </section>
 
         {/* ── Landing footer ── */}
-        <LandingFooter />
+        <PublicFooter />
 
       </div>
     </>

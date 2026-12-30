@@ -8,6 +8,8 @@ A free, private personal finance tracker for people who want to know where their
 
 Sign up with an email address or with Google. No credit card.
 
+Help, privacy, terms and security: [finance.lori.my.id/help](https://finance.lori.my.id/help)
+
 ---
 
 ## The problem it solves

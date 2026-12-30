@@ -64,7 +64,7 @@ export default function LandingInsightMotion() {
       </figcaption>
 
       <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7">
-        <div className="relative h-44">
+        <div className="relative mb-7 h-44">
           <div
             className="absolute inset-x-0 rounded-md border-y border-dashed border-teal-300 bg-teal-50/60"
             style={{
@@ -79,8 +79,9 @@ export default function LandingInsightMotion() {
               const grown = month.flagged ? showSpike : true;
               const height = grown ? (month.value / PEAK) * 100 : (BAND_LOW / PEAK) * 100;
               return (
-                <div key={month.label} className="flex flex-1 flex-col items-center gap-2">
+                <div key={month.label} className="relative flex h-full flex-1 items-end">
                   <div
+                    data-bar
                     className="w-full rounded-t-md"
                     style={{
                       height: `${height}%`,
@@ -90,7 +91,7 @@ export default function LandingInsightMotion() {
                       transition: 'height 650ms cubic-bezier(0.16,1,0.3,1), background-color 400ms ease',
                     }}
                   />
-                  <span className="text-[11px] text-gray-400">{month.label}</span>
+                  <span className="absolute inset-x-0 top-full pt-2 text-center text-[11px] text-gray-400">{month.label}</span>
                 </div>
               );
             })}

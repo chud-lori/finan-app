@@ -1,10 +1,9 @@
+import { SITE_URL } from '@/lib/site';
+
+// Private pages are not listed here: a crawler has to open them to see their noindex header (next.config.mjs).
 export default function robots() {
   return {
-    rules: {
-      userAgent: '*',
-      allow: '/',
-      disallow: ['/dashboard', '/add', '/analytics', '/insights', '/range', '/import', '/profile', '/settings', '/recommendation', '/auth', '/verify-email'],
-    },
-    sitemap: 'https://finance.lori.my.id/sitemap.xml',
+    rules: { userAgent: '*', allow: '/', disallow: '/api/' },
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }
