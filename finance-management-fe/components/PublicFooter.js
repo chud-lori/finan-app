@@ -24,7 +24,7 @@ export default function PublicFooter() {
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-10">
           <div className="col-span-2">
             <div className="mb-4">
-              <Link href="/">
+              <Link href="/" className="inline-flex min-h-11 items-center">
                 <Image src="/logo.png" alt="Finan App" width={140} height={74} className="h-8 w-auto brightness-0 invert" />
               </Link>
             </div>
@@ -38,11 +38,11 @@ export default function PublicFooter() {
           </div>
           {Object.entries(FOOTER_LINKS).map(([section, links]) => (
             <div key={section}>
-              <p className="text-gray-200 text-sm font-semibold mb-4">{section}</p>
-              <ul className="space-y-1.5">
+              <p className="text-gray-200 text-sm font-semibold mb-1 md:mb-4">{section}</p>
+              <ul className="md:space-y-1.5">
                 {links.map(({ label, href }) => (
                   <li key={label}>
-                    <Link href={href} className="inline-block py-1 text-sm text-gray-400 underline decoration-transparent underline-offset-4 hover:text-teal-400 hover:decoration-current transition-colors duration-200">{label}</Link>
+                    <Link href={href} className="inline-block py-3 text-sm md:py-1 text-gray-400 underline decoration-transparent underline-offset-4 hover:text-teal-400 hover:decoration-current transition-colors duration-200">{label}</Link>
                   </li>
                 ))}
               </ul>
@@ -58,7 +58,7 @@ export default function PublicFooter() {
         <div className="flex items-center gap-2 text-xs text-gray-400">
           <span>Built by</span>
           <a href={DEVELOPER_URL} target="_blank" rel="noopener noreferrer"
-            className="text-teal-400 font-semibold hover:text-teal-300 transition-colors">Lori</a>
+            className="-m-3.5 p-3.5 text-teal-400 font-semibold hover:text-teal-300 transition-colors">Lori</a>
         </div>
       </div>
     </footer>

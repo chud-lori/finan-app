@@ -30,10 +30,10 @@ export function Rows({ items }) {
 
 function Contents({ sections }) {
   return (
-    <ul className="space-y-1 text-sm">
+    <ul className="text-sm lg:space-y-1">
       {sections.map(({ id, title }) => (
         <li key={id}>
-          <a href={`#${id}`} className="block rounded-lg px-3 py-1.5 text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">{title}</a>
+          <a href={`#${id}`} className="block rounded-lg px-3 py-3 text-gray-600 lg:py-1.5 hover:bg-gray-100 hover:text-gray-900 transition-colors">{title}</a>
         </li>
       ))}
     </ul>
