@@ -108,7 +108,7 @@ test.describe('Privacy Policy page', () => {
     await page.goto('/privacy');
     await expect(page.getByRole('heading', { name: /privacy/i }).first()).toBeVisible();
     await expect(page.getByText('MongoDB Atlas')).toHaveCount(0);
-    for (const company of ['Tencent Cloud', 'Cloudflare', 'Resend', 'Sentry', 'Google']) {
+    for (const company of ['Our hosting provider', 'Cloudflare', 'Resend', 'Sentry', 'Google']) {
       await expect(page.getByRole('listitem').filter({ hasText: company }).first()).toBeVisible();
     }
   });

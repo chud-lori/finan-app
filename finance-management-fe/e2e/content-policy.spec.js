@@ -76,6 +76,7 @@ test('no page asks for anything the content policy leaves out', async ({ page })
   expect(PATHS).toContain('/dashboard');
   for (const path of PATHS) {
     const reply = await page.goto(path);
+    expect(reply?.headers()['x-powered-by'], path).toBeUndefined();
     expect(reply?.headers()['content-security-policy'], path).toContain("frame-ancestors 'none'");
     expect(reply?.headers()['content-security-policy-report-only'], path).toContain("default-src 'self'");
     await page.waitForLoadState('networkidle');

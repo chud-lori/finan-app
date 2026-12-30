@@ -60,7 +60,7 @@ const SECTIONS = [
   { id: 'companies', title: 'Companies that handle your data', body: (
     <>
       <Rows items={[
-        ['Tencent Cloud', 'Hosts the server and the database, in Jakarta, Indonesia.'],
+        ['Our hosting provider', 'Hosts the server and the database.'],
         ['Cloudflare', 'Passes all traffic between you and Finan, stores copies of our backups, and runs Finan AI if you turn it on. It also adds a small script to our pages that counts visits and measures how fast pages load.'],
         ['Resend', 'Delivers our emails. It receives your email address and the content of each email, including your monthly figures if you turn on the monthly report.'],
         ['Sentry', 'Receives a technical report when something fails, and timings for a sample of requests. A report can include your account ID and browser type. We remove passwords, sign-in tokens and cookies first.'],

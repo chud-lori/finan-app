@@ -39,6 +39,7 @@ const UNLISTED = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone', // enables minimal Docker image via .next/standalone
+  poweredByHeader: false,
 
   // Lets `next upgrade --agent=security` recognise this app as already patched.
   experimental: { agentUpgrade: 'security' },

@@ -269,7 +269,7 @@ export default function LandingPage() {
           <div className={`${styles.wrap} ${styles.privacy}`}>
             <Reveal>
               <h2>Your financial data stays yours.</h2>
-              <p>A few companies help us run Finan, for example for hosting and email. The privacy policy names each one, what it receives, and what our logs hold.</p>
+              <p>A few companies help us run Finan, for example for hosting and email. The privacy policy explains what each one does with your data, and what our logs hold.</p>
               <p><Link href="/privacy" className={styles.link}>Read the privacy policy</Link></p>
             </Reveal>
             <Reveal delay="70ms">
