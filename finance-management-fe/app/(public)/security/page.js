@@ -18,7 +18,7 @@ const SECTIONS = [
       ['Backups', 'The database is backed up every day, and new backups are encrypted before they are stored.'],
       ['Connected apps', 'An app you connect can read your records but cannot change them. It never receives your password, and you can disconnect it at any time.'],
       ['Error reports', 'When something fails, we receive a technical report through Sentry. Passwords, sign-in tokens and cookies are removed first.'],
-      ['Hosting', 'The app and database run on a server in Jakarta, Indonesia. The database is not open to the internet.'],
+      ['Hosting', 'The database is not open to the internet.'],
     ]} />
   ) },
   { id: 'you', title: 'What you can do', body: (
