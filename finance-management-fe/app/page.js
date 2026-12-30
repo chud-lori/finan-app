@@ -223,10 +223,10 @@ export default function LandingPage() {
                 <p>It works out what you are asking. It does not see your saved entries and does not do the maths.</p>
                 <h3 className={styles.who}>Finan finds the entries and adds them up</h3>
                 <p className={styles.result}>13 entries, $918.68</p>
-                <p>This part runs on our own server, without AI. You see which entries were counted.</p>
+                <p>This part runs on our own server, without AI. The answer lists the entries it counted, up to the 50 biggest.</p>
                 <div className={styles.sent}>
                   <p><b>What the AI receives:</b> your question and your category names. They go to an outside company that runs the AI. Email addresses and long numbers are hidden first. Your saved entries and your balance are not sent.</p>
-                  <p>If you add an entry in one line and Finan does not know the words, the AI can suggest a category. It receives the description without its numbers.</p>
+                  <p>If you add an entry in one line and Finan does not know the words, the AI can suggest a category. It receives the description without its numbers, and your category names.</p>
                   <p>AI can misread a question, so the answer shows how it was read and you can change it. Finan AI is off until you turn it on in Settings, and it has a daily limit.</p>
                 </div>
               </Reveal>

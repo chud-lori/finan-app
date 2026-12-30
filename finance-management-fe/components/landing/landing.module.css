@@ -132,6 +132,13 @@
 @media (min-width: 1240px) {
   .page picture img { width: var(--shot); max-width: none; }
 }
+@media (min-width: 1441px) {
+  .page .stage img { border-radius: 18px; }
+}
+/* The picture has a fixed width, so on a wide screen its frame ends with it. */
+@media (min-width: 1600px) {
+  .stage { margin-right: -204px; padding-right: 48px; border-radius: 32px; }
+}
 @media (max-width: 1000px) {
   .hero > .wrap { grid-template-columns: minmax(0, 1fr); }
   .stage { margin-right: calc(-1 * var(--pad)); }
