@@ -2,21 +2,8 @@
 
 export const SITE_URL = 'https://finance.lori.my.id';
 
-/**
- * Facts only the operator can supply. While one is null the pages show its placeholder
- * and the legal pages say they are drafts.
- * @type {Record<'operator' | 'email' | 'replyTime' | 'law', string | null>}
- */
-export const FACTS = { operator: null, email: null, replyTime: null, law: null };
-
-export const PLACEHOLDERS = {
-  operator: '[operator name, to be confirmed]',
-  email: '[contact email, to be confirmed]',
-  replyTime: '[2 business days, to be confirmed]',
-  law: '[Indonesia, to be confirmed]',
-};
-
-export const LEGAL_DRAFT = Object.values(FACTS).some((fact) => !fact);
+/** The developer's own page. It lists how to reach them. */
+export const DEVELOPER_URL = 'https://profile.lori.my.id/';
 
 export const PUBLIC_PAGES = [
   { href: '/about', label: 'About' },

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Reveal from '@/components/Reveal';
-import { Fact, PageHead } from '@/components/public/Doc';
+import { PageHead } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -62,16 +62,16 @@ const GROUPS = [
   ] },
   { title: 'Your data and account', items: [
     { question: 'How do I export my data?', answer: (
-      <p>Open <strong>Profile</strong>, find <strong>Export Data</strong>, choose a period and select <strong>Download CSV</strong>. The file holds your transactions. It does not hold goals, budgets, projects or net worth. Write to us if you need a copy of those.</p>
+      <p>Open <strong>Profile</strong>, find <strong>Export Data</strong>, choose a period and select <strong>Download CSV</strong>. The file holds your transactions. It does not hold goals, budgets, projects or net worth. Please <Link href="/contact">contact us</Link> if you need a copy of those.</p>
     ) },
     { question: 'How do I delete my account?', answer: (
       <>
         <p>Export your transactions first if you want to keep them. Then open <strong>Security &amp; account</strong>, find <strong>Danger Zone</strong> and select <strong>Delete</strong>. You confirm with your password, or with your username if you sign in with Google only.</p>
-        <p>You cannot undo this. Your data leaves the app right away and stays in backups for up to 90 days.</p>
+        <p>You cannot undo this. Your data leaves the app right away and stays in backups for a while. The <Link href="/privacy#keep">Privacy Policy</Link> says how long.</p>
       </>
     ) },
     { question: 'How can I contact support?', answer: (
-      <p>Write to <Fact name="email" />. The <Link href="/contact">Contact page</Link> says what to include.</p>
+      <p>The <Link href="/contact">Contact page</Link> says how to reach the developer and what to include.</p>
     ) },
   ] },
 ];

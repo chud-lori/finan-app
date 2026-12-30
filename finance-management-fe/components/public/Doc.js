@@ -1,11 +1,8 @@
 import Link from 'next/link';
-import { FACTS, LEGAL_DRAFT, PLACEHOLDERS } from '@/lib/site';
+import { DEVELOPER_URL } from '@/lib/site';
 
-/** A confirmed fact, or its placeholder. @param {{ name: keyof typeof FACTS }} props */
-export function Fact({ name }) {
-  const value = FACTS[name];
-  if (!value) return <mark className="rounded bg-amber-100 px-1 text-amber-800">{PLACEHOLDERS[name]}</mark>;
-  return name === 'email' ? <a href={`mailto:${value}`}>{value}</a> : value;
+export function Developer({ children = 'Lori' }) {
+  return <a href={DEVELOPER_URL} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
 export function PageHead({ title, intro, note }) {
@@ -44,15 +41,10 @@ function Contents({ sections }) {
 }
 
 /** A long text page: contents beside it on a wide screen, folded above it on a phone. */
-export function Doc({ title, intro, updated, legal, sections }) {
+export function Doc({ title, intro, updated, sections }) {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-20">
       <PageHead title={title} intro={intro} note={`Last updated: ${updated}`} />
-      {legal && LEGAL_DRAFT && (
-        <p role="note" className="mt-8 max-w-2xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-800">
-          <strong>Draft, not in force yet.</strong> The highlighted details still have to be confirmed.
-        </p>
-      )}
       <div className="mt-10 sm:mt-14 lg:grid lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-16">
         <nav aria-label="On this page" className="hidden lg:block">
           <div className="sticky top-20 -ml-3 max-h-[calc(100vh-6rem)] overflow-y-auto"><Contents sections={sections} /></div>

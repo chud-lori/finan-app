@@ -1,6 +1,6 @@
 import LandingInsightMotion from '@/components/LandingInsightMotion';
 import Reveal from '@/components/Reveal';
-import { NextLinks, PageHead } from '@/components/public/Doc';
+import { Developer, NextLinks, PageHead } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -48,7 +48,7 @@ export default function AboutPage() {
       <Reveal variant="soft" className="mt-12 sm:mt-20 max-w-2xl">
         <h2 className="mb-4 text-2xl font-bold tracking-tight text-gray-900">Who makes it</h2>
         <div className="doc-text">
-          <p>Finan is made and run by one independent developer, <a href="https://profile.lori.my.id/" target="_blank" rel="noopener noreferrer">Lori</a>. It is free, shows no ads and does not sell your data.</p>
+          <p>Finan is made and run by one independent developer, <Developer />. It is free, shows no ads and does not sell your data.</p>
           <p>It does not connect to your bank, hold your money or give professional financial advice.</p>
         </div>
       </Reveal>

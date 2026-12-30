@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { PUBLIC_PAGES } from '@/lib/site';
+import { DEVELOPER_URL, PUBLIC_PAGES } from '@/lib/site';
 
 const FOOTER_LINKS = {
   Product: [
@@ -57,7 +57,7 @@ export default function PublicFooter() {
         </div>
         <div className="flex items-center gap-2 text-xs text-gray-400">
           <span>Built by</span>
-          <a href="https://profile.lori.my.id/" target="_blank" rel="noopener noreferrer"
+          <a href={DEVELOPER_URL} target="_blank" rel="noopener noreferrer"
             className="text-teal-400 font-semibold hover:text-teal-300 transition-colors">Lori</a>
         </div>
       </div>

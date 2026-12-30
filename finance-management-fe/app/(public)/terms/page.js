@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Doc, Fact } from '@/components/public/Doc';
+import { Developer, Doc } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -11,7 +11,7 @@ export const metadata = pageMetadata({
 const SECTIONS = [
   { id: 'agree', title: 'Agreeing to these terms', body: (
     <>
-      <p>These terms are between you and the developer who runs Finan, <Fact name="operator" />. You agree to them when you create an account. If you do not agree, please do not create one.</p>
+      <p>These terms are between you and the developer who runs Finan, <Developer />. You agree to them when you create an account. If you do not agree, please do not create one.</p>
       <p>You must be 18 or older to use Finan.</p>
     </>
   ) },
@@ -26,7 +26,7 @@ const SECTIONS = [
     <ul className="dots">
       <li>Use a real email address. It is how you get back in if you forget your password.</li>
       <li>Keep your password private and do not share your account.</li>
-      <li>If you think someone else got in, change your password and write to us.</li>
+      <li>If you think someone else got in, change your password and <Link href="/contact">contact us</Link>.</li>
     </ul>
   ) },
   { id: 'accuracy', title: 'What you enter', body: (
@@ -62,21 +62,18 @@ const SECTIONS = [
   { id: 'liability', title: 'Responsibility for losses', body: (
     <>
       <p>We provide Finan free of charge and as it is. As far as the law allows, we are not responsible for losses caused by decisions you made using Finan, by incorrect or missing records, by downtime, or for losses we could not reasonably have expected.</p>
-      <p>Nothing here removes rights that the law gives you and that cannot be removed by an agreement.</p>
+      <p>Nothing here removes rights that the law where you live gives you.</p>
     </>
   ) },
   { id: 'changes', title: 'Changes to these terms', body: (
     <p>When these terms change, we update the date at the top. We will tell you by email or in the app before an important change applies. If you do not agree with it, you can export your records and delete your account.</p>
   ) },
-  { id: 'law', title: 'Law', body: (
-    <p>These terms follow the law of <Fact name="law" />. If you live elsewhere, you keep the consumer rights that your own country gives you. Please write to us first so we can try to solve the problem.</p>
-  ) },
-  { id: 'contact', title: 'Contact', body: <p>Questions about these terms: <Fact name="email" />.</p> },
+  { id: 'contact', title: 'Contact', body: <p>If you have a question about these terms or a problem with Finan, please <Link href="/contact">contact us</Link> first so we can try to solve it.</p> },
 ];
 
 export default function TermsPage() {
   return (
-    <Doc legal title="Terms of Service" updated="30 December 2026" sections={SECTIONS}
+    <Doc title="Terms of Service" updated="30 December 2026" sections={SECTIONS}
       intro="The rules for using Finan, in plain words. Finan helps you track and manage your money. It does not give professional advice." />
   );
 }

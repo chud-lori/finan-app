@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Doc, Fact, Rows } from '@/components/public/Doc';
+import { Developer, Doc, Rows } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -15,11 +15,11 @@ const SECTIONS = [
       <li>Finan does not connect to your bank. It knows only what you type or import.</li>
       <li>Some companies handle your data so that Finan can work. They are listed below.</li>
       <li>Finan AI is off until you turn it on.</li>
-      <li>You can export your transactions and delete your account yourself. Copies stay in backups for up to 90 days.</li>
+      <li>You can export your transactions and delete your account yourself. Copies stay in backups for a while after that.</li>
     </ul>
   ) },
   { id: 'who', title: 'Who runs Finan', body: (
-    <p>Finan is run by one independent developer, <Fact name="operator" />, and not by a company. &ldquo;We&rdquo; on this page means that person. For any privacy question, write to <Fact name="email" />.</p>
+    <p>Finan is run by one independent developer, <Developer />, and not by a company. &ldquo;We&rdquo; on this page means that person. For any privacy question, <Link href="/contact">contact us</Link>.</p>
   ) },
   { id: 'store', title: 'What we store', body: (
     <Rows items={[
@@ -76,21 +76,21 @@ const SECTIONS = [
       ['Connected apps', 'Access lasts until you disconnect the app, change your password or sign out of all devices. It also ends after 30 days without use.'],
       ['Web server log', 'About 14 days.'],
       ['App log', 'Until it reaches a size limit or an update replaces it. It has no fixed number of days.'],
-      ['Backups', 'About 14 days on our server, and up to 90 days for the copies at Cloudflare.'],
+      ['Backups', 'About 14 days on our server, and usually up to 90 days for the copies at Cloudflare. An older copy can stay longer.'],
       ['Emails and error reports', 'Resend and Sentry keep them for a limited time that they set.'],
     ]} />
   ) },
   { id: 'delete', title: 'Deleting your account', body: (
     <>
       <p>You can delete your account in Security &amp; account. This removes your profile, transactions, categories, balance, budgets, goals, projects, assets, debts, sessions and connected apps from the live database right away. You cannot undo it, so export your transactions first.</p>
-      <p>Your data stays in backups, logs, emails and error reports for the times above. If we have to restore a backup after a failure, an account deleted since then could come back. Write to us if you see that.</p>
+      <p>Your data stays in backups, logs, emails and error reports for the times above. If we have to restore a backup after a failure, an account deleted since then could come back. Please <Link href="/contact">contact us</Link> if you see that.</p>
     </>
   ) },
   { id: 'rights', title: 'Your choices and rights', body: (
     <>
       <p>In the app you can correct your records, export your transactions as a CSV file, turn off optional features, disconnect apps and delete your account.</p>
-      <p>The export holds transactions only. Write to us for a copy of the rest, to correct your email address, to object to how we use your data, or if you cannot open your account. We may ask for something that shows the account is yours.</p>
-      <p>We aim to confirm your request within <Fact name="replyTime" />. If the law sets a deadline for your request, that deadline applies. If you are not happy with our answer, you can also contact the data protection authority where you live.</p>
+      <p>The export holds transactions only. Please <Link href="/contact">contact us</Link> for a copy of the rest, to correct your email address, to object to how we use your data, or if you cannot open your account. We may ask for something that shows the account is yours.</p>
+      <p>If you are not happy with our answer, you can also contact the data protection authority where you live.</p>
     </>
   ) },
   { id: 'cookies', title: 'Cookies and browser storage', body: (
@@ -103,7 +103,7 @@ const SECTIONS = [
     <p>The <Link href="/security">Security page</Link> explains how we protect your data. No online service can promise that nothing will ever go wrong. If your personal data is exposed, we will tell you what happened as the law requires.</p>
   ) },
   { id: 'age', title: 'Age', body: (
-    <p>Finan is for people aged 18 or older. We do not check your age. If you think someone younger has an account, write to us and we will delete it.</p>
+    <p>Finan is for people aged 18 or older. We do not check your age. If you think someone younger has an account, <Link href="/contact">contact us</Link> and we will delete it.</p>
   ) },
   { id: 'changes', title: 'Changes to this policy', body: (
     <p>When this policy changes, we update the date at the top. If a change affects how we use your data, we will tell you by email or in the app before it applies.</p>
@@ -112,7 +112,7 @@ const SECTIONS = [
 
 export default function PrivacyPage() {
   return (
-    <Doc legal title="Privacy Policy" updated="30 December 2026" sections={SECTIONS}
+    <Doc title="Privacy Policy" updated="30 December 2026" sections={SECTIONS}
       intro="Finan holds details about your money. This page says what we store, who else handles it, how long it stays, and how to get it out or have it deleted." />
   );
 }

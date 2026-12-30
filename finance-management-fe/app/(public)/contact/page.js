@@ -1,5 +1,5 @@
 import Reveal from '@/components/Reveal';
-import { Fact, NextLinks, PageHead } from '@/components/public/Doc';
+import { Developer, NextLinks, PageHead } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -11,8 +11,8 @@ export const metadata = pageMetadata({
 export default function ContactPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-20">
-      <PageHead title="Contact" intro="One email address for everything: help, ideas, your personal data and security reports. The developer reads it." />
-      <p className="rise doc-text mt-8 text-xl font-semibold break-words" style={{ animationDelay: '120ms' }}><Fact name="email" /></p>
+      <PageHead title="Contact" intro="Finan is run by one person, Lori. For help, ideas, questions about your data or a security problem, use the email address on the developer page." />
+      <p className="rise doc-text mt-8 text-xl font-semibold break-words" style={{ animationDelay: '120ms' }}><Developer>Open the developer page</Developer></p>
 
       <Reveal variant="soft" className="mt-14 max-w-2xl">
         <h2 className="mb-4 text-xl font-bold text-gray-900">What to include</h2>

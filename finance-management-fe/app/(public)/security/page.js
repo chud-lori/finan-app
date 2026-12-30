@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Doc, Fact, Rows } from '@/components/public/Doc';
+import { Doc, Rows } from '@/components/public/Doc';
 import { pageMetadata } from '@/lib/site';
 
 export const metadata = pageMetadata({
@@ -38,8 +38,8 @@ const SECTIONS = [
   ) },
   { id: 'report', title: 'Report a security problem', body: (
     <>
-      <p>Write to <Fact name="email" /> before you tell anyone else. Say what you found, how to repeat it and what it could affect.</p>
-      <p>Please use only your own account and invented data, do not open or change other people&apos;s records, and do not overload the site. One person reads these reports. We aim to reply within <Fact name="replyTime" />.</p>
+      <p>Please <Link href="/contact">contact us</Link> before you tell anyone else. Say what you found, how to repeat it and what it could affect.</p>
+      <p>Please use only your own account and invented data, do not open or change other people&apos;s records, and do not overload the site. One person reads these reports, so an answer can take a while.</p>
       <p>The <Link href="/privacy">Privacy Policy</Link> says what we store and who handles it.</p>
     </>
   ) },
