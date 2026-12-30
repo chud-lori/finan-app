@@ -104,7 +104,7 @@ function MonthPicker({ value, options, onChange }) {
       </button>
 
       {open && (
-        <div className="absolute left-0 z-50 mt-1.5 w-44 bg-white rounded-2xl border border-gray-200 shadow-lg overflow-hidden">
+        <div className="absolute right-0 z-50 mt-1.5 w-44 bg-white rounded-2xl border border-gray-200 shadow-lg overflow-hidden">
           <div ref={listRef} className="max-h-64 overflow-y-auto py-1">
             {options.map((o) => {
               const isSelected = o.value === value;
@@ -515,25 +515,13 @@ export default function DashboardPage() {
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
 
             {/* Header row */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
               <h2 className="font-semibold text-gray-900 shrink-0">Transactions</h2>
-              <div className="flex items-center gap-2">
-                <MonthPicker
-                  value={month}
-                  options={monthOptions}
-                  onChange={handleMonthChange}
-                />
-                <Link
-                  href="/add"
-                  aria-label="Add"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition-colors shrink-0"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
-                  </svg>
-                  <span className="hidden sm:inline">Add</span>
-                </Link>
-              </div>
+              <MonthPicker
+                value={month}
+                options={monthOptions}
+                onChange={handleMonthChange}
+              />
             </div>
 
             {monthsFailed && !error && (

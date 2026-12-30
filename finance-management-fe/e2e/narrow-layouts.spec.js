@@ -19,9 +19,14 @@ test('nothing on the dashboard is cut off at the widths where the layout changes
   for (const width of [320, 767, 768, 900, 1023, 1024]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(sort).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Add( Transaction)?$/ }).filter({ visible: true }), `ways to add at ${width}px`).toHaveCount(1);
     for (const control of width >= 768 ? [sort, account] : [sort]) {
       const box = await control.boundingBox();
       expect((box?.x ?? 0) + (box?.width ?? 0), `right edge at ${width}px`).toBeLessThanOrEqual(width);
     }
   }
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole('button', { name: /^[A-Z][a-z]{2} 20\d\d$/ }).click();
+  await expect(page.locator('.max-h-64')).toBeInViewport({ ratio: 1 });
 });
