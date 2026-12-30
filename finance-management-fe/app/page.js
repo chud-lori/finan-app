@@ -5,6 +5,7 @@ import LandingNav from '@/components/LandingNav';
 import LandingHeroCTA from '@/components/LandingHeroCTA';
 import LandingAppMotion from '@/components/LandingAppMotion';
 import LandingInsightMotion from '@/components/LandingInsightMotion';
+import LandingAskMotion from '@/components/LandingAskMotion';
 import ForceLightMode from '@/components/ForceLightMode';
 
 const SITE_URL = 'https://finance.lori.my.id';
@@ -549,6 +550,31 @@ export default function LandingPage() {
               </Reveal>
               <Reveal variant="right">
                 <LandingInsightMotion />
+              </Reveal>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Finan AI ── */}
+        <section className="py-24 bg-gray-50">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6">
+            <div className="grid gap-12 lg:grid-cols-2 lg:items-center lg:gap-16">
+              <Reveal variant="right" className="lg:order-last">
+                <p className="text-xs font-semibold text-teal-700 uppercase tracking-widest mb-3">Finan AI</p>
+                <h2 className="text-3xl sm:text-4xl font-black text-gray-900 mb-4">
+                  Ask about your money in your own words
+                </h2>
+                <p className="text-gray-600 leading-relaxed mb-4">
+                  The AI only works out what you are asking. The app then finds the entries and does the
+                  maths, and shows you which entries it counted.
+                </p>
+                <p className="text-gray-600 leading-relaxed">
+                  If it read your question wrong, change the category or the period and the answer
+                  updates. Finan AI stays off until you turn it on in Settings.
+                </p>
+              </Reveal>
+              <Reveal variant="left">
+                <LandingAskMotion />
               </Reveal>
             </div>
           </div>
