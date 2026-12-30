@@ -17,7 +17,9 @@ for (const path of PAGES) {
     });
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
-      const problems = await page.evaluate((touch) => {
+      const problems = await page.evaluate(async (touch) => {
+        // Text sized by the window keeps its old measurements until the next frame.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         const found = [];
         const wide = document.documentElement.scrollWidth - window.innerWidth;
         if (wide > 0) found.push(`page is ${wide}px too wide`);
@@ -43,7 +45,7 @@ for (const width of [320, 430]) {
     const page = await context.newPage();
     await page.goto('/privacy');
     await page.getByRole('button', { name: 'Menu' }).tap();
-    const last = page.getByRole('banner').getByRole('link', { name: /Get started/ });
+    const last = page.getByRole('banner').getByRole('link', { name: 'Start for free' });
     await expect(last).toBeInViewport({ ratio: 1 });
     await page.getByRole('banner').getByRole('link', { name: 'Help' }).tap();
     await expect(page).toHaveURL(/\/help$/);

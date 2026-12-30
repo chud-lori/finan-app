@@ -14,7 +14,7 @@ export default function ContactPage() {
       <PageHead title="Contact" intro="Finan is run by one person, Lori. For help, ideas, questions about your data or a security problem, use the email address on the developer page." />
       <p className="rise doc-text mt-8 text-xl font-semibold break-words" style={{ animationDelay: '120ms' }}><Developer>Open the developer page</Developer></p>
 
-      <Reveal variant="soft" className="mt-14 max-w-2xl">
+      <Reveal className="mt-14 max-w-2xl">
         <h2 className="mb-4 text-xl font-bold text-gray-900">What to include</h2>
         <div className="doc-text">
           <ul className="dots">
@@ -26,7 +26,7 @@ export default function ContactPage() {
         </div>
       </Reveal>
 
-      <Reveal variant="soft" className="mt-16">
+      <Reveal className="mt-16">
         <NextLinks items={[
           { href: '/help', title: 'Help and FAQ', text: 'The answer may already be here.' },
           { href: '/privacy', title: 'Privacy Policy', text: 'What Finan stores and who handles it.' },

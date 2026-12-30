@@ -82,7 +82,7 @@ export default function HelpPage() {
       <PageHead title="Help and FAQ" intro="Short answers to the questions people ask first." />
       <div className="mt-12 sm:mt-16 space-y-12">
         {GROUPS.map(({ title, items }) => (
-          <Reveal key={title} variant="soft">
+          <Reveal key={title}>
             <section className="grid gap-3 lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-16">
               <h2 className="text-lg font-bold text-gray-900 lg:pt-4">{title}</h2>
               <div className="border-t border-gray-200">

@@ -2480,8 +2480,16 @@ About, Help, Contact, Privacy, Terms and Security live in the route group `app/(
 - **Adding one.** Create the page in this folder, export `pageMetadata({ title, description, path })`, and add it to `PUBLIC_PAGES` in `lib/site.js`. That list feeds the footer, the sitemap and `isPublicPath`.
 - **Contact.** The pages link to `/contact`, which links to the developer page in `lib/site.js#DEVELOPER_URL`. No email address is printed.
 - **Search engines.** Every other page sends `X-Robots-Tag: noindex` from the `UNLISTED` list in `next.config.mjs`. It is not blocked in `robots.txt`, because a crawler has to open a page to see that header. `e2e/content-policy.spec.js` fails when a page is in neither group.
-- **Motion.** `.rise` for the heading, `Reveal variant="soft"` for sections, `.fold` for `<details>`. Text on Privacy, Terms and Security does not wait for scrolling. All of it is off under `prefers-reduced-motion`.
+- **Motion.** `.rise` for the heading, `Reveal` for sections, `.fold` for `<details>`. Text on Privacy, Terms and Security does not wait for scrolling. All of it is off under `prefers-reduced-motion`.
 - **Accuracy.** Privacy, Terms, Security and Help describe what the code does. A change to stored data, retention, an outside company, export, account deletion or Finan AI has to update them in the same change.
+
+### Landing page
+
+`app/page.js` holds the text and the order of the sections. `components/landing/landing.module.css` holds every style, and the page is always light.
+
+- **Pictures.** `components/landing/Shot.js` shows real app screens from `public/landing/`, named `<name>-<width>x<scale>.webp`. Each file is saved at the exact width it is shown, with a separate 350 px version for phones, so small text stays sharp. Do not use `next/image` here: it resizes the files and blurs them. Take a new picture at the same widths when a screen changes, with invented data only.
+- **Heading font.** `next/font` loads the display font that the year in review already ships in `public/fonts/recap/`.
+- **Accuracy.** The page makes claims about Finan AI, passwords, sessions, export and deletion. They follow the privacy page, so change both together.
 
 ### A failed load is not an empty account
 
