@@ -31,6 +31,18 @@ test.describe('Landing page', () => {
     const htmlClass = await page.locator('html').getAttribute('class');
     expect(htmlClass ?? '').not.toContain('dark');
   });
+
+  for (const reducedMotion of /** @type {const} */ (['no-preference', 'reduce'])) {
+    test(`the Finan AI example plays through to its entries (motion: ${reducedMotion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto('/');
+      const example = page.locator('figure', { hasText: 'How I read your question' });
+      const lastEntry = example.getByText('Gasoline, 11 August').locator('xpath=ancestor::li');
+      if (reducedMotion === 'no-preference') await expect(lastEntry).toHaveCSS('opacity', '0');
+      await example.scrollIntoViewIfNeeded();
+      await expect(lastEntry).toHaveCSS('opacity', '1', { timeout: 15_000 });
+    });
+  }
 });
 
 test.describe('Login page', () => {
