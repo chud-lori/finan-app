@@ -589,7 +589,7 @@ const setBudget = async (req, res) => {
         await MLInsight.deleteMany({ user: req.user.id, ...(updateDefault ? {} : { yearMonth }) });
         cache.invalidateUser(req.user.id);
 
-        logger.info(`Budget set: user=${req.user.id} month=${yearMonth} amount=${rounded} updateDefault=${updateDefault}`);
+        logger.info(`Budget set: user=${req.user.id} month=${yearMonth} updateDefault=${updateDefault}`);
         res.status(200).json(BaseResponseDTO.success('Budget set', { yearMonth, amount: rounded, updatedDefault: updateDefault }));
     } catch (e) {
         return fail(res, e, 'Failed to set budget');
