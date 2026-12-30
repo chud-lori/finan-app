@@ -2,6 +2,7 @@ const chai = require('chai');
 const chaiHttp = require('chai-http');
 const { expect } = require('chai');
 const server = require('./server');
+const logger = require('../helpers/logger');
 const EmailReport = require('../models/emailReport.model');
 const Preference = require('../models/preference.model');
 const Snapshot = require('../models/snapshot.model');
@@ -103,7 +104,9 @@ describe('Year recap email', () => {
 });
 
 describe('Mailer', () => {
-  it('treats an email the provider refused as a failure', async () => {
+  const REPORT = { monthLabel: 'May 2026', headlineLabel: 'You kept', headline: '1', caption: 'x', appUrl: 'https://app.test' };
+
+  const withProvider = async (response, run) => {
     const keys = require('../config/keys');
     const realFetch = globalThis.fetch;
     const path = require.resolve('../helpers/mailer');
@@ -111,16 +114,38 @@ describe('Mailer', () => {
     const realKey = keys.RESEND_API_KEY;
     keys.RESEND_API_KEY = 're_test';
     delete require.cache[path];
-    globalThis.fetch = async () => new Response(JSON.stringify({ name: 'daily_quota_exceeded', message: 'daily limit', statusCode: 429 }), { status: 429 });
+    globalThis.fetch = async () => response();
     try {
-      let message = null;
-      await require('../helpers/mailer').sendMonthlyReportEmail('a@example.com', { monthLabel: 'May 2026', headlineLabel: 'You kept', headline: '1', caption: 'x', appUrl: 'https://app.test' })
-        .catch((error) => { message = error.message; });
-      expect(message).to.equal('daily limit');
+      await run(require('../helpers/mailer'));
     } finally {
       globalThis.fetch = realFetch;
       keys.RESEND_API_KEY = realKey;
       require.cache[path] = cached;
     }
-  });
+  };
+  const accepted = () => new Response(JSON.stringify({ id: '1' }), { status: 200 });
+  const refused = () => new Response(JSON.stringify({ name: 'daily_quota_exceeded', message: 'daily limit', statusCode: 429 }), { status: 429 });
+
+  it('treats an email the provider refused as a failure', () => withProvider(refused, async (mailer) => {
+    let message = null;
+    await mailer.sendMonthlyReportEmail('a@example.com', REPORT).catch((error) => { message = error.message; });
+    expect(message).to.equal('daily limit');
+  }));
+
+  for (const [outcome, response] of [['sent', accepted], ['refused', refused]]) {
+    it(`logs that an email was ${outcome} without the address`, () => withProvider(response, async (mailer) => {
+      const lines = [];
+      const real = { info: logger.info, error: logger.error };
+      logger.info = logger.error = (line) => { lines.push(line); };
+      try {
+        await mailer.sendPasswordResetEmail('a@example.com', 'https://app.test/reset').catch(() => {});
+        await mailer.sendVerificationEmail('a@example.com', 'https://app.test/verify').catch(() => {});
+        await mailer.sendMonthlyReportEmail('a@example.com', REPORT).catch(() => {});
+      } finally {
+        Object.assign(logger, real);
+      }
+      expect(lines).to.have.length(3);
+      expect(lines.join()).to.not.include('example.com');
+    }));
+  }
 });

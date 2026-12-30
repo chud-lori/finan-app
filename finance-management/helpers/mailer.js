@@ -50,9 +50,9 @@ const sendPasswordResetEmail = async (to, resetUrl) => {
 
   try {
     await deliver({ from: FROM, to, subject: 'Reset your Finan App password', html });
-    logger.info(`Password reset email sent to ${to}`);
+    logger.info('Password reset email sent');
   } catch (err) {
-    logger.error(`Failed to send password reset email to ${to}: ${err.message}`);
+    logger.error(`Failed to send password reset email: ${err.message}`);
     throw err;
   }
 };
@@ -79,9 +79,9 @@ const sendVerificationEmail = async (to, verifyUrl) => {
 
   try {
     await deliver({ from: FROM, to, subject: 'Verify your Finan App email', html });
-    logger.info(`Verification email sent to ${to}`);
+    logger.info('Verification email sent');
   } catch (err) {
-    logger.error(`Failed to send verification email to ${to}: ${err.message}`);
+    logger.error(`Failed to send verification email: ${err.message}`);
     throw err;
   }
 };
@@ -109,9 +109,9 @@ const sendYearRecapEmail = async (to, payload) => {
 const deliverReport = async (to, subject, html, kind, headers) => {
   try {
     await deliver({ from: REPORT_FROM, to, subject, html, headers });
-    logger.info(`Sent ${kind} to ${to}`);
+    logger.info(`Sent ${kind}`);
   } catch (err) {
-    logger.error(`Failed to send ${kind} to ${to}: ${err.message}`);
+    logger.error(`Failed to send ${kind}: ${err.message}`);
     throw err;
   }
 };

@@ -320,7 +320,7 @@ const sendDueReports = async (now = new Date(), options = {}) => {
     try {
       const recipient = overrideTo || user.email;
       if (dryRun) {
-        logger.info(`[dry run] would send ${hasSomethingToSay(snapshot) ? 'report' : 'blank-month note'} for ${yearMonth} to ${recipient}`);
+        logger.info(`[dry run] would send ${hasSomethingToSay(snapshot) ? 'report' : 'blank-month note'} for ${yearMonth} to user ${preference.user}`);
       } else if (!hasSomethingToSay(snapshot)) {
         await sendNothingRecordedEmail(recipient, await buildBlankPayload(preference.user, yearMonth, preference));
       } else {
