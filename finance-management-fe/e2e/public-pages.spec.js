@@ -23,7 +23,7 @@ test.describe('Landing page', () => {
   for (const from of ['/', '/help']) {
     test(`the footer on ${from} leads to every public page`, async ({ page }) => {
       for (const [label, path] of [['About', '/about'], ['Help / FAQ', '/help'], ['Contact', '/contact'], ['Privacy Policy', '/privacy'], ['Terms of Service', '/terms'], ['Security', '/security']]) {
-        await page.goto(from);
+        await page.goto(path === from ? '/about' : from);
         await page.locator('footer').getByRole('link', { name: label, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${path}$`));
         await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
@@ -162,6 +162,14 @@ test.describe('Public pages in motion', () => {
     await page.waitForLoadState('networkidle');
     const hidden = await page.locator('main .reveal-soft, main .rise').evaluateAll((nodes) => nodes.filter((node) => getComputedStyle(node).opacity !== '1').length);
     expect(hidden).toBe(0);
+  });
+
+  test('sections nobody scrolled to still print', async ({ page }) => {
+    await page.goto('/about');
+    const last = page.locator('main .reveal-soft').last();
+    await expect(last).toHaveCSS('opacity', '0');
+    await page.emulateMedia({ media: 'print' });
+    await expect(last).toHaveCSS('opacity', '1');
   });
 
   test('the phone menu stays out of the way until it is opened', async ({ page, isMobile }) => {

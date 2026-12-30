@@ -31,7 +31,7 @@ const SECTIONS = [
   ) },
   { id: 'limits', title: 'What Finan does not offer', body: (
     <ul className="dots">
-      <li>There is no two-step sign-in in Finan itself. You can turn it on in your Google account and sign in with Google.</li>
+      <li>There is no two-step sign-in in Finan itself. If you create your account with Google, you can turn it on there. It does not protect an account that also has a Finan password.</li>
       <li>Records are not end-to-end encrypted. The app has to read them to do the maths, so the developer could technically see them in the database.</li>
       <li>Finan holds no security certificate. No online service is free of risk.</li>
     </ul>

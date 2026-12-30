@@ -97,6 +97,7 @@ body {
 .dark .divide-gray-200 > :not(:last-child) { border-color: #334155 !important; }
 
 /* Teal */
+.dark .bg-teal-50\/60             { background-color: rgba(13, 148, 136, 0.15); }
 .dark .bg-teal-50                 { background-color: rgba(13, 148, 136, 0.15); }
 .dark .text-teal-600              { color: #2dd4bf; }
 .dark .text-teal-700              { color: #5eead4; }
@@ -320,6 +321,7 @@ html:has([data-app-bar]) { scroll-padding-top: 3.75rem; }
 .reveal-blur.visible  { opacity: 1; transform: scale(1); filter: blur(0); }
 .reveal-soft          { opacity: 0; transform: translateY(12px); transition: opacity 0.35s ease-out, transform 0.35s ease-out; }
 .reveal-soft.visible  { opacity: 1; transform: none; }
+@media print { [class*='reveal'] { opacity: 1 !important; transform: none !important; } }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .rise { animation: rise 0.35s ease-out backwards; }

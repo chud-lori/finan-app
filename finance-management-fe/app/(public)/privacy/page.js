@@ -27,6 +27,7 @@ const SECTIONS = [
       ['Your money records', 'Everything you enter or import: transactions with their descriptions, categories, balance, budgets, goals, projects, assets and debts.'],
       ['Figures we work out', 'Monthly totals, forecasts, alerts and a financial health score. Our server calculates them from your records, for you to read.'],
       ['Your sign-ins', 'IP address, browser, device type and last use of each session. You can see and end them in Security & account.'],
+      ['Connected apps', 'Which apps you connected, when you agreed and when they last read your data.'],
       ['Your settings', 'Currency, time zone, email choices, whether Finan AI is on, and insights you hid.'],
       ['Server logs', 'IP address, time, browser and the address requested, which can include words you searched for. The app log can also hold your account ID and email address.'],
     ]} />
@@ -52,8 +53,8 @@ const SECTIONS = [
   ) },
   { id: 'connected', title: 'Apps you connect', body: (
     <>
-      <p>You can let another app, such as an AI assistant, read your Finan data. It can then read your transactions, monthly totals, goals, assets and debts, but it cannot change them. Descriptions are left out unless the app asks for them.</p>
-      <p>What it reads goes to the company behind that app, and that company&apos;s privacy policy applies. You can disconnect an app in Security &amp; account, but we cannot delete what it has already read.</p>
+      <p>You can let another app, such as an AI assistant, read your Finan data. It can then read your transactions, monthly totals, goals, assets and debts, but it cannot change them. The names you gave to goals, assets and debts are always included. Transaction descriptions are left out unless the app asks for them.</p>
+      <p>What it reads goes to the company behind that app, and that company&apos;s privacy policy applies. Signing out of Finan does not disconnect an app. You can do that in Security &amp; account, but we cannot delete what the app has already read.</p>
     </>
   ) },
   { id: 'companies', title: 'Companies that handle your data', body: (
@@ -72,6 +73,7 @@ const SECTIONS = [
     <Rows items={[
       ['Account and records', 'Until you delete them. We do not remove inactive accounts.'],
       ['Sign-in sessions', 'Up to 7 days, or until you sign out.'],
+      ['Connected apps', 'Access lasts until you disconnect the app, change your password or sign out of all devices. It also ends after 30 days without use.'],
       ['Web server log', 'About 14 days.'],
       ['App log', 'Until it reaches a size limit or an update replaces it. It has no fixed number of days.'],
       ['Backups', 'About 14 days on our server, and up to 90 days for the copies at Cloudflare.'],

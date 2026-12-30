@@ -55,7 +55,7 @@ export function Doc({ title, intro, updated, legal, sections }) {
       )}
       <div className="mt-10 sm:mt-14 lg:grid lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-16">
         <nav aria-label="On this page" className="hidden lg:block">
-          <div className="sticky top-20 -ml-3"><Contents sections={sections} /></div>
+          <div className="sticky top-20 -ml-3 max-h-[calc(100vh-6rem)] overflow-y-auto"><Contents sections={sections} /></div>
         </nav>
         <details className="fold lg:hidden mb-10 rounded-xl border border-gray-200">
           <summary className="flex items-center justify-between px-4 py-3 text-sm font-semibold text-gray-900">On this page</summary>

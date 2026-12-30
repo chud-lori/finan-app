@@ -22,7 +22,7 @@ const GROUPS = [
           <li>On the dashboard, select <strong>Set your starting balance</strong> and enter the money you have now.</li>
           <li>Add your first transaction, or import a file.</li>
         </ol>
-        <p className="mt-4">No email? Check your spam folder. You can ask for a new one after 10 minutes. On the sign-in page, enter your email address and password, then select <strong>Resend verification email</strong>.</p>
+        <p className="mt-4">No email? Check your spam folder. To get a new one, enter your email address (not your username) and password on the sign-in page and select <strong>Sign in</strong>. Then select <strong>Resend verification email</strong> in the message that appears. Finan sends at most one new email every 10 minutes.</p>
       </>
     ) },
   ] },
