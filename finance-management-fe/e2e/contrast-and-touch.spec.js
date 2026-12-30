@@ -95,6 +95,18 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+for (const theme of ['light', 'dark']) {
+  for (const path of ['/about', '/help', '/contact', '/privacy', '/terms', '/security']) {
+    test(`text on ${path} is readable in the ${theme} theme`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((saved) => localStorage.setItem('theme', saved), theme);
+      await page.goto(path);
+      for (const fold of await page.locator('main summary:visible').all()) await fold.click();
+      expect(await page.evaluate(hardToRead)).toEqual([]);
+    });
+  }
+}
+
 test('the landing page stays light and readable with the dark theme saved', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
   await page.goto('/', { waitUntil: 'networkidle' });

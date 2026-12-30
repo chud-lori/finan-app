@@ -30,6 +30,12 @@ const REPORTED_POLICY = [
   `frame-src ${GOOGLE}/`,
 ].join('; ');
 
+// Every page except the public ones in app/(public) and the landing page.
+const UNLISTED = [
+  'add', 'analytics', 'auth', 'dashboard', 'forgot-password', 'import', 'insights', 'login', 'profile', 'projects',
+  'range', 'recap', 'recommendation', 'register', 'reset-password', 'settings', 'unsubscribe', 'verify-email',
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone', // enables minimal Docker image via .next/standalone
@@ -52,6 +58,10 @@ const nextConfig = {
           // 'same-origin' severs the opener relationship and breaks the Google Identity popup.
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
         ],
+      },
+      {
+        source: `/:page(${UNLISTED.join('|')})/:rest*`,
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex' }],
       },
     ];
   },

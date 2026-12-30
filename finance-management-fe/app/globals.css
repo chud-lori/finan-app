@@ -174,6 +174,8 @@ body {
 .dark .bg-red-100          { background-color: rgba(127, 29, 29, 0.45); }
 .dark .bg-blue-100         { background-color: rgba(30, 58, 138, 0.45); }
 .dark .bg-white\/60        { background-color: #475569; }
+.dark .bg-white\/90        { background-color: rgba(15, 23, 42, 0.9); }
+.dark .hover\:border-teal-300:hover { border-color: rgba(13, 148, 136, 0.7); }
 .dark .text-emerald-800    { color: #6ee7b7; }
 .dark .text-sky-600        { color: #7dd3fc; }
 .dark .border-gray-50      { border-color: #334155; }
@@ -316,6 +318,52 @@ html:has([data-app-bar]) { scroll-padding-top: 3.75rem; }
 .reveal-scale.visible  { opacity: 1; transform: scale(1); }
 .reveal-blur          { opacity: 0; transform: scale(0.97); filter: blur(6px); transition: opacity 0.7s cubic-bezier(0.16,1,0.3,1), transform 0.7s cubic-bezier(0.16,1,0.3,1), filter 0.7s cubic-bezier(0.16,1,0.3,1); }
 .reveal-blur.visible  { opacity: 1; transform: scale(1); filter: blur(0); }
+.reveal-soft          { opacity: 0; transform: translateY(12px); transition: opacity 0.35s ease-out, transform 0.35s ease-out; }
+.reveal-soft.visible  { opacity: 1; transform: none; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.rise { animation: rise 0.35s ease-out backwards; }
+
+/* Running text on the public pages. */
+@layer components {
+  .doc-text { font-size: 1rem; line-height: 1.75rem; color: var(--color-gray-700); }
+  .doc-text p + p { margin-top: 1rem; }
+  .doc-text :is(ul, ol) { margin-top: 0.75rem; }
+  .doc-text :is(ul.dots, ol) { padding-left: 1.25rem; }
+  .doc-text :is(ul.dots, ol) > li + li { margin-top: 0.5rem; }
+  .doc-text ul.dots { list-style: disc; }
+  .doc-text ol { list-style: decimal; }
+  .doc-text strong { font-weight: 600; color: var(--color-gray-900); }
+  .doc-text a { font-weight: 500; color: var(--color-teal-700); text-decoration: underline 1px; text-underline-offset: 4px; transition: text-decoration-thickness 0.2s; }
+  .doc-text a:hover { text-decoration-thickness: 2px; }
+  .dark .doc-text { color: #cbd5e1; }
+  .dark .doc-text strong { color: #f1f5f9; }
+  .dark .doc-text a { color: #5eead4; }
+}
+
+/* Folding text: FAQ answers and the contents list on a phone. */
+.fold > summary { cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after {
+  content: '';
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.25rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.25s ease-out;
+}
+.fold[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.fold::details-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.25s ease-out, opacity 0.25s ease-out, content-visibility 0.25s allow-discrete;
+}
+.fold[open]::details-content { grid-template-rows: 1fr; opacity: 1; }
+.fold > :not(summary) { min-height: 0; overflow: hidden; }
 
 /* CTA button shimmer */
 @keyframes btn-shimmer {
@@ -400,6 +448,8 @@ html:has([data-app-bar]) { scroll-padding-top: 3.75rem; }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .rise { animation: none; }
+  .reveal-soft { opacity: 1; transform: none; transition: none; }
 }
 
 @keyframes landing-row-in {

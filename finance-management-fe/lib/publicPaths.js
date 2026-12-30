@@ -1,6 +1,7 @@
 // @ts-check
+import { PUBLIC_PAGES } from './site';
 
-const PUBLIC = ['/', '/login', '/register', '/forgot-password', '/privacy', '/terms', '/unsubscribe'];
+const PUBLIC = ['/', '/login', '/register', '/forgot-password', '/unsubscribe', ...PUBLIC_PAGES.map(({ href }) => href)];
 const PUBLIC_PREFIXES = ['/reset-password', '/verify-email', '/auth/'];
 
 /**

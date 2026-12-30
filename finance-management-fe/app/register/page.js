@@ -217,6 +217,11 @@ export default function RegisterPage() {
                   </>
                 ) : 'Create account'}
               </button>
+              <p className="text-xs leading-5 text-gray-500">
+                By creating an account you confirm that you are 18 or older and agree to the{' '}
+                <Link href="/terms" className="text-teal-600 font-medium hover:underline">Terms of Service</Link>. The{' '}
+                <Link href="/privacy" className="text-teal-600 font-medium hover:underline">Privacy Policy</Link> says how we use your data.
+              </p>
             </form>
           </div>}
 

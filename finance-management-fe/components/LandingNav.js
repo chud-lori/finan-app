@@ -1,11 +1,19 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
+import useEscape from '@/components/useEscape';
+
+const LINKS = [['/#features', 'Features'], ['/#tools', 'Tools'], ['/#how', 'How it works'], ['/about', 'About'], ['/help', 'Help']];
 
 export default function LandingNav() {
+  const pathname = usePathname();
+  const menuButton = useRef(null);
   const [loggedIn, setLoggedIn] = useState(false);
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useEscape(open, close, menuButton);
 
   useEffect(() => {
     setLoggedIn(!!localStorage.getItem('username'));
@@ -21,11 +29,11 @@ export default function LandingNav() {
 
           {/* Desktop nav */}
           <nav className="hidden sm:flex items-center gap-6 text-sm text-gray-600 font-medium">
-            {[['#features','Features'],['#tools','Tools'],['#how','How it works'],['#mobile','Mobile']].map(([href, label]) => (
-              <a key={href} href={href}
-                className="relative py-1 hover:text-teal-600 transition-colors after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-0 after:bg-teal-500 after:transition-all hover:after:w-full">
+            {LINKS.map(([href, label]) => (
+              <Link key={href} href={href} aria-current={pathname === href ? 'page' : undefined}
+                className="relative py-1 hover:text-teal-600 aria-[current]:text-teal-600 dark:aria-[current]:text-teal-400 transition-colors after:absolute after:bottom-0 after:left-0 after:h-0.5 after:w-0 after:bg-teal-500 after:transition-all hover:after:w-full aria-[current]:after:w-full">
                 {label}
-              </a>
+              </Link>
             ))}
           </nav>
 
@@ -53,8 +61,10 @@ export default function LandingNav() {
           {/* Mobile hamburger */}
           <button
             className="sm:hidden p-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors"
+            ref={menuButton}
             onClick={() => setOpen(v => !v)}
-            aria-label="Toggle menu"
+            aria-label="Menu"
+            aria-expanded={open}
           >
             {open ? (
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -69,13 +79,13 @@ export default function LandingNav() {
         </div>
 
         {/* Mobile dropdown */}
-        <div className={`sm:hidden overflow-hidden transition-all duration-250 ease-in-out bg-white border-t border-gray-100 ${open ? 'max-h-80 opacity-100' : 'max-h-0 opacity-0 border-t-0'}`}>
+        <div className={`sm:hidden overflow-hidden transition-all duration-250 ease-in-out bg-white border-t border-gray-100 ${open ? 'max-h-[28rem] opacity-100' : 'invisible max-h-0 opacity-0 border-t-0'}`}>
           <nav className="px-4 py-3 flex flex-col gap-1">
-            {[['#features','Features'],['#tools','Tools'],['#how','How it works'],['#mobile','Mobile']].map(([href, label]) => (
-              <a key={href} href={href} onClick={() => setOpen(false)}
-                className="px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors">
+            {LINKS.map(([href, label]) => (
+              <Link key={href} href={href} onClick={close} aria-current={pathname === href ? 'page' : undefined}
+                className="aria-[current]:text-teal-600 dark:aria-[current]:text-teal-400 px-3 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors">
                 {label}
-              </a>
+              </Link>
             ))}
             <div className="border-t border-gray-100 mt-2 pt-2 flex flex-col gap-1">
               {loggedIn ? (

@@ -6,9 +6,11 @@ const { join } = require('node:path');
 const { yearRecap } = require('../lib/recap/fixtures');
 
 const APP = join(__dirname, '../app');
-const PATHS = readdirSync(APP, { recursive: true, encoding: 'utf8' })
-  .filter(file => /(^|\/)page\.js$/.test(file))
-  .map(file => `/${file.replace(/\/?page\.js$/, '').replace(/\([^)]*\)\/?/, '').replace('[token]', 'test-token')}`);
+const FILES = readdirSync(APP, { recursive: true, encoding: 'utf8' }).filter(file => /(^|\/)page\.js$/.test(file));
+/** @param {string} file */
+const address = (file) => `/${file.replace(/\/?page\.js$/, '').replace(/\([^)]*\)\/?/, '').replace('[token]', 'test-token')}`;
+const PATHS = FILES.map(address);
+const LISTED = ['/', ...FILES.filter(file => file.startsWith('(public)')).map(address)];
 
 /** Collects what either policy objects to, on every page this tab opens. @param {import('@playwright/test').Page} page */
 async function watchPolicy(page) {
@@ -80,6 +82,17 @@ test('no page asks for anything the content policy leaves out', async ({ page })
     if (path === '/login') await expect(page.frameLocator('iframe').getByText('Continue with Google')).toBeVisible();
   }
   expect(violations).toEqual([]);
+});
+
+test('search engines may list the public pages and nothing else', async ({ request }) => {
+  expect(LISTED).toContain('/privacy');
+  for (const path of PATHS) {
+    const reply = await request.get(path);
+    expect(reply.headers()['x-robots-tag'], path).toBe(LISTED.includes(path) ? undefined : 'noindex');
+  }
+  const map = await (await request.get('/sitemap.xml')).text();
+  const listed = [...map.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, url]) => new URL(url).pathname);
+  expect(listed.sort()).toEqual([...LISTED].sort());
 });
 
 test('the year in review plays and makes its image and video under the policy', async ({ page }) => {

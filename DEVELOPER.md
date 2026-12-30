@@ -214,6 +214,7 @@ finan-app/                          ← monorepo root
     │   ├── askAnswer.js            ← wording of the answer to a question
     │   ├── habitTitle.js           ← habit title, its reason and the next step
     │   ├── publicPaths.js          ← pages that open without a session
+    │   ├── site.js                 ← public page list, page metadata, and the facts the operator must confirm
     │   ├── rangePresets.js         ← Range tab presets, as local calendar days
     │   ├── analyticsFilters.js     ← pure filter predicate, URL encode/decode, client-side chart re-aggregation
     │   ├── spendingCalendar.js     ← pure day bucketing / grid / intensity math for SpendingCalendar
@@ -2470,7 +2471,17 @@ Signed-in pages live in the route group `app/(app)/`. Its layout renders `compon
 
 `AuthGuard` sends the user to login only when the API itself answers 401 or 403 (`err.status`, set in `lib/api.js`). A dropped connection, no answer within 15 seconds, a proxy error page or a 5xx shows a retry screen, keeps the stored username, and checks again when the device comes back online.
 
-Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden. Add a new public page to that list.
+Pages that open without a session are listed once in `lib/publicPaths.js`. A refused request there never leads to login, and the phone navigation bar is hidden.
+
+### Public pages
+
+About, Help, Contact, Privacy, Terms and Security live in the route group `app/(public)/`. Its layout draws `LandingNav` and `PublicFooter`, so only the page content changes between them. `components/public/Doc.js` holds the shared parts: the page heading, the long text layout with its contents list, and rows.
+
+- **Adding one.** Create the page in this folder, export `pageMetadata({ title, description, path })`, and add it to `PUBLIC_PAGES` in `lib/site.js`. That list feeds the footer, the sitemap and `isPublicPath`.
+- **Facts to confirm.** `FACTS` in `lib/site.js` holds what only the operator knows: name, contact email, reply time and governing law. A `null` shows a highlighted placeholder, and Privacy and Terms say they are drafts until all four are set. Fill them in before a release.
+- **Search engines.** Every other page sends `X-Robots-Tag: noindex` from the `UNLISTED` list in `next.config.mjs`. It is not blocked in `robots.txt`, because a crawler has to open a page to see that header. `e2e/content-policy.spec.js` fails when a page is in neither group.
+- **Motion.** `.rise` for the heading, `Reveal variant="soft"` for sections, `.fold` for `<details>`. Text on Privacy, Terms and Security does not wait for scrolling. All of it is off under `prefers-reduced-motion`.
+- **Accuracy.** Privacy, Terms, Security and Help describe what the code does. A change to stored data, retention, an outside company, export, account deletion or Finan AI has to update them in the same change.
 
 ### A failed load is not an empty account
 
